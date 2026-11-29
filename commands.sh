@@ -16,7 +16,7 @@ export NCCL_DEBUG=WARN
 # CUDA_VISIBLE_DEVICES=0,1,2,3,4,5,6,7 python ./talas_vlm_embed/multi_gpu_v2.py
 
 cd ./unified-ie
-tree data
+ls
 # bash ./run13.sh
 
 # cd ./VLM_Embed_Gvendi
