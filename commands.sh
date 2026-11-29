@@ -1,4 +1,13 @@
-#2 -f-/mnt/local/aiskylimit_new_nothingnew_2/offline_olmo_seeds_b200/final_results.json
+#d
+#datasets
+--url https://huggingface.co/datasets/datht/unified-ie/resolve/main/processed_data.zip /mnt/local/@PROJECT@/unified-ie/processed_data.zip
+--url https://huggingface.co/datasets/datht/unified-ie/resolve/main/mt_v2.zip /mnt/local/@PROJECT@/unified-ie/mt_v2.zip
+--url https://huggingface.co/datasets/datht/unified-ie/resolve/main/specific_domain.zip /mnt/local/@PROJECT@/unified-ie/specific_domain.zip
+--url https://huggingface.co/datasets/datht/unified-ie/resolve/main/vietnamese.zip /mnt/local/@PROJECT@/unified-ie/vietnamese.zip
+#models
+--hf Qwen/Qwen3-0.6B /mnt/local/@PROJECT@/unified-ie/models/Qwen3-0.6B
+--hf Qwen/Qwen3-4B-Instruct-2507 /mnt/local/@PROJECT@/unified-ie/models/Qwen3-4B-Instruct-2507
+
 #alerd
 #v6
 
