@@ -1,5 +1,5 @@
 #1 +10
-#log
+#unified
 #v2
 
 
@@ -15,8 +15,8 @@ export NCCL_DEBUG=WARN
 
 # CUDA_VISIBLE_DEVICES=0,1,2,3,4,5,6,7 python ./talas_vlm_embed/multi_gpu_v2.py
 
-# cd ./OpenED
-# bash ./project_commands_23.sh
+# cd ./unified-ie
+# bash ./run13.sh
 
 # cd ./VLM_Embed_Gvendi
 # bash ./project_commands.sh
