@@ -1,9 +1,10 @@
-#2 -f-/mnt/local/aiskylimit_new_nothingnew_2/offline_olmo_seeds_b200/final_results.json
+#1 +5
 #alerd
-#v5
+#v6
 
 cd SpectralGuidedLearning
 /mnt/local/uvenvs/spectral_guided_learning/bin/python phase2_report.py --table --only iwc-gain-l05-b8-lora-qwen25-7b,iwc-gain-l05-b8-lora-qwen3-8b
+/mnt/local/uvenvs/spectral_guided_learning/bin/python phase2_report.py --answer-steps
 
 # cd ./offline_olmo_seeds_b200
 # bash ./project_commands.sh

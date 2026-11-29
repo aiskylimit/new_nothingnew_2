@@ -131,15 +131,55 @@ def run_table(root: Path, with_dirs: bool = True, only: list[str] | None = None)
     return out
 
 
+def answer_steps_table(root: Path) -> list[str]:
+    """Answer-step statistics (sgl.diagnostics.answer_steps, stage answer_stats) of every track, in %:
+    how many steps / tokens contain the final answer, and how much of such a step is the answer itself."""
+    paths = sorted(root.glob("rebuttal/answer-steps/*/summary.json"))
+    if not paths:
+        return ["_no rebuttal/answer-steps/*/summary.json yet (stage answer_stats)_"]
+    head = ["Track", "Def", "Samples", "Answer steps", "Step share", "Token share", "Ans tok / step tok",
+            "Per step mean", "p10", "median", "p90", "Bare steps", "Weight share", "Enrichment", "Gain share"]
+    rows = [head]
+    for path in paths:
+        track = path.parent.name
+        try:
+            summary = json.loads(path.read_text())
+        except Exception as error:  # noqa: BLE001
+            rows.append([track, f"unreadable ({error})"[:60], *["-"] * (len(head) - 2)])
+            continue
+        for name in ("boxed", "mention"):
+            e = summary.get(name) or {}
+            dist = e.get("answer_token_ratio_per_answer_step") or {}
+            enrich = e.get("weight_enrichment")
+            rows.append([track, name, str(summary.get("samples", "-")), str(e.get("answer_steps", "-")),
+                         pct(e.get("step_share")), pct(e.get("token_share")),
+                         pct(e.get("answer_tokens_within_answer_steps")),
+                         *(pct(dist.get(k)) for k in ("mean", "p10", "median", "p90")),
+                         pct(e.get("bare_answer_step_share")), pct(e.get("weight_share")),
+                         "-" if enrich is None else f"{enrich:.2f}x", pct(e.get("gain_share"))])
+    return ["### Answer steps (%)", "", *aligned(rows), "",
+            "boxed = step writes the answer in \\boxed{}; mention = answer string anywhere in the step. "
+            "Ans tok / step tok = answer-string tokens / all tokens of answer steps (pooled); Per step = the "
+            "same ratio per answer step (each step once). Bare = answer steps with < 10 non-answer tokens. "
+            "Enrichment = weight share / token share (1.00x = like plain SFT). Details: "
+            "rebuttal/answer-steps/<track>/answer-steps.html"]
+
+
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--out", default="_fetch/sgl-report/report.md")
     parser.add_argument("--table", action="store_true",
                         help="only print the score tables (no file, no analyses), for a job log")
+    parser.add_argument("--answer-steps", action="store_true",
+                        help="only print the answer-step statistics table (answer tokens / step tokens), for a job log")
     parser.add_argument("--only", default="",
                         help="with --table: comma-separated parts of eval dir names to keep, e.g. b8-lora-qwen25-7b")
     args = parser.parse_args(argv)
     root = Path(__file__).resolve().parent
+    if args.answer_steps:
+        print(f"== answer-step statistics on disk, {datetime.datetime.now():%Y-%m-%d %H:%M:%S}\n")
+        print("\n".join(answer_steps_table(root)))
+        return
     if args.table:
         print(f"== scores on disk, {datetime.datetime.now():%Y-%m-%d %H:%M:%S}\n")
         only = [part for part in args.only.split(",") if part]
@@ -151,7 +191,7 @@ def main(argv=None):
         return
 
     out = [f"# SGL rebuttal results\n", f"Generated {datetime.datetime.now():%Y-%m-%d %H:%M:%S} on the server.\n",
-           "## Runs\n", *run_table(root), ""]
+           "## Runs\n", *run_table(root), "", "## Answer steps\n", *answer_steps_table(root), ""]
 
     for rel in TABLES:
         path = root / rel
