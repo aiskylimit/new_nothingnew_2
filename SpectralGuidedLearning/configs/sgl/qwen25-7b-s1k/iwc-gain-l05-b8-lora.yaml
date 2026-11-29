@@ -1,0 +1,7 @@
+# iwc-gain-l05-lora with effective batch 8 instead of 32 (4x the optimizer steps); same data, weights and eval.
+# On Qwen2.5-7B P-ALIGN traces this was the largest gain (docs/experiment-notes-2026-10.md, finding 4).
+defaults: [iwc-gain-l05-lora.yaml]
+name: iwc-gain-l05-b8-lora
+stages:
+  train:
+    effective_batch: 8

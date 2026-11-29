@@ -1,20 +1,10 @@
 #1 +30
-#alerd-log
+#alerd
 #v2
 
 
-# ---- tiến độ + kết quả run 4 (7B) và run 7 (8B), chỉ đọc
 cd SpectralGuidedLearning
-LINES=5 bash phase3_status.sh
-for m in qwen25-7b qwen3-8b; do
-  n="iwc-gain-l05-lora-${m}-s1k"
-  echo; echo "======== ${m}: lỗi trong lane log mới nhất"
-  tr '\r' '\n' < "$(ls -t rebuttal/logs/phase3-gpu*-"${m}"-*.log | head -1)" |
-    grep -E "failed with exit code|Traceback|Error|FAILED" | tail -n 10 | cut -c1-200
-  echo "======== ${m}: kết quả eval"
-  cat "rebuttal/results/${n}/summary.json" 2>/dev/null || echo "(chưa có)"
-  echo
-done
+VARIANT=-b8 GPUS="0 1" MODELS="qwen25-7b qwen3-8b" ARMS=alg bash project_commands_rebuttal.sh
 cd ..
 
 # cd ./offline_olmo_seeds_b200

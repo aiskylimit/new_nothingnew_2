@@ -6,6 +6,7 @@
 #   cd SpectralGuidedLearning && bash project_commands_rebuttal.sh
 #   GPUS=3 bash project_commands_rebuttal.sh                 # other GPUs (space-separated ids)
 #   MODELS=r1-qwen-1.5b ARMS=alg bash project_commands_rebuttal.sh   # some students / arms only
+#   VARIANT=-b8 MODELS="qwen25-7b qwen3-8b" bash project_commands_rebuttal.sh   # same arms, effective batch 8
 #   bash project_commands_rebuttal.sh --dry-run              # print every stage command, check and run nothing
 # A rerun skips stages whose output exists (--force redoes them). Extra arguments go to every `sgl run`.
 # Comment out any line you don't want to run.
@@ -78,6 +79,7 @@ run_model() {
     qwen25-7b) dir=Qwen2.5-7B-Instruct ;;
     qwen3-8b) dir=Qwen3-8B ;;
   esac
+  lora="${VARIANT:-}${lora}"   # VARIANT=-b8: the effective-batch-8 configs (7B and 8B only)
   # answer gain: data -> capture -> gain -> signal -> weights -> answer-step statistics -> train
   has_arm alg && sgl_run "${gpu}" "${model}-s1k/iwc-gain-l05${lora}" "${dir}" "${TRAIN_STAGES}" "${ARGS[@]}"
   # baseline: plain SFT on every step (NLL)
