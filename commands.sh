@@ -1,16 +1,7 @@
 #i unified-ie.txt
-#alerd
-#v6
+#log
+#v1
 
-cd SpectralGuidedLearning
-/mnt/local/uvenvs/spectral_guided_learning/bin/python phase2_report.py --table --only iwc-gain-l05-b8-lora-qwen25-7b,iwc-gain-l05-b8-lora-qwen3-8b
-/mnt/local/uvenvs/spectral_guided_learning/bin/python phase2_report.py --answer-steps
-
-# cd ./offline_olmo_seeds_b200
-# bash ./project_commands.sh
-
-# cd ./offline_olmo_seeds_b200_rev
-# bash ./project_commands.sh
 
 nvidia-smi
 #2 -f-/mnt/local/aiskylimit_new_nothingnew_2/talas_vlm_embed/MMEB-evaloutputs-json-v2/ +a
@@ -28,12 +19,6 @@ export NCCL_DEBUG=WARN
 # bash ./project_commands_23.sh
 
 # cd ./VLM_Embed_Gvendi
-# bash ./project_commands.sh
-
-# cd ./learn2follow
-# bash ./project_commands.sh
-
-# cd ./contra-kd-datdvt
 # bash ./project_commands.sh
 
 # cd ./cred
