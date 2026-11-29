@@ -1,11 +1,9 @@
-#2 -40 +a
+#1 +5
 #alerd
-#v2
-
+#v5
 
 cd SpectralGuidedLearning
-VARIANT=-b8 GPUS="0 1" MODELS="qwen25-7b qwen3-8b" ARMS=alg bash project_commands_rebuttal.sh
-cd ..
+/mnt/local/uvenvs/spectral_guided_learning/bin/python phase2_report.py --table --only iwc-gain-l05-b8-lora-qwen25-7b,iwc-gain-l05-b8-lora-qwen3-8b
 
 # cd ./offline_olmo_seeds_b200
 # bash ./project_commands.sh

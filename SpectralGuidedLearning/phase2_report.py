@@ -18,7 +18,9 @@ KNOWN = {
     "rebuttal/results/sft-nll-r1-qwen-1.5b-s1k": ("2", "1.5B SFT, s1K-1.1 (dropped)"),
     "rebuttal/results/zeroshot-r1-qwen-1.5b-s1k": ("3", "1.5B zero-shot (dropped)"),
     "rebuttal/results/iwc-gain-l05-lora-qwen25-7b-s1k": ("4", "Qwen2.5-7B ALERD LoRA, s1K-1.1"),
+    "rebuttal/results/iwc-gain-l05-b8-lora-qwen25-7b-s1k": ("4-b8", "Qwen2.5-7B ALERD LoRA, eff. batch 8"),
     "rebuttal/results/iwc-gain-l05-lora-qwen3-8b-s1k": ("7", "Qwen3-8B ALERD LoRA, s1K-1.1"),
+    "rebuttal/results/iwc-gain-l05-b8-lora-qwen3-8b-s1k": ("7-b8", "Qwen3-8B ALERD LoRA, eff. batch 8"),
     "rebuttal/results/ansstep-mention-r1-qwen-1.5b-s1k": ("10", "1.5B answer-steps, s1K-1.1"),
     "rebuttal/results/sft-asft-r1-qwen-1.5b-palign": ("13", "ASFT, 966 traces"),
     "rebuttal/results/sft-vcore-r1-qwen-1.5b-palign": ("14", "VCORE, 966 traces"),
@@ -27,7 +29,9 @@ KNOWN = {
     "results/w4/runs/r1q1.5b__alg__P0__S1__tau1_lam0.5_c2__seed42": ("20", "W4 ALERD P0/S1"),
     "results/hard/runs/r1q1.5b__h59__P0__S0__seed42": ("30", "ALG-hard h59"),
 }
-SUMMARY_GLOBS = ["rebuttal/results/*/summary.json", "results/*/runs/*/summary.json"]
+# rebuttal/tune/: the run-1 tau/lambda sweep (project_commands_tune_run1.sh)
+SUMMARY_GLOBS = ["rebuttal/results/*/summary.json", "rebuttal/tune/results/*/summary.json",
+                 "results/*/runs/*/summary.json"]
 TABLES = [  # analysis outputs copied in as they are
     "rebuttal/results/comparison-table.md",
     "results/w4/analysis/table_r_w4a.md",
@@ -51,44 +55,100 @@ def mean(values):
     return sum(values) / len(values) if values else None
 
 
-def run_table(root: Path) -> list[str]:
-    dirs = sorted({p.parent.relative_to(root).as_posix() for g in SUMMARY_GLOBS for p in root.glob(g)})
-    order = sorted(dirs, key=lambda d: (d not in KNOWN, int(KNOWN[d][0]) if d in KNOWN else 0, d))
-    head = ["Run", "Description"] + [f"{b} p@1" for b in BENCHMARKS] + ["Avg p@1", "Avg p@3", "Len", "Check", "Eval dir"]
-    lines = ["| " + " | ".join(head) + " |", "|" + "---|" * len(head)]
-    for d in order:
+def aligned(rows: list[list[str]]) -> list[str]:
+    """Markdown table with padded columns, so it also reads as a plain table in a job log."""
+    widths = [max(len(row[i]) for row in rows) for i in range(len(rows[0]))]
+    fmt = lambda row: "| " + " | ".join(c.ljust(w) for c, w in zip(row, widths)) + " |"  # noqa: E731
+    return [fmt(rows[0]), "|" + "|".join("-" * (w + 2) for w in widths) + "|", *map(fmt, rows[1:])]
+
+
+def run_order(d: str):
+    run = KNOWN.get(d, ("",))[0]
+    number = run.split("-")[0]
+    return (d not in KNOWN, int(number) if number.isdigit() else 0, run, d)
+
+
+def load_runs(root: Path, only: list[str] | None = None) -> list[tuple[str, str, str, dict | str]]:
+    """(run, description, eval dir, {benchmark: row} or an error text) for every summary.json on disk;
+    with `only`, just the eval dirs whose name contains one of those strings."""
+    dirs = sorted({p.parent.relative_to(root).as_posix() for g in SUMMARY_GLOBS for p in root.glob(g)}, key=run_order)
+    if only:
+        dirs = [d for d in dirs if any(part in d.split("/")[-1] for part in only)]
+    runs = []
+    for d in dirs:
+        run, desc = KNOWN.get(d, ("", d.split("/")[-1] + (" (tune)" if "/tune/" in d else "")))
         try:
             rows = {r["benchmark"]: r for r in json.loads((root / d / "summary.json").read_text())}
         except Exception as error:  # noqa: BLE001 - a half-written file must not stop the report
-            lines.append(f"| ? | unreadable summary.json ({error}) | " + "| " * (len(head) - 3) + f"{d} |")
-            continue
-        p1 = [rows[b].get("pass@1", rows[b].get("accuracy")) if b in rows else None for b in BENCHMARKS]
-        p3 = [rows[b].get("pass@3") if b in rows else None for b in BENCHMARKS]
-        length = mean([r.get("length", r.get("avg_length", r.get("mean_length"))) for r in rows.values()])
-        extra = sorted(set(rows) - set(BENCHMARKS))
-        check_file = root / d / "run_check.json"
-        check = "-"
-        if check_file.is_file():
-            try:
-                c = json.loads(check_file.read_text())
-                check = "OK" if c.get("all_ok") else "NOT OK"
-            except Exception:  # noqa: BLE001
-                check = "?"
-        run, desc = KNOWN.get(d, ("", d.split("/")[-1]))
-        if extra:
-            desc += f" (+{', '.join(extra)})"
-        lines.append("| " + " | ".join([run, desc, *map(pct, p1), pct(mean(p1)), pct(mean(p3)),
-                                         "-" if length is None else f"{length:.0f}", check, f"`{d}`"]) + " |")
-    lines.append("")
-    lines.append("Avg = mean over the benchmarks present (pass@k in %). Len = mean generation length if the summary has it.")
-    return lines
+            rows = f"unreadable summary.json ({error})"
+        runs.append((run, desc, d, rows))
+    return runs
+
+
+def check_of(root: Path, d: str) -> str:
+    path = root / d / "run_check.json"
+    if not path.is_file():
+        return "-"
+    try:
+        return "OK" if json.loads(path.read_text()).get("all_ok") else "NOT OK"
+    except Exception:  # noqa: BLE001
+        return "?"
+
+
+def run_table(root: Path, with_dirs: bool = True, only: list[str] | None = None) -> list[str]:
+    """Two tables, pass@1 and pass@3 per benchmark (in %), one row per run that has scores."""
+    runs = load_runs(root, only)
+    if not runs:
+        return [f"_no summary.json yet{' for ' + ', '.join(only) if only else ''}_"]
+    out = []
+    for metric in ("pass@1", "pass@3"):
+        k = metric[-1]
+        head = ["Run", "Description", *BENCHMARKS, f"Avg p@{k}"]
+        if metric == "pass@1":
+            head += ["Len", "Check"]
+        if with_dirs:
+            head.append("Eval dir")
+        rows = [head]
+        for run, desc, d, scores in runs:
+            if isinstance(scores, str):
+                rows.append([run or "?", f"{desc}: {scores[:60]}", *["-"] * (len(head) - 2)])
+                if with_dirs:
+                    rows[-1][-1] = d
+                continue
+            values = [scores[b].get(metric, scores[b].get("accuracy") if metric == "pass@1" else None)
+                      if b in scores else None for b in BENCHMARKS]
+            extra = sorted(set(scores) - set(BENCHMARKS))
+            row = [run, desc + (f" (+{', '.join(extra)})" if extra else ""), *map(pct, values), pct(mean(values))]
+            if metric == "pass@1":
+                length = mean([r.get("length", r.get("avg_length", r.get("mean_length"))) for r in scores.values()])
+                row += ["-" if length is None else f"{length:.0f}", check_of(root, d)]
+            if with_dirs:
+                row.append(d)
+            rows.append(row)
+        out += [f"### {metric} (%)", "", *aligned(rows), ""]
+    out.append("Avg = mean over the benchmarks present. Len = mean generation length if the summary has it. "
+               "Check = run_check.json (W4 / hard runs).")
+    return out
 
 
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--out", default="_fetch/sgl-report/report.md")
+    parser.add_argument("--table", action="store_true",
+                        help="only print the score tables (no file, no analyses), for a job log")
+    parser.add_argument("--only", default="",
+                        help="with --table: comma-separated parts of eval dir names to keep, e.g. b8-lora-qwen25-7b")
     args = parser.parse_args(argv)
     root = Path(__file__).resolve().parent
+    if args.table:
+        print(f"== scores on disk, {datetime.datetime.now():%Y-%m-%d %H:%M:%S}\n")
+        only = [part for part in args.only.split(",") if part]
+        print("\n".join(run_table(root, with_dirs=False, only=only or None)))
+        found = [d.split("/")[-1] for _, _, d, _ in load_runs(root, only or None)]
+        for part in only:
+            if not any(part in name for name in found):
+                print(f"not scored yet: {part} (no summary.json)")
+        return
 
     out = [f"# SGL rebuttal results\n", f"Generated {datetime.datetime.now():%Y-%m-%d %H:%M:%S} on the server.\n",
            "## Runs\n", *run_table(root), ""]
