@@ -1,10 +1,11 @@
-#2 -f-/mnt/local/aiskylimit_new_nothingnew_2/unified-ie/logs/ +a
+#1 +10
 #unified-log
 #v2
 
 
 nvidia-smi
 #2 -f-/mnt/local/aiskylimit_new_nothingnew_2/talas_vlm_embed/MMEB-evaloutputs-json-v2/ +a
+#2 -f-/mnt/local/aiskylimit_new_nothingnew_2/unified-ie/logs/ +a
 
 export PATH=/usr/local/cuda/bin:$PATH
 export LD_LIBRARY_PATH=/usr/local/cuda/lib64:${LD_LIBRARY_PATH:-}
