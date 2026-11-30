@@ -1,11 +1,7 @@
-#1 +60
+#2 -0-10
 #alerd-tune
 #v1
 
-nvidia-smi
-cd SpectralGuidedLearning
-GPUS="6 7" bash project_commands_tune_run1_mild.sh
-cd ..
 nvidia-smi
 #2 -f-/mnt/local/aiskylimit_new_nothingnew_2/talas_vlm_embed/MMEB-evaloutputs-json-v2/ +a
 #2 -f-/mnt/local/aiskylimit_new_nothingnew_2/unified-ie/logs/ +a
