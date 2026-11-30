@@ -1,4 +1,7 @@
 import argparse
+import sys
+import time
+from pathlib import Path
 
 import pytest
 
@@ -120,3 +123,58 @@ def test_run_executes_stages_skips_created_outputs_and_stops_on_failure(tmp_path
     out = capsys.readouterr().out
     assert "ran ok" in out and "skip: exists.txt" in out and "stage never" not in out
     assert (tmp_path / "logs" / "t-ok.log").read_text().count("ran ok") == 1
+
+
+def _stage(tmp_path, body: str, creates: str | None = None) -> dict:
+    (tmp_path / "stage.py").write_text(body)
+    return {"name": "s", "cmd": [sys.executable, "stage.py"], "log": "logs/s.log", "cwd": None, "env": {},
+            "launcher": "python", "creates": creates}
+
+
+def test_execute_returns_when_a_leftover_child_keeps_the_output_open(tmp_path):
+    # like a vLLM EngineCore outliving its stage: the pipe never closes, the runner must still move on
+    pidfile = tmp_path / "child.pid"
+    body = ("import subprocess, sys\n"
+            "child = subprocess.Popen([sys.executable, '-c', 'import time; time.sleep(300)'])\n"
+            f"open({str(pidfile)!r}, 'w').write(str(child.pid))\n"
+            "print('done', flush=True)\n")
+    started = time.monotonic()
+    assert cli.execute(_stage(tmp_path, body), tmp_path, drain_seconds=2, stall_seconds=60) == 0
+    assert time.monotonic() - started < 30
+    time.sleep(0.5)
+    child = int(pidfile.read_text())
+    assert not Path(f"/proc/{child}").exists() or "Z" in Path(f"/proc/{child}/stat").read_text().split()[2]
+    log = (tmp_path / "logs" / "s.log").read_text()
+    assert "done" in log and "process(es) the stage left running" in log
+
+
+def test_execute_ends_a_stage_stuck_after_writing_its_output(tmp_path):
+    body = "import time\nopen('out.txt', 'w').write('x')\nprint('wrote', flush=True)\ntime.sleep(300)\n"
+    started = time.monotonic()
+    assert cli.execute(_stage(tmp_path, body, creates="out.txt"), tmp_path, drain_seconds=2, stall_seconds=2) == 0
+    assert time.monotonic() - started < 30
+    assert "stuck in shutdown" in (tmp_path / "logs" / "s.log").read_text()
+
+
+def test_execute_keeps_the_exit_code_and_waits_for_slow_silent_stages(tmp_path):
+    # silent but without its output yet: not stuck, must be waited for; a failure keeps its code
+    body = "import time\ntime.sleep(4)\nraise SystemExit(5)\n"
+    assert cli.execute(_stage(tmp_path, body, creates="out.txt"), tmp_path, drain_seconds=1, stall_seconds=1) == 5
+
+
+def test_stage_token_finds_only_the_stage_processes(tmp_path):
+    import os
+    import subprocess as sp
+    mine = sp.Popen([sys.executable, "-c", "import time; time.sleep(60)"],
+                    env={**os.environ, cli.STAGE_TOKEN: "abc"})
+    other = sp.Popen([sys.executable, "-c", "import time; time.sleep(60)"],
+                     env={**os.environ, cli.STAGE_TOKEN: "abcd"})
+    try:
+        time.sleep(0.3)
+        assert cli._stage_pids("abc") == [mine.pid]
+        assert cli._kill_stage("abc") == 1
+        mine.wait(timeout=10)
+        assert other.poll() is None
+    finally:
+        other.kill()
+        mine.kill()

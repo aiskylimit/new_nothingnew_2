@@ -32,10 +32,15 @@ import contextlib
 import importlib
 import io
 import os
+import queue
 import shlex
+import signal
 import socket
 import subprocess
 import sys
+import threading
+import time
+import uuid
 from pathlib import Path
 from typing import Any
 
@@ -260,31 +265,128 @@ def child_env(extra: dict[str, str], launcher: str) -> dict[str, str]:
     return env
 
 
-def execute(plan: dict, cwd: Path) -> int:
+# A stage can finish its work and still never return: vLLM's EngineCore (or a compile worker) outliving the
+# stage keeps the output pipe open, so reading it never ends, or the process itself hangs while shutting down.
+# Both stalled a driver once, right after the answer-gain scoring. Hence: the output is read in a thread, the
+# runner waits for the process rather than for the pipe, and whatever the stage left behind is killed.
+DRAIN_SECONDS = 60  # after the stage exits, how long its leftovers may still write before they are killed
+STALL_SECONDS = 900  # a stage whose `creates` output exists and that is silent this long is stuck in shutdown
+
+
+STAGE_TOKEN = "SGL_STAGE_TOKEN"  # set in each stage's environment and inherited by all it starts
+
+
+def _stage_pids(token: str) -> list[int]:
+    """Live processes started by one stage, found by its token in their environment (Linux /proc). Orphans
+    are found too, and nothing else can match: the token is a fresh uuid per stage."""
+    mark, found = f"{STAGE_TOKEN}={token}".encode() + b"\0", []
+    with contextlib.suppress(OSError):
+        for name in os.listdir("/proc"):
+            if not name.isdigit() or int(name) == os.getpid():
+                continue
+            with contextlib.suppress(OSError):
+                if mark in Path("/proc", name, "environ").read_bytes():
+                    found.append(int(name))
+    return found
+
+
+def _kill_stage(token: str, sig: int = signal.SIGKILL) -> int:
+    """Send sig to every process of the stage; returns how many there were."""
+    pids = _stage_pids(token)
+    for pid in pids:
+        with contextlib.suppress(ProcessLookupError, PermissionError):
+            os.kill(pid, sig)
+    return len(pids)
+
+
+def _interrupt(signum, frame):  # SIGTERM (a driver's `kill 0`) cleans up like Ctrl-C
+    raise KeyboardInterrupt
+
+
+def execute(plan: dict, cwd: Path, drain_seconds: float = DRAIN_SECONDS, stall_seconds: float = STALL_SECONDS) -> int:
     cmd = [part.replace("{port}", str(_free_port())) for part in plan["cmd"]]
     log = cwd / plan["log"]
     workdir = cwd / plan["cwd"] if plan["cwd"] else cwd
+    creates = cwd / plan["creates"] if plan.get("creates") else None
     log.parent.mkdir(parents=True, exist_ok=True)
     with log.open("w") as handle:
         handle.write(f"$ {shlex.join(cmd)}\n")
         handle.flush()
+        # the token marks everything the stage starts, so its leftovers can be killed and nothing else; the
+        # process group stays ours, so Ctrl-C and a driver's `kill 0` reach the stage as before
+        token = uuid.uuid4().hex
+        env = child_env(plan["env"], plan["launcher"])
+        env[STAGE_TOKEN] = token
         process = subprocess.Popen(
-            cmd, cwd=workdir, env=child_env(plan["env"], plan["launcher"]),
-            stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, bufsize=1,
+            cmd, cwd=workdir, env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, bufsize=1,
         )
         assert process.stdout is not None
+        lines: queue.Queue = queue.Queue()
+
+        def pump(stream=process.stdout):
+            for line in stream:
+                lines.put(line)
+            lines.put(None)
+
+        threading.Thread(target=pump, daemon=True).start()
+
+        def emit(line: str) -> None:
+            sys.stdout.write(line)
+            handle.write(line)
+
+        main_thread = threading.current_thread() is threading.main_thread()
+        previous = signal.signal(signal.SIGTERM, _interrupt) if main_thread else None
         try:
-            for line in process.stdout:
-                sys.stdout.write(line)
-                handle.write(line)
-            return process.wait()
+            last_output, exited_at, code = time.monotonic(), None, None
+            while True:
+                try:
+                    line = lines.get(timeout=1)
+                except queue.Empty:
+                    line = ""
+                if line is None:  # pipe closed: the stage and everything it started are gone
+                    break
+                if line:
+                    emit(line)
+                    last_output = time.monotonic()
+                    continue
+                now = time.monotonic()
+                if exited_at is None and process.poll() is not None:
+                    exited_at = now
+                if exited_at is not None and now - exited_at > drain_seconds:
+                    emit(f"[sgl] stage exited {drain_seconds:.0f} s ago but its output is still open: "
+                         "killing what it left running\n")
+                    break
+                if exited_at is None and creates is not None and creates.exists() and now - last_output > stall_seconds:
+                    emit(f"[sgl] {plan['creates']} is written and the stage has been silent for "
+                         f"{stall_seconds:.0f} s: taking it as stuck in shutdown, killing it\n")
+                    process.kill()
+                    process.wait()
+                    code = 0
+                    break
+            if code is None:
+                code = process.wait()
+            while True:  # what was read but not printed yet
+                try:
+                    line = lines.get_nowait()
+                except queue.Empty:
+                    break
+                if line:
+                    emit(line)
+            left = _kill_stage(token)
+            if left:
+                emit(f"[sgl] killed {left} process(es) the stage left running (e.g. a vLLM engine)\n")
+            return code
         except KeyboardInterrupt:  # never leave a training job running behind the CLI
             process.terminate()
             try:
                 process.wait(timeout=30)
             except subprocess.TimeoutExpired:
                 process.kill()
+            _kill_stage(token)
             raise
+        finally:
+            if previous is not None:
+                signal.signal(signal.SIGTERM, previous)
 
 
 def describe(plan: dict) -> str:
