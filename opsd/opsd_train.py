@@ -15,7 +15,7 @@ from trl import (
 )
 from trl.experimental.gold import GOLDConfig
 from opsd_trainer import OPSDTrainer
-from local_data import load_local_split
+from local_data import load_local_split, with_random_teacher_solutions
 
 
 configure_offline_environment()
@@ -48,6 +48,10 @@ class CustomScriptArguments(ScriptArguments):
     local_dataset_path: str = field(
         default=None,
         metadata={"help": "Path to the prepared offline training Dataset."},
+    )
+    random_teacher_solution: bool = field(
+        default=False,
+        metadata={"help": "Assign each training problem one fixed solution from another problem using --seed."},
     )
     presence_penalty: float = field(
         default=0.0,
@@ -235,6 +239,10 @@ if __name__ == "__main__":
     training_args.presence_penalty = script_args.presence_penalty
 
     train_dataset = load_local_split(script_args.local_dataset_path)
+    if script_args.random_teacher_solution:
+        train_dataset = with_random_teacher_solutions(train_dataset, training_args.seed)
+        if training_args.process_index == 0:
+            print(f"Using fixed random teacher solutions (seed={training_args.seed}).", flush=True)
 
     trainer = OPSDTrainer(
         model=model_args.model_name_or_path,
