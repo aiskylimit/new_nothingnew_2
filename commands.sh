@@ -1,19 +1,27 @@
-#d
-#datasets
---hf-dataset siyanzhao/Openthoughts_math_30k_opsd /mnt/local/@PROJECT@/OPSD/data/raw/train
---hf-dataset HuggingFaceH4/aime_2024 /mnt/local/@PROJECT@/OPSD/data/raw/eval/aime24
---hf-dataset yentinglin/aime_2025 /mnt/local/@PROJECT@/OPSD/data/raw/eval/aime25
---hf-dataset MathArena/aime_2026 /mnt/local/@PROJECT@/OPSD/data/raw/eval/aime26
---hf-dataset MathArena/hmmt_feb_2025 /mnt/local/@PROJECT@/OPSD/data/raw/eval/hmmt25
-#models
---hf Qwen/Qwen3-4B /mnt/local/@PROJECT@/OPSD/models/Qwen3-4B
+#1 +5
+#alerd-report
+#v2
 
-#random-opsd
-#v1
-
-nvidia-smi
-# cd SpectralGuidedLearning
-# GPUS="6 7" bash project_commands_tune_7b_8b_c3.sh
+cd SpectralGuidedLearning
+PY=/mnt/local/uvenvs/spectral_guided_learning/bin/python
+# 7B / 8B: default (tau 1, lambda 0.5; batch 32 and batch 8) vs tau 1, lambda 0.7, clip 3 (+ the 1.5B c3 runs)
+$PY phase2_report.py --table --only iwc-gain-l05-lora-qwen,iwc-gain-l05-b8-lora-qwen,iwc-gain-t1-l07-c3
+# 1.5B run 1 sweep: every tau / lambda / clip setting
+echo; $PY scripts/report_run1.py
+# runs not scored yet: the stage they are in and the last log lines
+for tag in iwc-gain-t1-l05-c3-r1-qwen-1.5b-s1k iwc-gain-t1-l07-c3-r1-qwen-1.5b-s1k \
+           iwc-gain-t1-l07-c3-b8-lora-qwen25-7b-s1k iwc-gain-t1-l07-c3-b8-lora-qwen3-8b-s1k; do
+  if [ -f rebuttal/tune/results/$tag/summary.json ]; then echo "== $tag: xong"; continue; fi
+  log=$(ls -t rebuttal/tune/logs/$tag-*.log 2>/dev/null | head -1)
+  echo "== $tag: chưa xong, log mới nhất: ${log:-(chưa có)}"
+  [ -n "$log" ] && { ls -l --time-style=+%F_%T "$log" | awk '{print "   sửa lúc", $6}'; tail -n 3 "$log" | cut -c1-200; }
+done
+for d in run1-clip 7b-8b-c3; do
+  log=$(ls -t rebuttal/tune/logs/driver-$d-*.log 2>/dev/null | head -1)
+  [ -n "$log" ] && { echo "== driver: $log"; grep -E "waiting|start|FAILED|failed" "$log" | tail -n 4 | cut -c1-200; }
+done
+nvidia-smi --query-gpu=index,memory.used,utilization.gpu --format=csv -i 6,7
+cd ..
 
 nvidia-smi
 #2 -f-/mnt/local/aiskylimit_new_nothingnew_2/talas_vlm_embed/MMEB-evaloutputs-json-v2/ +a
