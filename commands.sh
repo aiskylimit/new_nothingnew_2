@@ -1,22 +1,10 @@
-#1 +5
-#unified-log
+#1 +60
+#alerd-7b8b-c3
 #v1
 
+nvidia-smi
 cd SpectralGuidedLearning
-PY=/mnt/local/uvenvs/spectral_guided_learning/bin/python
-$PY phase2_report.py --table --only iwc-gain-l05-r1-qwen-1.5b-s1k,iwc-gain-t
-echo; $PY scripts/report_run1.py
-for a in iwc-gain-t1-l05-c3 iwc-gain-t1-l07-c3; do
-  tag=$a-r1-qwen-1.5b-s1k
-  if [ -f rebuttal/tune/results/$tag/summary.json ]; then echo "== $tag: xong"; continue; fi
-  log=$(ls -t rebuttal/tune/logs/$tag-*.log 2>/dev/null | head -1)
-  echo "== $tag: chưa xong, log mới nhất: ${log:-(chưa có)}"
-  [ -n "$log" ] && { ls -l --time-style=+%F_%T "$log" | awk '{print "   sửa lúc", $6}'; tail -n 3 "$log" | cut -c1-200; }
-done
-log=$(ls -t rebuttal/tune/logs/driver-run1-clip-*.log 2>/dev/null | head -1)
-[ -n "$log" ] && { echo "== driver: $log"; grep -E "waiting|start job|FAILED" "$log" | tail -n 5 | cut -c1-200; }
-nvidia-smi --query-gpu=index,memory.used,utilization.gpu --format=csv -i 6,7
-cd ..
+GPUS="6 7" bash project_commands_tune_7b_8b_c3.sh
 
 nvidia-smi
 #2 -f-/mnt/local/aiskylimit_new_nothingnew_2/talas_vlm_embed/MMEB-evaloutputs-json-v2/ +a
