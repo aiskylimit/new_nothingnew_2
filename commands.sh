@@ -1,6 +1,6 @@
 #2 -f-/mnt/local/aiskylimit_new_nothingnew_2/unified-ie/logs/ +a
 #unified-log
-#v2
+#v1
 
 cd SpectralGuidedLearning
 PY=/mnt/local/uvenvs/spectral_guided_learning/bin/python
