@@ -1,10 +1,10 @@
-#1 +60
-#alerd-7b8b-c3
+#i opsd.txt
+#random-opsd
 #v1
 
 nvidia-smi
-cd SpectralGuidedLearning
-GPUS="6 7" bash project_commands_tune_7b_8b_c3.sh
+# cd SpectralGuidedLearning
+# GPUS="6 7" bash project_commands_tune_7b_8b_c3.sh
 
 nvidia-smi
 #2 -f-/mnt/local/aiskylimit_new_nothingnew_2/talas_vlm_embed/MMEB-evaloutputs-json-v2/ +a
