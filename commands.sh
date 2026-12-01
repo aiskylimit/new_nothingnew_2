@@ -1,8 +1,8 @@
-#2 +a
+#2 -1 +a
 #random-opsd
-#v1
+#v2
 
-nvidia-smi
+# nvidia-smi
 # cd SpectralGuidedLearning
 # GPUS="6 7" bash project_commands_tune_8b.sh
 # cd ..
