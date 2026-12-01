@@ -1,6 +1,6 @@
 #2 +a
 #random-opsd
-#v2
+#v1
 
 # cd SpectralGuidedLearning
 # PY=/mnt/local/uvenvs/spectral_guided_learning/bin/python
