@@ -2,7 +2,7 @@
 set -e
 
 PROJECT_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-ENV_PATH="${ENV_PATH:-/mnt/local/uvenvs/opsd}"
+ENV_PATH="${ENV_PATH:-/mnt/local/uvenvs/fai}"
 
 python3.11 -m venv "${ENV_PATH}"
 source "${ENV_PATH}/bin/activate"

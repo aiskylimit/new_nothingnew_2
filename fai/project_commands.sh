@@ -17,7 +17,7 @@ for arg in "$@"; do
 done
 
 PROJECT_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-source /mnt/local/uvenvs/opsd/bin/activate
+source /mnt/local/uvenvs/fai/bin/activate
 
 # Must match the destinations in download.txt.
 PROJECT_NAME="aiskylimit_new_nothingnew_2"

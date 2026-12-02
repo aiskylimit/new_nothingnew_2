@@ -28,7 +28,7 @@
 
 ```bash
 bash setup_env.sh
-source /mnt/local/uvenvs/opsd/bin/activate
+source /mnt/local/uvenvs/fai/bin/activate
 ```
 Training uses PyTorch SDPA for attention.
 
@@ -60,7 +60,7 @@ The code uses `trl`'s experimental GOLD trainer as a base.
 
 ## Offline Reproduction
 
-The training and evaluation workflow does not access hosted models, datasets, experiment trackers, or Hub uploads. Download the assets listed in `download.txt` before moving the project to the server. `project_commands.sh` creates `/mnt/local/uvenvs/opsd`, installs the pinned dependencies, and then runs the full workflow. The initial environment setup requires package-index access or a populated Python wheel cache.
+The training and evaluation workflow does not access hosted models, datasets, experiment trackers, or Hub uploads. Download the assets listed in `download.txt` before moving the project to the server. Run `bash setup_env.sh` to create `/mnt/local/uvenvs/fai` and install the pinned dependencies before running `project_commands.sh`. The initial environment setup requires package-index access or a populated Python wheel cache.
 
 ```bash
 bash project_commands.sh

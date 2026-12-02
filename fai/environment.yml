@@ -1,4 +1,4 @@
-name: opsd
+name: fai
 channels:
   - pytorch
   - nvidia
