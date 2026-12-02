@@ -1,4 +1,4 @@
-#2 -0-5
+#2 -f-/mnt/local/aiskylimit_new_nothingnew_2/MRL-text/checkpoints/flag_mrl/infonce/bert-base-uncased/bs64_lr2e-5_t0.05_ep2_s42_flr0p03/summary.txt +a
 #opsd
 #v2
 
