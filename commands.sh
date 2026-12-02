@@ -1,5 +1,5 @@
-#1 +10
-#log
+#i opsd.txt
+#opsd
 #v2
 
 
