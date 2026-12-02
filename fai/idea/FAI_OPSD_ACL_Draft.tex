@@ -1,0 +1,358 @@
+\documentclass[11pt,letterpaper,twocolumn]{article}
+\usepackage[margin=1in,columnsep=0.25in]{geometry}
+\usepackage{amsmath,amssymb,amsthm,newtxtext,newtxmath,booktabs,microtype,graphicx,xcolor,tikz,algorithmic}
+\usepackage[round,authoryear]{natbib}
+\usepackage[hidelinks,pdftitle={Don't Distill the Shortcut: Selective Attention Intervention for On-Policy Self-Distillation},pdfauthor={Anonymous research draft}]{hyperref}
+\usepackage[compact]{titlesec}
+\usepackage{balance}
+\setlength{\parindent}{1em}
+\setlength{\parskip}{0pt}
+\setlength{\textfloatsep}{9pt plus 2pt minus 2pt}
+\setlength{\floatsep}{7pt}
+\setlength{\abovedisplayskip}{5pt plus 2pt minus 2pt}
+\setlength{\belowdisplayskip}{5pt plus 2pt minus 2pt}
+\setlength{\abovedisplayshortskip}{3pt}
+\setlength{\belowdisplayshortskip}{3pt}
+\titleformat{\section}{\large\bfseries}{\thesection}{0.6em}{}
+\titleformat{\subsection}{\normalsize\bfseries}{\thesubsection}{0.6em}{}
+\titlespacing*{\section}{0pt}{10pt plus 2pt}{4pt}
+\titlespacing*{\subsection}{0pt}{7pt plus 2pt}{3pt}
+\newtheorem{proposition}{Proposition}
+\newcommand{\E}{\mathbb E}
+\newcommand{\KL}{D_{\mathrm{KL}}}
+\newcommand{\Var}{\operatorname{Var}}
+\newcommand{\Cov}{\operatorname{Cov}}
+\newcommand{\sg}{\operatorname{sg}}
+\newcommand{\softmax}{\operatorname{softmax}}
+\newcommand{\R}{\mathcal R}
+\newcommand{\Q}{\mathcal Q}
+\newcommand{\indicator}{\mathbb{I}}
+\newcommand{\vnorm}[1]{\left\lVert #1\right\rVert_2}
+\definecolor{refgold}{HTML}{A16B20}
+\definecolor{studentblue}{HTML}{355D89}
+\definecolor{maskred}{HTML}{A23E3C}
+\title{\bfseries Don't Distill the Shortcut:\\ Selective Attention Intervention for On-Policy Self-Distillation}
+\author{Anonymous research draft\\[-1pt]\small Method and theory proposal --- no experimental results}
+\date{}
+\begin{document}
+\maketitle
+\begin{abstract}
+On-policy self-distillation (OPSD) uses a privileged, solution-conditioned teacher to supervise a student along its own trajectories. However, a teacher may exploit reference-specific information through computational pathways unavailable to the student at inference time. Motivated by Few-shot Attention Intervention (FAI), we propose FAI-OPSD, a minimal modification that suppresses selected direct reference-to-prediction attention edges during the teacher forward pass, without changing student sampling or the distillation objective. We formalize the intervention, derive bounds connecting reference sensitivity to stochastic gradient variation, and give an exact variance criterion for full-vocabulary reverse KL. Our analysis distinguishes provable conditional results from the empirical hypothesis that FAI preferentially removes non-transferable supervision. We specify controlled experiments to test whether the intervention mitigates reference hallucination and late-stage degradation while preserving useful reasoning guidance. This draft describes a proposed baseline and evaluation protocol; no empirical claims are made.
+\end{abstract}
+
+\section{Introduction}
+On-policy distillation combines dense next-token supervision with student-generated trajectories. Rather than relying on a separate larger teacher, \citet{zhao2026} instantiate teacher and student policies from one language model, granting only the teacher access to a verified solution. This setup can provide informative corrections at student states that are difficult to reach with supervised demonstrations alone.
+
+However, teacher superiority under privileged conditioning does not necessarily translate into guidance that can be internalized by the student. \citet{yang2026} identify an information asymmetry between teacher and student, report reference hallucination and performance degradation during OPSD, and motivate anchoring update directions to verifiable rewards. Their information-theoretic analysis concerns distributions and gradients; it does not identify the internal computation responsible for reference-dependent predictions.
+
+We investigate a complementary mechanism. \citet{yan2025} find that isolated demonstration tokens can influence predictions before substantial contextual aggregation. Their FAI method identifies such tokens through diagonal attention and suppresses their direct influence. We hypothesize that a related mechanism may exist in a privileged teacher: some reference tokens may be used as direct shortcuts instead of being integrated into guidance appropriate to the student's current prefix.
+
+This transfer is nontrivial. In few-shot prompting, demonstration content may be unrelated to the target problem; in OPSD, the reference is a solution to the very same question. Direct access may therefore improve the teacher's answer while still failing to provide useful student supervision. Our goal is not to remove privileged information, but to investigate whether selective routing of that information improves knowledge transfer.
+
+\paragraph{Proposed contributions.} We specify a teacher-only, layer-wise FAI baseline; develop exact and bounded connections between reference-conditioned predictions and gradient variation; and design interventions and controls that can distinguish targeted suppression from generic attention weakening. The proposed theory does not identify high self-attention with leakage by definition.
+
+\section{Preliminaries}
+\subsection{On-policy self-distillation}
+Let $(x,r)$ denote a question and its verified reference solution. The student generates $y\sim p_\theta(\cdot\mid x)$, with $y=(y_1,\ldots,y_T)$. At step $t$, write $c_t=(x,y_{<t})$ for the student-observable context. The distributions are
+\begin{align}
+ p_{S,t}&=p_\theta(\cdot\mid c_t),\\
+ p_{T,t}^{r}&=p_{\bar\theta}(\cdot\mid c_t,r),
+\end{align}
+where $\bar\theta$ is the teacher snapshot specified by the original OPSD training recipe (e.g., the current parameters, detached during the update). Both policies evaluate the \emph{same} sampled student prefix. The full-vocabulary OPSD loss is
+\begin{equation}
+\mathcal L_{\mathrm{OPSD}}=\E_{(x,r),y}\left[\frac1T\sum_{t=1}^{T}\ell\big(p_{S,t},\sg[p_{T,t}^{r}]\big)\right].
+\label{eq:base}
+\end{equation}
+Here $\ell(s,p)$ denotes the original divergence, such as $\KL(p\|s)$, $\KL(s\|p)$ or JSD. The expectation over sampled trajectories is treated as data for the distillation update. Reduction, clipping, temperature and teacher update schedules are inherited from the baseline, not redesigned by FAI-OPSD.
+
+\begin{figure*}[t]
+\centering
+\begin{tikzpicture}[font=\small,>=latex,box/.style={draw,rounded corners=2pt,align=center,minimum height=9mm,inner sep=4pt},arrow/.style={->,thick}]
+\node[box,fill=studentblue!8,minimum width=2.65cm] (x) at (0,0) {Question $x$};
+\node[box,fill=studentblue!8,minimum width=3.5cm] (roll) at (0,-1.5) {Student rollout $y\sim p_S$};
+\draw[arrow] (x)--(roll);
+\node[box,fill=studentblue!8,minimum width=3.6cm] (s) at (4.4,0) {Student forward\\$[x;y]$};
+\node[box,fill=refgold!10,minimum width=3.6cm] (t) at (4.4,-1.5) {Privileged teacher\\$[x;r;y]$};
+\draw[arrow] (roll.east)--++(.6,0)|-(s.west);
+\draw[arrow] (roll.east)--(t.west);
+\node[box,fill=maskred!8,draw=maskred,minimum width=3.0cm] (f) at (8.2,-1.5) {Layer-wise FAI\\reference $\to$ prediction};
+\draw[arrow] (t)--(f);
+\node[box,minimum width=3.1cm] (l) at (12.1,-.75) {Original divergence\\$\ell(p_S,\sg[\tilde p_T])$};
+\draw[arrow] (s.east)--++(.4,0)-|(l.north);
+\draw[arrow] (f.east)--++(.35,0)-|(l.south);
+\node[font=\scriptsize,studentblue] at (8.1,.24) {$p_S$ (gradients enabled)};
+\node[font=\scriptsize,maskred] at (11.0,-2.12) {$\tilde p_T$ (detached)};
+\end{tikzpicture}
+\caption{FAI-OPSD changes only the privileged teacher's attention. The student generates the trajectory and is updated by the original OPSD objective. The intervention is removed entirely at deployment.}
+\label{fig:overview}
+\end{figure*}
+
+\subsection{Reference dependence is not copying}
+Following \citet{yang2026}, consider a fixed context $c$ and a conditional reference distribution $\mu(r\mid c)$. Let $p_r=p_T(\cdot\mid c,r)$ and $\bar p=\E_r p_r$. If $Y$ is sampled from $p_r$, then
+\begin{align}
+ \E_r\KL(p_r\|p_S)
+ &=\KL(\bar p\|p_S)\nonumber\\
+ &\quad+I(Y;R\mid c).
+ \label{eq:mi}
+\end{align}
+The final term equals $\E_r\KL(p_r\|\bar p)$ and is independent of the student distribution at a fixed teacher and context. A single conditional prediction cannot match multiple different reference-conditioned distributions simultaneously.
+
+This identity does not prove that reference-dependent behavior is harmful. Distinct valid reasoning strategies can legitimately induce distinct predictions. Moreover, when $r$ is deterministic given $x$ in the empirical dataset, the conditional mutual information is zero even if the teacher copies reference content. We therefore define $\mu$ for analysis as an explicit counterfactual distribution over alternative references for the same problem. This is a diagnostic intervention distribution, not an assumed property of the training dataset.
+
+\section{Method: FAI-OPSD}
+\subsection{Intervention scope}
+The teacher processes a tokenized sequence of length $N$ containing a system/instruction prefix, question, privileged solution, and student rollout. We identify two disjoint position sets: $\R$, the tokens belonging to the reference solution, and $\Q$, the query positions whose logits predict valid completion tokens. Use the actual chat-template boundaries after tokenization, not character offsets. If the rollout begins at zero-based position $s$ and contains $T$ tokens, then
+\begin{equation}
+ \Q=\{s-1,s,\ldots,s+T-2\}.
+ \label{eq:positions}
+\end{equation}
+The teacher prompt must end with a non-reference delimiter or assistant prefix so that $\R\cap\Q=\varnothing$. This keeps reference-token contextualization intact and includes the logit predicting the first generated token. Padding and ignored completion tokens are excluded.
+
+\subsection{Candidate identification}
+For layer $l\in\{1,\ldots,L\}$, let $A_l^h\in[0,1]^{N\times N}$ be the causal post-softmax attention of query head $h$ before intervention. Row $q$ attends to column $j$. We adopt the original FAI heuristic \citep{yan2025}:
+\begin{align}
+ \alpha_{l,j}&=\frac{1}{H}\sum_{h=1}^{H}A_l^h(j,j),\\
+ m_{l,j}&=\indicator\!\left[j\in\R,\ \alpha_{l,j}>\frac{\lambda}{i_j}\right],
+ \label{eq:candidate}
+\end{align}
+where $i_j\geq1$ is the one-based index within the reference span. The first unpadded token of the full prompt is always exempt, following the attention-sink precaution in FAI. We initialize $m_0=0$ and set $\lambda=1$ by default. Candidate masks are layer-local, rather than accumulated across layers.
+
+The statistic measures the fraction of attention devoted to the token's own current value representation. A large diagonal weight suggests limited mixing \emph{in that attention operation}; it does not imply that the hidden state is context-free. The relative threshold is retained to reproduce FAI's heuristic, despite the presence of additional preceding question and system tokens. Section~\ref{sec:limitations} discusses this mismatch.
+
+\subsection{Selective attention-edge suppression}
+The mask identified in layer $l-1$ is applied at layer $l$ to every head, but only at prediction queries:
+\begin{align}
+ M_l(q,j)&=\indicator[q\in\Q]m_{l-1,j},\\
+ \tilde A_l^h(q,j)&=A_l^h(q,j)(1-M_l(q,j)).
+ \label{eq:mask}
+\end{align}
+The modified attention output is computed as $\tilde O_l^h=\tilde A_l^h V_l^h$. The model then applies its usual output projection, residual connections and feed-forward computations. Equation~\eqref{eq:mask} is hard post-softmax zeroing, with no row renormalization. FAI describes zeroing attention weights but does not fully specify normalization; we make this choice explicit for reproducibility and evaluate renormalized masking as a separate variant.
+
+Unlike dropping reference tokens from the prompt, the intervention leaves reference-to-reference edges available. Other tokens may still aggregate reference information and transmit it indirectly. It also preserves direct question and rollout edges. The first layer is unmodified, since no previous-layer candidate mask exists.
+
+\begin{figure}[t]
+\centering
+\begin{tikzpicture}[scale=.50,font=\scriptsize]
+\foreach \r in {0,...,9}{\foreach \c in {0,...,9}{
+\ifnum\c>\r
+\fill[gray!6] (\c,-\r) rectangle ++(.93,-.93);
+\else
+\ifnum\c<2 \fill[studentblue!24] (\c,-\r) rectangle ++(.93,-.93);
+\else\ifnum\c<6 \fill[refgold!25] (\c,-\r) rectangle ++(.93,-.93);
+\else \fill[studentblue!12] (\c,-\r) rectangle ++(.93,-.93);\fi\fi
+\ifnum\r>5
+\ifnum\c=3 \fill[maskred!85] (\c,-\r) rectangle ++(.93,-.93);\fi
+\ifnum\c=5 \fill[maskred!85] (\c,-\r) rectangle ++(.93,-.93);\fi
+\fi\fi}}
+\draw[refgold,dashed,thick] (2,.12) rectangle (5.94,-9.94);
+\draw[studentblue,dashed,thick] (-.12,-5.95) rectangle (9.94,-9.94);
+\node at (1,.45){Ques.};\node[refgold] at (4,.45){Reference};\node at (8,.45){Rollout};
+\node[rotate=90,studentblue] at (-.55,-8){Prediction queries};
+\node[maskred] at (5,-10.65){Red: selected edges set to zero};
+\end{tikzpicture}
+\caption{Illustrative teacher attention matrix. Selected reference columns are blocked only for prediction queries (red), not for every query. The matrix is schematic; actual completion alignment follows Eq.~\eqref{eq:positions}.}
+\label{fig:matrix}
+\end{figure}
+
+\subsection{Training objective and algorithm}
+Let $\tilde p_{T,t}^{r}$ be the modified teacher distribution. Our method substitutes this target into Eq.~\eqref{eq:base}:
+\begin{equation}
+\mathcal L_{\mathrm{FAI}}=\E_{(x,r),y}\left[\frac1T\sum_t\ell(p_{S,t},\sg[\tilde p_{T,t}^{r}])\right].
+\label{eq:loss}
+\end{equation}
+All student computations and optimizer hyperparameters remain unchanged. No trainable intervention parameters or additional teacher forward are required by the baseline. All prediction rows can be processed in one causal teacher-forced forward pass. The masks are computed online and discarded after use.
+
+\begin{center}
+\begin{minipage}{\columnwidth}
+\hrule\vspace{3pt}
+\textbf{Algorithm 1} FAI-OPSD training step\par\vspace{3pt}\hrule\vspace{3pt}
+\begin{algorithmic}[1]
+\REQUIRE $(x,r)$, $\theta,\bar\theta$, $\lambda$, $\ell$
+\STATE Sample detached rollout $y\sim p_\theta(\cdot\mid x)$
+\STATE Compute student logits on $[x;y]$
+\STATE Tokenize teacher input; build $\R,\Q$
+\STATE Initialize $m_0\gets 0$
+\FOR{$l=1$ to $L$ in detached teacher forward}
+  \STATE Compute causal attention $A_l^h$ and $V_l^h$
+  \STATE Compute $m_l$ using Eq.~\eqref{eq:candidate}
+  \STATE Apply $m_{l-1}$ via Eq.~\eqref{eq:mask}
+  \STATE Complete layer using $\tilde A_l^h V_l^h$
+\ENDFOR
+\STATE Align student and teacher completion logits
+\STATE Update $\theta$ using Eq.~\eqref{eq:loss}; follow original teacher update rule
+\end{algorithmic}
+\vspace{3pt}\hrule
+\end{minipage}
+\end{center}
+
+\section{Theoretical Analysis}
+\label{sec:theory}
+We derive the following results for the proposed adaptation, building on the distribution-level analysis of RLSD. Our analysis operates at a fixed observable context and student state. The reference distribution is counterfactual as defined in Section 2.2. All teacher distributions are detached during the local update. We use Euclidean vector variance $\Var_r(U)=\E_r\vnorm{U-\E_r U}^2$ and the corresponding scalar covariance $\Cov_r(U,V)=\E_r\langle U-\E_r U,V-\E_r V\rangle$.
+
+\subsection{Information and gradient variation}
+Let $z_S$ denote student logits, $p_S=\softmax(z_S)$, and $J=\partial z_S/\partial\theta$. For forward KL, the parameter gradient is $g_r=J^\top(p_S-p_r)$. Its reference-dependent deviation from the mean is $\delta_r=-J^\top(p_r-\bar p)$.
+
+\begin{proposition}[Information--gradient bound]
+\label{prop:mi}
+For full-vocabulary forward KL with fixed context and a detached teacher,
+\begin{equation}
+ \Var_r(g_r)\leq 2\|J\|_{\mathrm{op}}^2 I(Y;R\mid c).
+ \label{eq:bound}
+\end{equation}
+\end{proposition}
+\begin{proof}
+Since $\E_r\delta_r=0$,
+\begin{align*}
+ \Var_r(g_r)&=\E_r\vnorm{J^\top(p_r-\bar p)}^2\\
+ &\leq \|J\|_{\mathrm{op}}^2\E_r\vnorm{p_r-\bar p}^2\\
+ &\leq 2\|J\|_{\mathrm{op}}^2\E_r\KL(p_r\|\bar p).
+\end{align*}
+The last inequality uses $\|v\|_2\leq\|v\|_1$ and Pinsker's inequality with natural logarithms. The expectation is the conditional mutual information in Eq.~\eqref{eq:mi}.
+\end{proof}
+
+A reduction in $I$ tightens the upper bound at the same student state, but does not guarantee a reduction in realized variance or an improvement in the mean gradient. This bound also does not characterize the dynamics of a moving self-teacher.
+
+\subsection{What does attention zeroing remove?}
+For a fixed attention operation, post-softmax zeroing has an exact additive interpretation. Define $\mathcal M_l=\{j:m_{l-1,j}=1\}$.
+\begin{proposition}[Local contribution removal]
+\label{prop:local}
+At any prediction query $q\in\Q$, holding pre-intervention $A_l^h,V_l^h$ fixed,
+\begin{equation}
+ O_l^h(q)-\tilde O_l^h(q)
+ =\sum_{j\in\mathcal M_l} A_l^h(q,j)V_l^h(j).
+ \label{eq:remove}
+\end{equation}
+If $\vnorm{V_l^h(j)}\leq B$, the norm of this difference is at most $B\sum_{j\in\mathcal M_l}A_l^h(q,j)$.
+\end{proposition}
+\begin{proof}
+Substitute Eq.~\eqref{eq:mask} into the definition of $O_l^h(q)$ and apply the triangle inequality.
+\end{proof}
+
+A related local bound motivates the diagonal heuristic. For an ordinary unmodified attention row at reference token $j$, suppose $\vnorm{V_k-V_j}\leq C$ for all visible $k$. Then
+\begin{align}
+ O_j-V_j&=\sum_{k<j}A(j,k)(V_k-V_j),\\
+ \vnorm{O_j-V_j}&\leq C(1-A(j,j)).
+ \label{eq:mixing}
+\end{align}
+Thus a high diagonal weight constrains the amount of cross-token mixing relative to the current value vector. The bound concerns one head and one operation; the averaged diagonal is merely a proxy across heads. It says nothing about information already encoded by earlier layers, residuals or MLPs. In particular, neither proposition establishes that removed contributions are non-transferable or that all remaining pathways implement reasoning.
+
+\subsection{Exact reverse-KL variance criterion}
+Let $z_r$ and $z_r^M$ be teacher logits without and with the FAI intervention, respectively, using the convention that superscript $M$ denotes masked logits. Define $d_r=z_r-z_r^M$ as the finite intervention effect. This quantity includes all downstream nonlinear changes caused by the intervention, not just a single attention head's contribution.
+
+For full-vocabulary reverse KL, write $C_S=\mathrm{diag}(p_S)-p_Sp_S^\top$ and $K=J^\top C_S$. Since $C_S\mathbf 1=0$,
+\begin{align}
+ g_r &=\nabla_\theta\KL(p_S\|p_r)\\
+ &=K(\log p_S-z_r).
+ \label{eq:rkl}
+\end{align}
+\begin{proposition}[Counterfactual variance criterion]
+\label{prop:criterion}
+At a fixed student state and context, for full-vocabulary, unclipped reverse KL,
+\begin{align}
+ &\Var_r(g_r)-\Var_r(g_r^M)\nonumber\\
+ &=\Var_r(Kd_r)+2\Cov_r(Kz_r^M,Kd_r).
+ \label{eq:criterion}
+\end{align}
+Hence the intervention strictly reduces reference-induced gradient variance if and only if the right-hand side is positive.
+\end{proposition}
+\begin{proof}
+By Eq.~\eqref{eq:rkl}, $\Var_r(g_r)=\Var_r(Kz_r)$. Substituting $z_r=z_r^M+d_r$ and expanding the squared centered norm yields Eq.~\eqref{eq:criterion}. The same argument gives $\Var_r(g_r^M)=\Var_r(Kz_r^M)$.
+\end{proof}
+
+The condition can fail when removed pathways compensate for reference-sensitive residual pathways. A sufficient condition for strict reduction is positive removed-component variance and nonnegative covariance. The projection $K$ removes softmax-invariant vocabulary-wide logit shifts and accounts for student sensitivity to logit changes.
+
+\paragraph{Attenuation corollary.} Assume a local additive model $z_r=u(c)+b_r$, and suppose the intervention induces $z_r^M=u(c)+\rho b_r$, $0\leq\rho\leq1$. This is a substantive assumption, not a property of FAI. Then Eq.~\eqref{eq:rkl} implies
+\begin{equation}
+ \Var_r(g_r^M)=\rho^2\Var_r(g_r).
+ \label{eq:atten}
+\end{equation}
+For the forward-KL information diagnostic, the $1/2$-smoothness of log-sum-exp in Euclidean norm gives the related bound
+\begin{equation}
+ I_M(Y;R\mid c)\leq\frac{\rho^2}{4}\E_r\vnorm{b_r-\bar b}^2.
+ \label{eq:attenmi}
+\end{equation}
+To see this, let $q=\softmax(u+\rho\bar b)$ and use $I_M\leq\E_r\KL(p_r^M\|q)$. The KL of the two softmax distributions is a Bregman divergence of log-sum-exp and is bounded by one quarter of the squared logit difference. This is a shrinking upper bound, not a monotonicity guarantee for $I_M$ itself.
+
+\paragraph{Scope.} Equations~\eqref{eq:bound} and \eqref{eq:criterion} concern full-vocabulary forward and reverse KL, respectively; they do not automatically extend to JSD, top-$k$ approximations, sampled-token losses or pointwise clipping. Empirical gradients should be computed under the actual training objective. Lower variance alone is not evidence of better supervision, convergence or reduced semantic leakage.
+
+\section{Experimental Protocol}
+\subsection{Stage I: Frozen-teacher diagnosis}
+Before training, sample student rollouts and freeze a model checkpoint. For each question generate or collect $K_r=4$--$8$ independently verified, diverse references (alternative solution strategies or paraphrases). Hold the question and rollout fixed while scoring all references with unmodified and masked teachers. Verification of the final answer is necessary but not sufficient: audit intermediate reasoning quality on a subset.
+
+Estimate counterfactual conditional information at each position by
+\begin{equation}
+ \hat I_t=\frac{1}{K_r}\sum_{k=1}^{K_r}\KL(p_{k,t}\|\bar p_t),\quad
+ \bar p_t=\frac{1}{K_r}\sum_k p_{k,t}.
+ \label{eq:empirical}
+\end{equation}
+Compute the analogous estimate for masked logits and report paired changes. For a cheap gradient diagnostic, estimate variance in student-logit gradients; for parameter-space tests, use the same trainable parameter subset across methods, or exact vector-Jacobian products on a small fixed sample. Report the covariance term in Eq.~\eqref{eq:criterion} when using full reverse KL. Measure both reference-dependent variance and the change in the mean gradient.
+
+A complementary diagnostic uses paired prefixes with known correct and erroneous intermediate steps and matched plausible next tokens. Compare teacher preference margins and correction accuracy before and after masking. This evaluates guidance quality beyond distribution agreement. Since correct references share the same answer, invariance alone cannot detect answer copying; include controlled answer-span ablations and corrupted-reference stress tests as diagnostic controls, not training supervision.
+
+\subsection{Stage II: Controlled training}
+\begin{table}[t]
+\centering\small
+\begin{tabular}{@{}lp{4.15cm}@{}}
+\toprule
+Method & Teacher intervention \\
+\midrule
+OPSD & None; same attention backend \\
+Random-OPSD & Random reference positions, matched candidate count per layer \\
+FullMask-OPSD & All direct reference-to-prediction edges \\
+FAI-OPSD & Eq.~\eqref{eq:candidate} and Eq.~\eqref{eq:mask} \\
+\midrule
+Optional controls & No-reference teacher; answer-span mask; attention-mass-matched random mask \\
+\bottomrule
+\end{tabular}
+\caption{Core training comparisons. FullMask removes direct edges only and is not equivalent to removing the reference from the input.}
+\label{tab:controls}
+\end{table}
+Use identical base checkpoints, datasets, rollout sampling, teacher update schedules, optimizer settings, loss configuration and training token budgets for all OPSD variants in Table~\ref{tab:controls}. Use multiple random seeds and measure performance over the full training trajectory, rather than selecting only the best checkpoint. Evaluate on held-out mathematical reasoning benchmarks (e.g., MATH-500, AIME and HMMT); report any train--test overlap checks. Include base-model accuracy and, if resources allow, GRPO, RLSD and Purified OPSD as broader comparators. These are distinct algorithms, not attention ablations.
+
+The primary outcomes are reference-free student accuracy, degradation from peak accuracy to the final checkpoint, and reference hallucination rate. Define hallucination as explicit unsupported invocation of a reference in a question-only response; evaluate with an audited detector rather than counting all occurrences of the word ``reference.'' Secondary outcomes include rollout length, entropy, reflection markers, teacher preference accuracy, and wall-clock throughput. Report confidence intervals or paired bootstrap estimates and seed-level variation where possible.
+
+\subsection{Ablations and monitoring}
+Start with the FAI-relative threshold and $\lambda=1$. Sweep $\lambda\in\{0.5,1,2,5\}$ on a held-out development split. Compare post-softmax zeroing with pre-softmax masking (renormalization), and relative with global causal-position thresholds. Report layer-specific candidate fraction and removed mass:
+\begin{align}
+ f_l&=\frac{1}{|\R|}\sum_{j\in\R}m_{l,j},\\
+ a_{l,t}&=\frac1H\sum_h\sum_{j\in\R}
+ A_l^h(q_t,j)m_{l-1,j}.
+\end{align}
+Candidate count is not a measure of intervention strength. For random-mask controls, additionally match removed mass as closely as feasible and report the achieved match. Track attention-output norms to detect generic activation attenuation.
+
+\paragraph{Success criterion.} Support for the mechanism requires more than a lower KL: targeted FAI should outperform matched random masking, preserve or improve teacher correction quality, reduce at least one reference-sensitivity or leakage diagnostic, and improve reference-free student performance or stability. Negative results are informative: if all masking variants perform similarly, the evidence favors generic perturbation rather than FAI's selection rule.
+
+\section{Related Work and RLSD Extension}
+The original FAI \citep{yan2025} studies distracting few-shot demonstrations during inference. Our adaptation instead modifies the training-time privileged teacher, with knowledge transfer as the target. \citet{yang2026} decouple token-level update magnitude from verifier-derived update direction. FAI-OPSD changes the source of the distillation signal, not the update rule; it does not inherit the sign-preservation property of RLSD. A later extension could substitute masked teacher log-probabilities into RLSD's evidence weights while preserving its verifier, clipping and mixing schedule. This extension is deliberately excluded from the minimal baseline.
+
+\citet{shen2026} use a reference-only teacher and pointwise mutual information to isolate reference-induced supervision in output space. FAI-OPSD tests a different intervention location: direct attention edges within a privileged teacher. A comparison with Purified OPSD is essential for claims about improved transferable guidance. These distinctions specify a research question, not an assertion of exclusive novelty.
+
+\section{Limitations}
+\label{sec:limitations}
+\paragraph{Heuristic validity.} High diagonal attention is neither necessary nor sufficient for direct retrieval, and direct retrieval is not inherently harmful for the same-problem reference. The selected token's current hidden state may already contain substantial context. Indirect pathways may still carry answer information. The proposed analysis cannot establish the full elimination of leakage.
+
+\paragraph{Threshold and normalization.} Because attention is normalized over all visible keys, $1/i_j$ is not the uniform attention baseline for a reference token preceded by a long question and system prompt. The original relative threshold is retained as a faithful starting heuristic; a global-position threshold and within-reference normalization are alternative diagnostics. Unnormalized zeroing changes the total attention mass, and may change hidden-state norms independently of reference sensitivity. These choices require ablation.
+
+\paragraph{Compute and engineering.} Materializing an eager attention tensor costs $O(BHN^2)$ memory per layer, where $B$ is batch size. For example, at $B=1$, $H=32$, $N=8192$, a BF16 tensor alone occupies 4 GiB, excluding other temporaries and model weights. The baseline needs no extra teacher forward, but can have substantial backend overhead relative to fused attention. Prototype using teacher-only eager attention, discard matrices layer by layer, preserve RoPE, causal/padding masks and grouped-query semantics, and do not rely on returned attentions after the value aggregation has already occurred. Use the same backend in control runs. At test time the original student needs no intervention.
+
+\paragraph{Theory and evaluation.} Counterfactual reference distributions can be expensive and imperfect; different valid solutions are not always nuisance variation. The variance criteria are conditional on fixed student states and detached teachers. They neither prove convergence for online shared parameters nor ensure useful mean supervision. All proposed results and empirical comparisons remain to be validated.
+
+\balance
+\section{Conclusion}
+FAI-OPSD provides a minimal way to investigate whether direct reference-to-prediction attention contributes to problematic supervision in on-policy self-distillation. The analysis establishes a local attention-removal identity, an information--gradient bound, and an exact conditional reverse-KL variance criterion. Together they motivate testing selective intervention without equating attention locality with non-transferability. The decisive question is empirical: can the privileged teacher retain useful correction signals while reducing reference-dependent shortcuts and improving the student that must reason without a reference?
+
+\begin{thebibliography}{9}
+\small
+\bibitem[Yan et~al.(2025)]{yan2025}
+Shaotian Yan, Chen Shen, Wenxiao Wang, Liang Xie, Junjie Liu, and Jieping Ye. 2025. \newblock Don't take things out of context: Attention intervention for enhancing chain-of-thought reasoning in large language models. \newblock In \emph{ICLR}. \href{https://arxiv.org/abs/2503.11154}{arXiv:2503.11154}.
+
+\bibitem[Zhao et~al.(2026)]{zhao2026}
+Siyan Zhao, Zhihui Xie, Mengchen Liu, Jing Huang, Guan Pang, Feiyu Chen, and Aditya Grover. 2026. \newblock Self-distilled reasoner: On-policy self-distillation for large language models. \newblock In \emph{ICML}. \href{https://arxiv.org/abs/2601.18734}{arXiv:2601.18734}.
+
+\bibitem[Yang et~al.(2026)]{yang2026}
+Chenxu Yang, Chuanyu Qin, Qingyi Si, Minghui Chen, Naibin Gu, Dingyu Yao, Zheng Lin, Weiping Wang, Jiaqi Wang, and Nan Duan. 2026. \newblock Self-distilled RLVR. \newblock \href{https://arxiv.org/abs/2604.03128}{arXiv:2604.03128}.
+
+\bibitem[Shen et~al.(2026)]{shen2026}
+Zhanming Shen, Jintao Tong, Shaotian Yan, Chen Shen, Hao Chen, Wentao Ye, Xiaomeng Hu, Rui Miao, Haobo Wang, Junbo Zhao, Gang Chen, and Jieping Ye. 2026. \newblock Purified OPSD: On-policy self-distillation without losing how to think. \newblock \href{https://arxiv.org/abs/2607.02234}{arXiv:2607.02234}.
+\end{thebibliography}
+\end{document}
