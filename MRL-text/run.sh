@@ -85,7 +85,7 @@ TRAIN_ARGS=(
 # Sweep only --flag_lr; model is fixed to BERT and method to FlagMRL.
 for FLAG_LR in 0.03; do
     FLR_TAG="${FLAG_LR//./p}"
-    OUTPUT_DIR="checkpoints/flag_mrl/${FLAG_OBJECTIVE}/${MODEL_NAME##*/}/bs${BATCH_SIZE}_lr${LR}_t${TEMPERATURE}_ep${EPOCHS}_s${SEED}_flr${FLR_TAG}"
+    OUTPUT_DIR="checkpoints/flag_mrl/${FLAG_OBJECTIVE}/${MODEL_NAME##*/}/bs${BATCH_SIZE}_lr${LR}_t${TEMPERATURE}_ep${EPOCHS}_s${SEED}_flr${FLR_TAG}_1"
 
     echo "================================================"
     echo "FlagMRL | model=bert | objective=$FLAG_OBJECTIVE | flag_lr=$FLAG_LR"
