@@ -1,4 +1,4 @@
-#1 +50
+#2 +a
 #fai
 #v2
 
@@ -16,8 +16,8 @@ export NCCL_DEBUG=WARN
 
 # CUDA_VISIBLE_DEVICES=0,1,2,3,4,5,6,7 python ./talas_vlm_embed/multi_gpu_v2.py
 
-cd ./fai
-bash ./project_commands.sh
+# cd ./fai
+# bash ./project_commands.sh
 
 # cd ./unified-ie
 # bash ./project_commands.sh
