@@ -30,16 +30,16 @@ BASE_DIR="/mnt/local/${PROJECT_NAME}/OPSD"
 export MODEL_ROOT="${BASE_DIR}/models"
 export RAW_DATA_ROOT="${BASE_DIR}/data/raw"
 export PREPARED_DATA_ROOT="${BASE_DIR}/data/processed"
-RUN_TAG="opsd_${TEACHER_MODE}_qwen3_4b_2gpu_$(date +%Y%m%d_%H%M%S)_$$"
+RUN_TAG="opsd_${TEACHER_MODE}_qwen3_4b_4gpu_$(date +%Y%m%d_%H%M%S)_$$"
 export OUTPUT_ROOT="${BASE_DIR}/outputs/${RUN_TAG}"
 export RESULTS_ROOT="${BASE_DIR}/results/seed42/${RUN_TAG}"
 export HF_HOME="${BASE_DIR}/.cache/huggingface"
 
-# Two-GPU OPSD training: 8 examples x 2 GPUs x 2 accumulation = batch 32.
-export CUDA_VISIBLE_DEVICES="0,1"
-export NUM_PROCESSES=2
+# Four-GPU OPSD training: 8 examples x 4 GPUs x 1 accumulation = batch 32.
+export CUDA_VISIBLE_DEVICES="0,1,2,3"
+export NUM_PROCESSES=4
 export PER_DEVICE_BATCH_4B=8
-export GRADIENT_ACCUMULATION_4B=2
+export GRADIENT_ACCUMULATION_4B=1
 export EVAL_TENSOR_PARALLEL_SIZE=2
 export VLLM_GPU_MEMORY_UTILIZATION=0.6
 export GPU_MEMORY_UTILIZATION=0.9
@@ -72,4 +72,43 @@ echo "OPSD teacher mode: ${TEACHER_MODE}"
 echo "Training output: ${OUTPUT_ROOT}"
 echo "Evaluation results: ${RESULTS_ROOT}"
 bash "${PROJECT_ROOT}/scripts/run_training.sh" opsd 4b
-EVAL_DATASETS="${EVAL_BENCHMARKS[*]}" bash "${PROJECT_ROOT}/eval/run_eval_matrix.sh" 4b opsd
+
+# Partition checkpoint steps, not benchmarks. Each worker evaluates all datasets
+# for its own checkpoints and writes to distinct raw-result paths.
+source "${PROJECT_ROOT}/experiment_settings.env"
+read -r -a eval_steps <<< "${OPSD_EVAL_STEPS}"
+steps_01=()
+steps_23=()
+for i in "${!eval_steps[@]}"; do
+    if (( i % 2 == 0 )); then
+        steps_01+=("${eval_steps[i]}")
+    else
+        steps_23+=("${eval_steps[i]}")
+    fi
+done
+
+run_eval_shard() {
+    local devices="$1"
+    local steps="$2"
+    [[ -n "${steps}" ]] || return 0
+    echo "Eval GPUs ${devices}: checkpoint steps ${steps}"
+    CUDA_VISIBLE_DEVICES="${devices}" OPSD_EVAL_STEPS="${steps}" \
+        EVAL_DATASETS="${EVAL_BENCHMARKS[*]}" EVAL_SKIP_SUMMARY=1 \
+        bash "${PROJECT_ROOT}/eval/run_eval_matrix.sh" 4b opsd
+}
+
+run_eval_shard "0,1" "${steps_01[*]}" &
+eval_pid_01=$!
+run_eval_shard "2,3" "${steps_23[*]}" &
+eval_pid_23=$!
+
+eval_failed=0
+wait "${eval_pid_01}" || { echo "Eval failed on GPUs 0,1" >&2; eval_failed=1; }
+wait "${eval_pid_23}" || { echo "Eval failed on GPUs 2,3" >&2; eval_failed=1; }
+if (( eval_failed )); then
+    exit 1
+fi
+
+python "${PROJECT_ROOT}/eval/summarize_results.py" \
+    --results_root "${RESULTS_ROOT}/raw" \
+    --output_dir "${RESULTS_ROOT}"

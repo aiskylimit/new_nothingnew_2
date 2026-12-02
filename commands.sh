@@ -1,5 +1,5 @@
-#1 +50
-#gpu-check
+#1 +75
+#random-opsd
 #v2
 
 # cd SpectralGuidedLearning
@@ -40,8 +40,8 @@ export NCCL_DEBUG=WARN
 # cd ./cred
 # bash ./project_commands.sh
 
-# cd ./opsd
-# bash ./project_commands.sh
+cd ./opsd
+bash ./project_commands.sh
 
 # cd ./talas_vlm_embed
 # bash ./project_commands.sh

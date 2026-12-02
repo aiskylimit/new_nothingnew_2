@@ -25,7 +25,6 @@ GPU_MEMORY_UTILIZATION="${GPU_MEMORY_UTILIZATION:-0.9}"
 
 read -r -a DATASETS <<< "${EVAL_DATASETS:-aime24 aime25 aime26 hmmt25}"
 SFT_EVAL_STEPS="${SFT_EVAL_STEPS:-100}"
-OPSD_EVAL_STEPS="${OPSD_EVAL_STEPS:-25 50 75 100}"
 GRPO_EVAL_STEPS="${GRPO_EVAL_STEPS:-400 425 450 500}"
 
 evaluate_checkpoint() {
@@ -76,7 +75,7 @@ for model_size in 4b 8b olmo7b; do
 
     case "${model_size}" in
         4b|8b)
-            model_path="${MODEL_ROOT}/Qwen3-${model_size^^}"
+            model_path="${MODEL_ROOT}/Qwen3-${model_size%b}B"
             model_tag="qwen3-${model_size}"
             run_tag="qwen3_${model_size}"
             ;;
@@ -118,6 +117,8 @@ for model_size in 4b 8b olmo7b; do
     done
 done
 
-python "${PROJECT_ROOT}/eval/summarize_results.py" \
-    --results_root "${RESULTS_ROOT}/raw" \
-    --output_dir "${RESULTS_ROOT}"
+if [[ "${EVAL_SKIP_SUMMARY:-0}" != "1" ]]; then
+    python "${PROJECT_ROOT}/eval/summarize_results.py" \
+        --results_root "${RESULTS_ROOT}/raw" \
+        --output_dir "${RESULTS_ROOT}"
+fi
