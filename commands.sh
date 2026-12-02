@@ -1,5 +1,5 @@
-#3
-#random-opsd
+#1 +50
+#gpu-check
 #v2
 
 # cd SpectralGuidedLearning
