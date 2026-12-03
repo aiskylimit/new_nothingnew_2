@@ -150,7 +150,6 @@ def run_stage3(cfg: FinetuneConfig) -> Path:
         warmup_ratio=0.0,
         logging_steps=10,
         save_strategy="no",
-        push_to_hub=False,
         dataset_text_field=None,
         report_to=[],
         remove_unused_columns=False,
