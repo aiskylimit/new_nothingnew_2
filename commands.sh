@@ -1,5 +1,5 @@
-#2 -f-/mnt/local/aiskylimit_new_nothingnew_2/OPSD/outputs/fai_opsd_qwen3_4b_4gpu_train_seed42_20261202_175215_13512/opsd/opsd_qwen3_4b_paper/fai_stats.jsonl +a
-#fai-eval
+#1 +60
+#MRL
 #v2
 
 
@@ -26,8 +26,8 @@ export NCCL_DEBUG=WARN
 # cd ./VLM_Embed_Gvendi
 # bash ./project_commands.sh
 
-# cd ./MRL-text
-# bash ./project_commands.sh
+cd ./MRL-text
+bash ./project_commands.sh
 
 # cd ./opsd
 # bash ./project_commands.sh
