@@ -1,5 +1,5 @@
-#2 -0-20 +a
-#adfp
+#1 +10
+#log
 #v1
 
 
@@ -31,8 +31,8 @@ export NCCL_DEBUG=WARN
 # cd ./opsd
 # bash ./project_commands.sh
 
-cd ./adfp
-bash ./project_commands.sh
+# cd ./adfp
+# bash ./project_commands.sh
 
 # cd ./grit
 # bash ./project_commands.sh
