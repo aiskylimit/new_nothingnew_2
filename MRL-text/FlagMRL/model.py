@@ -1,4 +1,5 @@
 import json
+import logging
 from pathlib import Path
 
 import torch
@@ -49,20 +50,28 @@ class FlagTextModel(nn.Module):
         embeddings = embeddings[:, :dim]
         return F.normalize(embeddings, dim=-1) if normalize else embeddings
 
-    def save_pretrained(self, output_dir, tokenizer=None):
+    def save_pretrained(self, output_dir, tokenizer=None, *, logger=None):
+        logger = logger or logging.getLogger(__name__)
         output_dir = Path(output_dir)
         output_dir.mkdir(parents=True, exist_ok=True)
+        logger.info("Checkpoint: saving encoder to %s", output_dir / "encoder")
         self.encoder.save_pretrained(output_dir / "encoder")
+        logger.info("Checkpoint: encoder saved")
         if tokenizer is not None:
+            logger.info("Checkpoint: saving tokenizer to %s", output_dir)
             tokenizer.save_pretrained(output_dir)
+            logger.info("Checkpoint: tokenizer saved")
         metadata = {
             "format_version": 1, "pooling": self.embedding_pooling, "dims": self.projector.dims,
             "full_dim": self.projector.U.size(0), "flag_lr": self.projector.lr,
             "flag_eps": self.projector.eps, "flag_lambda_neg": self.projector.lambda_neg,
             "flag_retraction": self.projector.retraction,
         }
+        logger.info("Checkpoint: writing flag_config.json")
         (output_dir / "flag_config.json").write_text(json.dumps(metadata, indent=2) + "\n")
+        logger.info("Checkpoint: writing flag_state.pt (projector device=%s)", self.projector.U.device)
         torch.save(self.projector.state_dict(), output_dir / "flag_state.pt")
+        logger.info("Checkpoint: all files saved to %s", output_dir)
 
     @classmethod
     def from_pretrained(cls, checkpoint_dir, **encoder_kwargs):
