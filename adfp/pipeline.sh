@@ -15,9 +15,14 @@ export TRANSFORMERS_OFFLINE="${TRANSFORMERS_OFFLINE:-1}"
 export HF_DATASETS_OFFLINE="${HF_DATASETS_OFFLINE:-1}"
 export HF_HUB_DISABLE_TELEMETRY="${HF_HUB_DISABLE_TELEMETRY:-1}"
 export DO_NOT_TRACK="${DO_NOT_TRACK:-1}"
-ACC_CONFIG="${ROOT_DIR}/accelerate_config.yaml"
-GPU_IDS="${GPU_IDS:-0}"
+
+GPU_IDS="${GPU_IDS:-0}"                                  # vd: 4 hoặc 4,5
 ACC_NUM_PROCS=$(awk -F, '{print NF}' <<< "$GPU_IDS")
+if [[ "$ACC_NUM_PROCS" -eq 1 ]]; then
+    ACC_CONFIG="${ROOT_DIR}/accelerate_config_single.yaml"
+else
+    ACC_CONFIG="${ROOT_DIR}/accelerate_config.yaml"
+fi
 
 YELLOW='\033[0;33m'
 CYAN='\033[0;36m'
