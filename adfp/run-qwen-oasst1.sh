@@ -1,6 +1,9 @@
 # Sweep pipeline runs for a Qwen student on OASST1.
 # Inputs: environment variables exported below.
 # Output: executes pipeline.sh across delta/lambda settings.
+
+set -euo pipefail
+
 export TEACHER_MODEL=models/DeepSeek-R1-Distill-Qwen-7B
 export PROXY_MODEL=models/Qwen2.5-3B
 export OASST1_RAW_PATH=datasets/oasst1
@@ -8,8 +11,9 @@ export STUDENT_MODEL=models/Qwen2.5-3B
 export NUM_EXAMPLES=8192
 export EPOCHS=1
 export DATASET=oasst1
-export STAGE1_BATCH=32
-export EVAL_BATCH=16
+
+export STAGE1_BATCH=512
+export EVAL_BATCH=256
 
 export METHOD=radioactive
 export DELTA=1
@@ -48,8 +52,7 @@ export DELTA=16
 export METHOD=control
 ./pipeline.sh
 
-export STAGE1_BATCH=16
-export EVAL_BATCH=8
+
 export METHOD=ads
 export LAMBDA=4
 ./pipeline.sh

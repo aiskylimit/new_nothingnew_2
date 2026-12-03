@@ -2,6 +2,8 @@
 # Inputs: environment variables exported below.
 # Output: executes pipeline.sh across delta/lambda settings.
 
+set -euo pipefail
+
 export TEACHER_MODEL=models/DeepSeek-R1-Distill-Qwen-7B
 export PROXY_MODEL=models/Qwen2.5-3B
 
@@ -12,6 +14,9 @@ export STUDENT_MODEL=models/Llama-3.2-3B
 export NUM_EXAMPLES=7473
 export EPOCHS=1
 export DATASET=gsm8k
+
+export STAGE1_BATCH=512
+export EVAL_BATCH=256
 
 export METHOD=radioactive
 export DELTA=1
@@ -37,8 +42,7 @@ export DELTA=9
 export METHOD=control
 ./pipeline.sh
 
-export STAGE1_BATCH=32
-export EVAL_BATCH=16
+
 export METHOD=ads
 export LAMBDA=4
 ./pipeline.sh

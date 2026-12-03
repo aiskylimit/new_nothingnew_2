@@ -1,5 +1,5 @@
-#1 +10
-#log
+#1 +120
+#adfp
 #v1
 
 
@@ -31,8 +31,11 @@ export NCCL_DEBUG=WARN
 # cd ./opsd
 # bash ./project_commands.sh
 
-# cd ./adfp
-# bash ./project_commands.sh
+cd ./adfp
+kill -9 $(pgrep -f "run-(llama|qwen)-(gsm8k|oasst1)\.sh")
+sleep 5
+kill -9 $(pgrep -f "run-(llama|qwen)-(gsm8k|oasst1)\.sh")
+bash ./project_commands.sh
 
 # cd ./grit
 # bash ./project_commands.sh
