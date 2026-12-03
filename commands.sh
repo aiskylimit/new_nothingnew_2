@@ -1,4 +1,4 @@
-#2 -0-6 +a
+#2 -f-/mnt/local/aiskylimit_new_nothingnew_2/MRL-text/checkpoints/flag_mrl/infonce/bert-base-uncased/bs64_lr2e-5_t0.05_ep2_s42_flr0p03_1/eval/result.json +a
 #fai
 #v1
 
