@@ -15,7 +15,6 @@ export TRANSFORMERS_OFFLINE="${TRANSFORMERS_OFFLINE:-1}"
 export HF_DATASETS_OFFLINE="${HF_DATASETS_OFFLINE:-1}"
 export HF_HUB_DISABLE_TELEMETRY="${HF_HUB_DISABLE_TELEMETRY:-1}"
 export DO_NOT_TRACK="${DO_NOT_TRACK:-1}"
-export UV_OFFLINE="${UV_OFFLINE:-1}"
 ACC_CONFIG="${ROOT_DIR}/accelerate_config.yaml"
 GPU_IDS="${GPU_IDS:-0}"
 ACC_NUM_PROCS=$(awk -F, '{print NF}' <<< "$GPU_IDS")
@@ -118,7 +117,6 @@ OASST1_LIMIT="${OASST1_LIMIT:-}"
 GSM8K_PATH="${GSM8K_PATH:-}"
 OASST1_RAW_PATH="${OASST1_RAW_PATH:-}"
 OASST1_PATH="${OASST1_PATH:-}"
-USE_UV="${USE_UV:-1}"
 export GSM8K_PATH
 
 FT_BATCH=$(( EFFECTIVE_FT_BATCH / ACC_NUM_PROCS ))
@@ -177,13 +175,10 @@ mkdir -p "$FIG_DIR"
 SENTINELS_DIR="${EXP_DIR}/.sentinels"
 mkdir -p "$SENTINELS_DIR"
 
-if [[ "$USE_UV" == "1" ]]; then
-    PY_CMD=(uv run python)
-    ACC_CMD=(uv run accelerate launch --config_file "$ACC_CONFIG" --gpu_ids "$GPU_IDS")
-else
-    PY_CMD=(python)
-    ACC_CMD=(accelerate launch --config_file "$ACC_CONFIG" --gpu_ids "$GPU_IDS")
-fi
+
+PY_CMD=(python)
+ACC_CMD=(accelerate launch --config_file "$ACC_CONFIG" --gpu_ids "$GPU_IDS")
+
 
 plot_label_flag=()
 if [[ "${PLOT_LABELS}" == "1" ]]; then
