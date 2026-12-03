@@ -1,7 +1,10 @@
 # Sweep pipeline runs for a Qwen student on GSM8K.
 # Inputs: environment variables exported below.
 # Output: executes pipeline.sh across delta/lambda settings.
-export STUDENT_MODEL="${STUDENT_MODEL:-Qwen/Qwen2.5-3B}"
+export TEACHER_MODEL=models/DeepSeek-R1-Distill-Qwen-7B
+export PROXY_MODEL=models/Qwen2.5-3B
+export GSM8K_PATH=datasets/gsm8k
+export STUDENT_MODEL=models/Qwen2.5-3B
 export NUM_EXAMPLES=7473
 export EPOCHS=1
 export DATASET=gsm8k

@@ -1,7 +1,10 @@
 # Sweep pipeline runs for a LLaMA student on OASST1.
 # Inputs: environment variables exported below.
 # Output: executes pipeline.sh across delta/lambda settings.
-export STUDENT_MODEL="${STUDENT_MODEL:-meta-llama/Llama-3.2-3B}"
+export TEACHER_MODEL=models/DeepSeek-R1-Distill-Qwen-7B
+export PROXY_MODEL=models/Qwen2.5-3B
+export OASST1_RAW_PATH=datasets/oasst1
+export STUDENT_MODEL=models/Llama-3.2-3B
 export NUM_EXAMPLES=8192
 export EPOCHS=1
 export DATASET=oasst1
