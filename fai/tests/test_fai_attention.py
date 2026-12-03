@@ -10,9 +10,17 @@ from transformers import PreTrainedTokenizerFast, Qwen3Config, Qwen3ForCausalLM
 
 import fai_attention as fai
 from data_collator import SelfDistillationDataCollator
+from data_collator import last_boxed_span
+from fai_stats import serialize_stats
 
 
 class FAIAttentionTest(unittest.TestCase):
+    def test_last_box_handles_nested_braces_and_missing_answer(self):
+        text = r"First \boxed{1}; final \boxed{\frac{2}{3}}."
+        start, end = last_boxed_span(text)
+        self.assertEqual(text[start:end], r"\boxed{\frac{2}{3}}")
+        self.assertIsNone(last_boxed_span(r"No complete \boxed{answer"))
+
     def test_collator_marks_only_each_examples_own_reference(self):
         vocab = {token: i for i, token in enumerate(("[PAD]", "[UNK]", "alpha", "beta", "assistant"))}
         backend = Tokenizer(WordLevel(vocab, unk_token="[UNK]"))
@@ -49,7 +57,8 @@ class FAIAttentionTest(unittest.TestCase):
         query = torch.zeros(1, 2, 6, 1)
         query[:, :, 2] = 1
         with patch.object(fai, "_QUERY_CHUNK", 2), fai.teacher_fai(
-            config, reference, visible, 4, valid, 1.0, collect_stats=True
+            config, reference, visible, 4, valid, 1.0, collect_stats=True,
+            answer_mask=torch.tensor([[False, False, True, False]]),
         ) as stats:
             for layer_idx in range(3):
                 module = SimpleNamespace(layer_idx=layer_idx, num_key_value_groups=2, training=False)
@@ -59,11 +68,25 @@ class FAIAttentionTest(unittest.TestCase):
                 if layer_idx == 1:
                     expected[:, 3] = 2 / 3  # first completion prediction; one of three visible keys removed
                 torch.testing.assert_close(actual, expected)
-        torch.testing.assert_close(stats, torch.tensor([
+        torch.testing.assert_close(stats[:, :4], torch.tensor([
             [0, 0, 2, 2],
             [1, 2 / 3, 2, 2],  # one blocked token, 1/3 removed mass on each of two heads
             [0, 0, 2, 2],
         ]))
+        entry = serialize_stats(stats * 4, step=2, strength=1.0)
+        self.assertEqual(entry["examples"], 4)
+        self.assertEqual(entry["boxed_answer_examples"], 4)
+        self.assertEqual(entry["reference_length"], 2)
+        self.assertEqual(entry["rollout_length"], 1)
+        first, second, third = entry["layers"]
+        self.assertEqual(first["candidate_fraction_by_lambda"]["1"], 0.5)
+        self.assertEqual(first["candidate_fraction_by_lambda"]["2"], 0)
+        self.assertEqual(first["removed_attention_mass"], 0)
+        self.assertAlmostEqual(second["reference_attention_mass"], 2 / 3)
+        self.assertAlmostEqual(second["removed_reference_mass_ratio"], 0.5)
+        self.assertEqual(second["final_answer_blocked_fraction"], 1)
+        self.assertEqual(second["reasoning_blocked_fraction"], 0)
+        self.assertEqual(third["blocked_tokens"], 0)
         self.assertEqual(config._attn_implementation, "sdpa")
 
     @torch.no_grad()

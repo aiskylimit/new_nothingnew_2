@@ -53,6 +53,7 @@ from trl.trainer.utils import (
 from trl.experimental.gold.gold_config import GOLDConfig
 from data_collator import SelfDistillationDataCollator
 from fai_attention import teacher_fai
+from fai_stats import empty_stats, serialize_stats
 
 
 if is_peft_available():
@@ -125,7 +126,7 @@ class OPSDTrainer(SFTTrainer):
         ema_decay: float = 0.999,
         student_thinking: bool = False,
         teacher_thinking: bool = True,
-        fai_lambda: float = 1.0,
+        fai_lambda: float = 5.0,
         fai_log_stats: bool = False,
     ):
         if reason_first or not math.isfinite(fai_lambda) or fai_lambda <= 0:
@@ -153,6 +154,7 @@ class OPSDTrainer(SFTTrainer):
                 student_thinking=student_thinking,
                 teacher_thinking=teacher_thinking,
                 fai=True,
+                fai_log_stats=fai_log_stats,
             )
 
         super().__init__(
@@ -666,6 +668,7 @@ class OPSDTrainer(SFTTrainer):
                 shifted_labels.ne(-100) & inputs["teacher_attention_mask"][:, teacher_prompt_len:].bool(),
                 self.fai_lambda,
                 collect_stats=self.fai_log_stats and model.training,
+                answer_mask=inputs.get("teacher_answer_mask"),
             ) as fai_stats:
                 outputs_teacher = model(
                     input_ids=inputs["teacher_input_ids"],
@@ -1454,29 +1457,24 @@ class OPSDTrainer(SFTTrainer):
         stats = self._fai_stats
         self._fai_stats = None
         if stats is None:
-            stats = torch.zeros((self.model.config.num_hidden_layers, 4), device=self.accelerator.device)
+            stats = empty_stats(self.model.config.num_hidden_layers, self.accelerator.device)
         stats = self.accelerator.reduce(stats, reduction="sum")
         if not self.is_world_process_zero():
             return
 
-        layers = []
-        for layer, (blocked, mass, refs, query_heads) in enumerate(stats.tolist(), start=1):
-            layers.append({
-                "layer": layer,
-                "blocked_tokens": int(blocked),
-                "reference_tokens": int(refs),
-                "blocked_fraction": blocked / refs if refs else None,
-                "removed_attention_mass": mass / query_heads if query_heads else None,
-            })
-        if not layers or not layers[0]["reference_tokens"]:
+        record = serialize_stats(stats, self.state.global_step, self.fai_lambda)
+        if record is None:
             return
 
         path = Path(self.args.output_dir) / "fai_stats.jsonl"
         path.parent.mkdir(parents=True, exist_ok=True)
         with path.open("a", encoding="utf-8") as handle:
-            handle.write(json.dumps({"step": self.state.global_step, "layers": layers}) + "\n")
-        logs["fai/mean_blocked_fraction"] = sum(row["blocked_fraction"] for row in layers) / len(layers)
-        logs["fai/mean_removed_attention_mass"] = sum(row["removed_attention_mass"] for row in layers) / len(layers)
+            handle.write(json.dumps(record, allow_nan=False) + "\n")
+        for key in ("blocked_fraction", "reference_attention_mass", "removed_attention_mass",
+                    "removed_reference_mass_ratio"):
+            values = [row[key] for row in record["layers"] if row[key] is not None]
+            if values:
+                logs[f"fai/mean_{key}"] = sum(values) / len(values)
 
     def log(self, logs: dict[str, float], start_time: float | None = None) -> None:
         mode = "train" if self.model.training else "eval"

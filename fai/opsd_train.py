@@ -50,7 +50,7 @@ class CustomScriptArguments(ScriptArguments):
         metadata={"help": "Path to the prepared offline training Dataset."},
     )
     fai_lambda: float = field(
-        default=1.0,
+        default=5.0,
         metadata={"help": "Teacher FAI threshold multiplier: select diagonal attention greater than lambda / reference index."},
     )
     fai_log_stats: bool = field(default=False, metadata={"help": "Log FAI teacher mask statistics per layer."})

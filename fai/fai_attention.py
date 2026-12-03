@@ -10,6 +10,8 @@ from transformers.masking_utils import AttentionMaskInterface, eager_mask
 from transformers.modeling_utils import AttentionInterface
 from transformers.models.qwen3.modeling_qwen3 import repeat_kv
 
+import fai_stats as fs
+
 
 _BACKEND = "opsd_fai"
 _QUERY_CHUNK = 128
@@ -23,6 +25,7 @@ class _State:
     previous: torch.Tensor | None = None
     next_layer: int = 0
     stats: torch.Tensor | None = None
+    stats_masks: tuple | None = None
 
 
 _ACTIVE = ContextVar("opsd_fai_state", default=None)
@@ -40,14 +43,17 @@ def _attention(module, query, key, value, attention_mask, scaling, dropout=0.0, 
     values = repeat_kv(value, module.num_key_value_groups)
     output = torch.empty_like(query)
     candidates = torch.empty_like(state.eligible)
-    removed_mass = None
-    if state.stats is not None and state.previous is not None:
-        # Per-example key selector, broadcast across heads. Avoid another
-        # full attention-sized tensor just to measure removed mass.
-        blocked_keys = state.previous[:, None, :, None].float()
-        removed_mass = torch.zeros((), device=query.device)
-        active_examples = state.prediction.any(dim=-1, keepdim=True)
-        state.stats[module.layer_idx, 0] = (state.previous & active_examples).sum()
+    row = state.stats[module.layer_idx] if state.stats is not None else None
+    if row is not None:
+        reference, answer, reasoning, valid, position, edges = state.stats_masks
+        blocked = state.previous if state.previous is not None else torch.zeros_like(reference)
+        selectors = torch.stack((reference, blocked), dim=-1)[:, None].float()
+        mass_sum = torch.zeros(2, device=query.device)
+        diagonal_values = torch.empty_like(state.threshold)
+        row[fs.BLOCKED] = (blocked & reference).sum()
+        row[fs.ANSWER_BLOCKED] = (blocked & answer).sum()
+        row[fs.REASONING_BLOCKED] = (blocked & reasoning).sum()
+        row[fs.QUERY_HEADS] = state.prediction.sum() * query.shape[1]
     # Chunk queries to bound eager attention temporaries; every softmax still
     # sees all keys (including those whose contributions will be zeroed).
     for start in range(0, length, _QUERY_CHUNK):
@@ -58,24 +64,25 @@ def _attention(module, query, key, value, attention_mask, scaling, dropout=0.0, 
         del scores
         diagonal = probs[..., start:end].diagonal(dim1=-2, dim2=-1).mean(dim=1)
         candidates[:, start:end] = state.eligible[:, start:end] & (diagonal > state.threshold[:, start:end])
-        if removed_mass is not None:
+        if row is not None:
+            diagonal_values[:, start:end] = diagonal
             with torch.autocast(query.device.type, enabled=False):
-                mass = (probs @ blocked_keys).squeeze(-1)
-            removed_mass += (mass * state.prediction[:, None, start:end]).sum()
+                mass = probs @ selectors
+            mass_sum += (mass * state.prediction[:, None, start:end, None]).sum(dim=(0, 1, 2))
 
         weights = probs.to(query.dtype)
         del probs
         if state.previous is not None:
-            edges = state.prediction[:, None, start:end, None] & state.previous[:, None, None, :]
-            weights.masked_fill_(edges, 0)
+            blocked_edges = state.prediction[:, None, start:end, None] & state.previous[:, None, None, :]
+            weights.masked_fill_(blocked_edges, 0)
         weights = F.dropout(weights, p=dropout, training=module.training)
         output[:, :, start:end] = weights @ values
         del weights
 
-    if removed_mass is not None:
-        state.stats[module.layer_idx, 1] = removed_mass
-    if state.stats is not None:
-        state.stats[module.layer_idx, 3] = state.prediction.sum() * query.shape[1]
+    if row is not None:
+        row[fs.REFERENCE_MASS], row[fs.REMOVED_MASS] = mass_sum.unbind()
+        for index, values in enumerate((diagonal_values, state.threshold, diagonal_values * position)):
+            fs.add_histogram(row, index, values, valid, edges)
     state.previous = candidates
     state.next_layer += 1
     return output.transpose(1, 2).contiguous(), None
@@ -86,7 +93,8 @@ AttentionMaskInterface.register(_BACKEND, eager_mask)
 
 
 @contextmanager
-def teacher_fai(config, reference, teacher_mask, prompt_length, valid_completion, strength, collect_stats=False):
+def teacher_fai(config, reference, teacher_mask, prompt_length, valid_completion, strength, collect_stats=False,
+                answer_mask=None):
     """Bind fresh masks for one detached teacher call and restore the student backend."""
     if torch.is_grad_enabled():
         raise RuntimeError("FAI must run in a detached teacher forward.")
@@ -94,16 +102,26 @@ def teacher_fai(config, reference, teacher_mask, prompt_length, valid_completion
     nonpadding = teacher_mask.bool()
     reference = reference & nonpadding
     eligible = reference & (nonpadding.long().cumsum(dim=-1) > 1)
-    threshold = strength / reference.long().cumsum(dim=-1).clamp_min(1).float()
+    position = reference.long().cumsum(dim=-1).clamp_min(1).float()
+    threshold = strength / position
     prediction = torch.zeros_like(reference)
     prediction[:, prompt_length - 1 : -1] = valid_completion
     prediction &= nonpadding
     stats = None
+    stats_masks = None
     if collect_stats:
-        # Columns: blocked tokens, removed mass, reference tokens, valid query heads.
-        stats = torch.zeros((config.num_hidden_layers, 4), device=reference.device)
-        stats[:, 2] = (reference & prediction.any(dim=-1, keepdim=True)).sum()
-    token = _ACTIVE.set(_State(eligible, threshold, prediction, stats=stats))
+        stats = fs.empty_stats(config.num_hidden_layers, reference.device)
+        active = prediction.any(dim=-1, keepdim=True)
+        reference = reference & active
+        answer = (F.pad(answer_mask, (0, valid_completion.shape[1]), value=False) & reference
+                  if answer_mask is not None else torch.zeros_like(reference))
+        boxed = answer.any(dim=-1, keepdim=True)
+        reasoning = reference & boxed & ~answer
+        for index, mask in ((fs.REFERENCE, reference), (fs.ANSWER, answer), (fs.REASONING, reasoning),
+                            (fs.EXAMPLES, active), (fs.BOXED_EXAMPLES, boxed), (fs.ROLLOUT, prediction)):
+            stats[:, index] = mask.sum()
+        stats_masks = reference, answer, reasoning, eligible & active, position, position.new_tensor(fs.EDGES)
+    token = _ACTIVE.set(_State(eligible, threshold, prediction, stats=stats, stats_masks=stats_masks))
     old_backend = config._attn_implementation
     try:
         config._attn_implementation = _BACKEND

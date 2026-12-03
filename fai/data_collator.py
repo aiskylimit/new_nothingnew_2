@@ -1,5 +1,23 @@
+import re
+
 import torch
 from chat_prompts import apply_generation_prompt
+
+
+def last_boxed_span(text):
+    """Return character bounds of the last complete, nonempty LaTeX box."""
+    for match in reversed(list(re.finditer(r"\\boxed\s*\{", text))):
+        depth = 1
+        for brace in re.finditer(r"\\[{}]|[{}]", text[match.end():]):
+            if brace[0].startswith("\\"):
+                continue
+            depth += 1 if brace[0] == "{" else -1
+            if depth == 0:
+                close = match.end() + brace.start()
+                if text[match.end():close].strip():
+                    return match.start(), close + 1
+                break
+    return None
 
 
 class SelfDistillationDataCollator:
@@ -21,6 +39,7 @@ class SelfDistillationDataCollator:
         student_thinking=False,
         teacher_thinking=True,
         fai=False,
+        fai_log_stats=False,
     ):
         self.tokenizer = tokenizer
         self.max_length = max_length
@@ -28,6 +47,7 @@ class SelfDistillationDataCollator:
         self.student_thinking = student_thinking
         self.teacher_thinking = teacher_thinking
         self.fai = fai
+        self.fai_log_stats = fai_log_stats
         if fai and (reason_first or not tokenizer.is_fast):
             raise ValueError("FAI requires a fast tokenizer and does not support reason_first.")
 
@@ -61,6 +81,7 @@ class SelfDistillationDataCollator:
         student_prompts = []
         teacher_prompts = []
         reference_spans = []
+        answer_spans = []
         teacher_reasoning_prompts = []  # NEW: for reason_first mode
 
         for feature in features:
@@ -118,6 +139,9 @@ class SelfDistillationDataCollator:
                         raise ValueError("FAI could not locate a nonempty reference in the rendered teacher prompt.")
                     start = teacher_prompt.index(teacher_user_message) + len(teacher_prefix)
                     reference_spans.append((start, start + len(solution)))
+                    if self.fai_log_stats:
+                        box = last_boxed_span(solution)
+                        answer_spans.append((start + box[0], start + box[1]) if box else (0, 0))
 
         # Tokenize WITHOUT padding first to get true lengths
         student_encoded_no_pad = self.tokenizer(
@@ -232,5 +256,8 @@ class SelfDistillationDataCollator:
                 if not reference.any(dim=-1).all() or reference[:, -1].any() or not teacher_encoded["attention_mask"][:, -1].all():
                     raise ValueError("FAI requires reference tokens and a final, non-reference teacher prompt token.")
                 result["teacher_reference_mask"] = reference
+                if self.fai_log_stats:
+                    boxes = torch.tensor(answer_spans)
+                    result["teacher_answer_mask"] = reference & (right > boxes[:, :1]) & (left < boxes[:, 1:])
 
         return result

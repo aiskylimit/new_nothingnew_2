@@ -160,7 +160,7 @@ case "${METHOD}" in
             --jsd_token_clip "${OPSD_CLIP}"
             --student_thinking "${STUDENT_THINKING:-False}"
             --teacher_thinking "${TEACHER_THINKING:-True}"
-            --fai_lambda "${FAI_LAMBDA:-1.0}"
+            --fai_lambda "${FAI_LAMBDA:-5.0}"
             --use_vllm
             --vllm_mode colocate
             --vllm_gpu_memory_utilization "${VLLM_GPU_MEMORY_UTILIZATION}"
@@ -168,7 +168,7 @@ case "${METHOD}" in
             --save_steps "${OPSD_SAVE_STEPS}"
             --logging_steps 2
         )
-        if [[ "${FAI_LOG_STATS:-0}" == "1" ]]; then
+        if [[ "${FAI_LOG_STATS:-1}" == "1" ]]; then
             METHOD_ARGS+=(--fai_log_stats)
         fi
         ;;

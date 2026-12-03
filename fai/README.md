@@ -66,7 +66,7 @@ The training and evaluation workflow does not access hosted models, datasets, ex
 bash project_commands.sh
 ```
 
-This prepares the datasets, runs each SFT, GRPO, and OPSD job for Qwen3-4B and Qwen3-8B, and evaluates that job before starting the next one. The evaluation command writes updated result summaries after each job. `math-verify==0.8.0` is pinned in `environment.yml` and used to grade all benchmarks including HMMT25.
+This prepares missing datasets, trains FAI-OPSD on Qwen3-4B with seed 42, then evaluates the saved checkpoints sequentially on AIME25, AIME26, and HMMT25. Training uses GPUs `0,1,2,3`, and each evaluation uses the same four GPUs (`TP=4`). Pass the `Training output:` directory as the only argument to skip training and evaluate an existing run. `math-verify==0.8.0` is pinned in `environment.yml` and used to grade all benchmarks including HMMT25.
 
 ## Experiment Settings
 
@@ -98,13 +98,19 @@ Results are written locally under `results/`. `results_table.md` contains the co
 
 ### FAI-OPSD: teacher-only reference attention intervention
 
+To train and evaluate from the repository root:
+
 ```bash
-bash project_commands.sh
+bash fai/project_commands.sh
 ```
 
-This copy trains FAI-OPSD on Qwen3 with each problem's own solution. The detached teacher selects reference tokens by head-mean diagonal attention greater than `FAI_LAMBDA / reference_position` (`FAI_LAMBDA=1.0` by default). The next layer zeros those reference contributions only at valid prediction queries, after softmax and without renormalization. Student rollout, loss, teacher update rule and evaluation are unchanged. FAI currently requires Qwen3, a fast tokenizer, and `reason_first=False`. The teacher uses query-chunked eager attention, which remains quadratic in sequence length in compute. Run artifacts have a `fai_opsd_` prefix to distinguish them from OPSD results.
+This copy trains FAI-OPSD on Qwen3 with each problem's own solution. The detached teacher selects reference tokens by head-mean diagonal attention greater than `FAI_LAMBDA / reference_position` (`FAI_LAMBDA=5.0` by default). The next layer zeros those reference contributions only at valid prediction queries, after softmax and without renormalization. Student rollout, loss, teacher update rule and evaluation are unchanged. FAI requires Qwen3, a fast tokenizer, and `reason_first=False`. `bash fai/project_commands.sh <training-output-dir>` is eval-only.
 
-The launcher trains with seed 42 on GPUs `0,1,2,3`, then evaluates with decoding seed 42 on the two GPU pairs. It enables `FAI_LOG_STATS=1` by default. `fai_stats.jsonl` in the checkpoint parent directory records per-layer counts and fractions over each logging window across all training GPUs. `blocked_tokens` counts each selected reference token once per example and layer, not once per query or head. `removed_attention_mass` is the mean pre-mask probability mass removed per valid prediction query and head. Set `FAI_LOG_STATS=0` to turn logging off.
+`fai_stats.jsonl` is written beside the checkpoints (disable with `FAI_LOG_STATS=0`). Each row pools one logging window across all GPUs. It includes the mean reference/valid rollout lengths, answer-span coverage, and per-layer:
+
+- Actual blocked token counts and fractions. The last complete `\boxed{...}` in each reference defines the answer span; its complement defines reasoning only for references with a detected box. Missing denominators are `null`.
+- Pre-mask attention mass on the reference and the removed portion, averaged over the same valid query–head pairs. `removed_reference_mass_ratio` divides pooled removed mass by pooled reference mass.
+- Histogram-approximated quantiles of diagonal self-attention, the threshold, and the candidate score (`reference_position × diagonal`). `candidate_fraction_by_lambda` estimates coverage at thresholds `0.5, 1, 2, 5, 10, 20, 50` **on the current run's hidden states**. These candidates are for the next layer; this does not predict what a full run under another lambda will do.
 
 ## Historical Upstream Results
 
