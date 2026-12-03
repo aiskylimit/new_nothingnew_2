@@ -1,4 +1,4 @@
-#2 -0-20 +a
+#i adfp.txt
 #MRL
 #v2
 

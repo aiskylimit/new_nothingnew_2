@@ -17,7 +17,8 @@ export HF_HUB_DISABLE_TELEMETRY="${HF_HUB_DISABLE_TELEMETRY:-1}"
 export DO_NOT_TRACK="${DO_NOT_TRACK:-1}"
 export UV_OFFLINE="${UV_OFFLINE:-1}"
 ACC_CONFIG="${ROOT_DIR}/accelerate_config.yaml"
-ACC_NUM_PROCS=8
+GPU_IDS="${GPU_IDS:-0}"
+ACC_NUM_PROCS=$(awk -F, '{print NF}' <<< "$GPU_IDS")
 
 YELLOW='\033[0;33m'
 CYAN='\033[0;36m'
@@ -178,11 +179,12 @@ mkdir -p "$SENTINELS_DIR"
 
 if [[ "$USE_UV" == "1" ]]; then
     PY_CMD=(uv run python)
-    ACC_CMD=(uv run accelerate launch --config_file "$ACC_CONFIG")
+    ACC_CMD=(uv run accelerate launch --config_file "$ACC_CONFIG" --gpu_ids "$GPU_IDS")
 else
     PY_CMD=(python)
-    ACC_CMD=(accelerate launch --config_file "$ACC_CONFIG")
+    ACC_CMD=(accelerate launch --config_file "$ACC_CONFIG" --gpu_ids "$GPU_IDS")
 fi
+
 plot_label_flag=()
 if [[ "${PLOT_LABELS}" == "1" ]]; then
     plot_label_flag=(--show-labels)
