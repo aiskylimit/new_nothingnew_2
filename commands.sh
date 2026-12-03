@@ -1,5 +1,5 @@
-#2 -f-/mnt/local/aiskylimit_new_nothingnew_2/MRL-text/checkpoints/flag_mrl/infonce/bert-base-uncased/bs64_lr2e-5_t0.05_ep2_s42_flr0p03_1/eval/result.json +a
-#fai
+#1 +60
+#MRL
 #v1
 
 
@@ -26,8 +26,8 @@ export NCCL_DEBUG=WARN
 # cd ./VLM_Embed_Gvendi
 # bash ./project_commands.sh
 
-# cd ./MRL-text
-# bash ./project_commands.sh
+cd ./MRL-text
+bash ./project_commands.sh
 
 # cd ./opsd
 # bash ./project_commands.sh
