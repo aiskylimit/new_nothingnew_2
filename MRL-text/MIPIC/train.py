@@ -182,7 +182,7 @@ def train(args):
         torch.cuda.manual_seed_all(args.seed)
     model_name = resolve_local_model(args.model_name or MODEL_CONFIGS[args.model_key]["model_name"])
     logger.info("Model: %s | device: %s | precision: %s | output: %s", model_name, device, precision, output_dir)
-    logger.info("Training data: %s | MTEB tasks: %s | eval every epoch: %s",
+    logger.info("Training data: %s | MTEB tasks: %s | eval after final epoch: %s",
                 args.data_path or DATASET_NAME, args.eval_tasks, bool(args.run_eval))
     loader, tokenizer = build_train_loader(
         args.data_path, model_name, args.max_length, args.batch_size, args.num_workers,
@@ -192,7 +192,8 @@ def train(args):
     # Checkpoints (notably Qwen) may otherwise load native BF16 weights, which
     # CUDA GradScaler cannot unscale on some PyTorch versions.
     encoder = AutoModel.from_pretrained(
-        model_name, local_files_only=True, trust_remote_code=True, torch_dtype=torch.float32).to(
+        model_name, local_files_only=True, trust_remote_code=True,
+        use_kernels=False, torch_dtype=torch.float32).to(
         device=device, dtype=torch.float32)
     if args.gradient_checkpointing:
         encoder.gradient_checkpointing_enable(gradient_checkpointing_kwargs={"use_reentrant": False})
@@ -282,8 +283,10 @@ def train(args):
             torch.save(alignment.state_dict(), output_dir / "alignment_loss.pt")
             logger.info("Epoch %d complete | mean_loss=%.6f | skipped updates=%d | saved %s",
                         epoch + 1, loss_sum / max(batches, 1), skipped_steps, output_dir)
-            if args.run_eval:
+            if args.run_eval and epoch + 1 == args.epochs:
                 from MIPIC.eval import evaluate_model
+                optimizer.zero_grad(set_to_none=True)
+                logger.info("Evaluating final epoch %d", epoch + 1)
                 evaluate_model(encoder, tokenizer, dims, output_dir, epoch=epoch + 1,
                                eval_tasks=args.eval_tasks, eval_splits=args.eval_splits,
                                eval_languages=args.eval_languages, batch_size=args.eval_batch_size,

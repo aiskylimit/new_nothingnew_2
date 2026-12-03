@@ -3,8 +3,8 @@
 cd "$(dirname "${BASH_SOURCE[0]}")/../.."
 
 source /mnt/local/uvenvs/mrl-text/bin/activate
-
-CKPT_PATH="/mnt/local/aiskylimit_new_nothingnew_2/MRL-text/checkpoints/flag_mrl/infonce/bert-base-uncased/bs64_lr2e-5_t0.05_ep2_s42_flr0p03_1"
+# checkpoints/mrl/bge-m3/bs64_lr2e-5_t0.05_ep2_s42
+CKPT_PATH="/mnt/local/aiskylimit_new_nothingnew_2/MRL-text/checkpoints/mrl/bert-base-uncased/bs64_lr2e-5_t0.05_ep2_s42"
 MATRYOSHKA_DIMS=(16 32 64 128 256 512 768)
 CUDA_DEVICE="6"
 DEVICE="cuda"
