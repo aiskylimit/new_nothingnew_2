@@ -160,6 +160,7 @@ case "${METHOD}" in
             --jsd_token_clip "${OPSD_CLIP}"
             --student_thinking "${STUDENT_THINKING:-False}"
             --teacher_thinking "${TEACHER_THINKING:-True}"
+            --random_teacher_solution "${OPSD_RANDOM_TEACHER_SOLUTION:-False}"
             --use_vllm
             --vllm_mode colocate
             --vllm_gpu_memory_utilization "${VLLM_GPU_MEMORY_UTILIZATION}"

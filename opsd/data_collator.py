@@ -62,7 +62,7 @@ class SelfDistillationDataCollator:
             # Extract problem and solution from dataset
             # Handle different possible column names
             problem = feature["problem"]
-            solution = feature["solution"]
+            solution = feature.get("teacher_solution", feature["solution"])
 
             # Student prompt: just the problem with instruction (matching evaluation format)
             student_user_message = f"Problem: {problem}\n\nPlease reason step by step, and put your final answer within \\boxed{{}}."

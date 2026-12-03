@@ -96,6 +96,15 @@ Explicit user overrides relative to the paper are training/evaluation `temperatu
 
 Results are written locally under `results/`. `results_table.md` contains the complete model/method/checkpoint table and is also printed after evaluation. `best_results.csv` selects checkpoints by `selected_paper_average` over the currently enabled paper tasks AIME25 and HMMT25; `extended_average` additionally includes AIME26.
 
+### OPSD with a fixed random teacher solution
+
+```bash
+OPSD_RANDOM_TEACHER_SOLUTION=True SEED=42 OUTPUT_ROOT="$PWD/outputs/random_teacher" \
+  bash scripts/run_training.sh opsd 8b
+```
+
+At startup, each distinct training problem gets one reference solution sampled from another training problem, using the training seed. The assignment stays fixed across epochs and workers, and is reproducible with the same seed and ordered dataset. Only the teacher's reference text changes; the student prompt and evaluation are unchanged. With the flag unset, OPSD still uses each problem's own solution. Use the same `OUTPUT_ROOT` when evaluating these checkpoints and a separate `RESULTS_ROOT` to keep baseline results intact.
+
 ## Historical Upstream Results
 
 The following tables are retained from the upstream repository for reference. The executable offline workflow in this fork supports Qwen3-4B and Qwen3-8B.
