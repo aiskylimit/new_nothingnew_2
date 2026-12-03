@@ -120,7 +120,9 @@ def train(args):
         args.data_path, model_name, args.max_length, args.batch_size, args.num_workers,
         seed=args.seed, max_train_samples=args.max_train_samples)
     logger.info("Training pairs: %s", loader.dataset.metadata)
-    encoder = AutoModel.from_pretrained(model_name, local_files_only=True, trust_remote_code=True).to(device)
+    # Mode changes after training must not load Hub kernels in offline evaluation.
+    encoder = AutoModel.from_pretrained(
+        model_name, local_files_only=True, trust_remote_code=True, use_kernels=False).to(device)
     if args.gradient_checkpointing:
         encoder.gradient_checkpointing_enable(gradient_checkpointing_kwargs={"use_reentrant": False})
         if hasattr(encoder.config, "use_cache"):

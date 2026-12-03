@@ -109,7 +109,9 @@ def train(args):
         args.data_path, model_name, args.max_length, args.batch_size, args.num_workers,
         seed=args.seed, max_train_samples=args.max_train_samples)
     logger.info("Training pairs: %s", loader.dataset.metadata)
-    encoder = AutoModel.from_pretrained(model_name, local_files_only=True, trust_remote_code=True).to(device)
+    # Mode changes after training must not load Hub kernels in offline evaluation.
+    encoder = AutoModel.from_pretrained(
+        model_name, local_files_only=True, trust_remote_code=True, use_kernels=False).to(device)
     if hasattr(encoder.config, "use_cache"):
         encoder.config.use_cache = False
     if args.gradient_checkpointing:
@@ -203,8 +205,10 @@ def train(args):
             tokenizer.save_pretrained(output_dir)
             logger.info("Epoch %d complete | mean_loss=%.6f | skipped optimizer steps=%d | saved %s",
                         epoch + 1, loss_sum / max(batches, 1), skipped_steps, output_dir)
-            if args.run_eval:
+            if args.run_eval and epoch + 1 == args.epochs:
                 from ESE.eval import evaluate_model
+                optimizer.zero_grad(set_to_none=True)
+                logger.info("Evaluating final epoch %d", epoch + 1)
                 evaluate_model(encoder, tokenizer, dims, output_dir, epoch=epoch + 1,
                                eval_tasks=args.eval_tasks, eval_splits=args.eval_splits,
                                eval_languages=args.eval_languages, batch_size=args.eval_batch_size,

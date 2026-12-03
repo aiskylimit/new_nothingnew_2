@@ -81,6 +81,7 @@ class FlagTextModel(nn.Module):
             raise ValueError("Unsupported FlagMRL checkpoint format or pooling.")
         encoder_kwargs["local_files_only"] = True
         encoder_kwargs.setdefault("trust_remote_code", True)
+        encoder_kwargs.setdefault("use_kernels", False)
         encoder = AutoModel.from_pretrained(checkpoint_dir / "encoder", **encoder_kwargs)
         if encoder.config.hidden_size != metadata["full_dim"]:
             raise ValueError("Encoder hidden size does not match the saved flag basis.")

@@ -21,7 +21,7 @@ from utils.mteb_data import DEFAULT_EVAL_DATA_DIR, load_task, offline_evaluation
 def add_eval_args(parser, *, training=False):
     if training:
         parser.add_argument("--run_eval", type=int, choices=[0, 1], default=1,
-                            help="Run selected MTEB tasks after each epoch; 0 disables evaluation")
+                            help="Run selected MTEB tasks once after the final epoch; 0 disables evaluation")
     parser.add_argument("--eval_tasks", nargs="+", default=list(DEFAULT_EVAL_TASKS),
                         help="Override the selected task preset from utils/mteb_tasks.py")
     parser.add_argument("--eval_data_dir", default=str(DEFAULT_EVAL_DATA_DIR),
@@ -290,7 +290,8 @@ def evaluate(checkpoint_dir=None, *, method="mrl", model_name=None, model_key=No
 
             model_name = MODEL_CONFIGS[model_key]["model_name"]
         source = resolve_local_model(str(checkpoint) if checkpoint else model_name)
-        model = AutoModel.from_pretrained(source, local_files_only=True, trust_remote_code=True)
+        model = AutoModel.from_pretrained(
+            source, local_files_only=True, trust_remote_code=True, use_kernels=False)
         pooling = pooling or configuration.get("pooling", "mean" if method in {"ese", "original"} else "cls")
     tokenizer = AutoTokenizer.from_pretrained(source, local_files_only=True, trust_remote_code=True)
     if tokenizer.pad_token_id is None:
