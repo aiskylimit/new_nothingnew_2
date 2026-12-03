@@ -1,9 +1,10 @@
-#1 +120
-#adfp
+#1 +10
+#log
 #v1
 
 
 nvidia-smi
+kill -9 82282 82281
 #2 -f-/mnt/local/aiskylimit_new_nothingnew_2/talas_vlm_embed/MMEB-evaloutputs-json-v2/ +a
 #2 -f-/mnt/local/aiskylimit_new_nothingnew_2/unified-ie/logs/ +a
 
@@ -31,11 +32,8 @@ export NCCL_DEBUG=WARN
 # cd ./opsd
 # bash ./project_commands.sh
 
-cd ./adfp
-kill -9 $(pgrep -f "run-(llama|qwen)-(gsm8k|oasst1)\.sh")
-sleep 5
-kill -9 $(pgrep -f "run-(llama|qwen)-(gsm8k|oasst1)\.sh")
-bash ./project_commands.sh
+# cd ./adfp
+# bash ./project_commands.sh
 
 # cd ./grit
 # bash ./project_commands.sh
