@@ -1,6 +1,6 @@
 #2 -0-6 +a
-#MRL
-#v2
+#fai
+#v1
 
 
 nvidia-smi
