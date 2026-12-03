@@ -1,6 +1,7 @@
 """Single-GPU text embedding training with alternating FlagMRL updates."""
 
 import argparse
+import faulthandler
 import json
 import logging
 import math
@@ -221,7 +222,12 @@ def train(args):
                 progress.set_postfix({"loss": f"{values['loss']:.4f}",
                                       "flag_loss": f"{values.get('flag_loss', 0):.4f}"})
             log.flush()
-            model.save_pretrained(output_dir, tokenizer)
+            logger.info("Saving checkpoint for epoch %d; stack traces every 120s if saving stalls", epoch + 1)
+            faulthandler.dump_traceback_later(120, repeat=True)
+            try:
+                model.save_pretrained(output_dir, tokenizer, logger=logger)
+            finally:
+                faulthandler.cancel_dump_traceback_later()
             logger.info("Epoch %d complete | mean_loss=%.6f | skipped optimizer steps=%d | saved %s",
                         epoch + 1, loss_sum / max(batches, 1), skipped_steps, output_dir)
             if args.run_eval and epoch + 1 == args.epochs:

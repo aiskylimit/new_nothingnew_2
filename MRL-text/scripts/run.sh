@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 source /mnt/local/uvenvs/mrl-text/bin/activate
-cd "$(dirname "${BASH_SOURCE[0]}")"
+cd "$(dirname "${BASH_SOURCE[0]}")/.."
 
 CUDA_DEVICE="${CUDA_DEVICE:-6,7}"
 export CUDA_DEVICE_ORDER=PCI_BUS_ID
