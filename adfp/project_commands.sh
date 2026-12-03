@@ -1,2 +1,11 @@
-bash ./run-llama-gsm8k.sh
-bash run13.sh
+source /mnt/local/uvenvs/adfp/bin/activate
+
+GPU_IDS=4 bash ./run-llama-gsm8k.sh &
+GPU_IDS=5 bash ./run-llama-oasst1.sh &
+
+wait
+
+GPU_IDS=4 bash ./run-qwen-gsm8k.sh &
+GPU_IDS=5 bash ./run-qwen-oasst1.sh &
+
+wait

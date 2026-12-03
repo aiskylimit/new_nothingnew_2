@@ -1,12 +1,4 @@
-#d
-#datasets
---hf-dataset openai/gsm8k /mnt/local/@PROJECT@/adfp/datasets/gsm8k
---hf-dataset OpenAssistant/oasst1 /mnt/local/@PROJECT@/adfp/datasets/oasst1
-#models
---hf deepseek-ai/DeepSeek-R1-Distill-Qwen-7B /mnt/local/@PROJECT@/adfp/models/DeepSeek-R1-Distill-Qwen-7B
---hf Qwen/Qwen2.5-3B /mnt/local/@PROJECT@/adfp/models/Qwen2.5-3B
---hf meta-llama/Llama-3.2-3B /mnt/local/@PROJECT@/adfp/models/Llama-3.2-3B
-
+#1 +60
 #MRL
 #v2
 
@@ -39,8 +31,8 @@ export NCCL_DEBUG=WARN
 # cd ./opsd
 # bash ./project_commands.sh
 
-# cd ./talas_vlm_embed
-# bash ./project_commands.sh
+cd ./adfp
+bash ./project_commands.sh
 
 # cd ./grit
 # bash ./project_commands.sh
