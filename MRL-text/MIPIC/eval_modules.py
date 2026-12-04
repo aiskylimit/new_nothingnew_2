@@ -22,7 +22,7 @@ def mean_pooling(model_output, attention_mask):
     return pool_hidden(model_output.last_hidden_state, attention_mask, "mean")
 
 
-def extract_embeddings(model, loader, pair=False, pooling="cls"):
+def extract_embeddings(model, loader, pair=False, pooling="mean"):
     device = model.device
     first, second, labels = [], [], []
     was_training = model.training
@@ -45,12 +45,12 @@ def extract_embeddings(model, loader, pair=False, pooling="cls"):
     return torch.cat(first), torch.cat(second) if pair else None, torch.cat(labels).numpy()
 
 
-def eval_cls(model, eval_loader, dim, pooling="cls"):
+def eval_cls(model, eval_loader, dim, pooling="mean"):
     embeddings, _, labels = extract_embeddings(model, eval_loader, pooling=pooling)
     return embeddings[:, :dim].numpy(), labels
 
 
-def eval_sts(model, eval_loader, matryoshka_dims, pooling="cls"):
+def eval_sts(model, eval_loader, matryoshka_dims, pooling="mean"):
     first, second, labels = extract_embeddings(model, eval_loader, pair=True, pooling=pooling)
     results = {}
     for dim in matryoshka_dims:
@@ -79,7 +79,7 @@ def get_metric_pair_classification(scores, labels):
     }
 
 
-def eval_pair(model, eval_loader, matryoshka_dims, pooling="cls"):
+def eval_pair(model, eval_loader, matryoshka_dims, pooling="mean"):
     first, second, labels = extract_embeddings(model, eval_loader, pair=True, pooling=pooling)
     results = {}
     for dim in matryoshka_dims:
@@ -90,7 +90,7 @@ def eval_pair(model, eval_loader, matryoshka_dims, pooling="cls"):
     return results
 
 
-def eval_classification_task(model, tokenizer, path_list, matryoshka_dims, pooling="cls", batch_size=64, max_length=512):
+def eval_classification_task(model, tokenizer, path_list, matryoshka_dims, pooling="mean", batch_size=64, max_length=512):
     results = {}
     for train_path, test_path in path_list:
         print(f"\n{test_path}")
@@ -113,7 +113,7 @@ def eval_classification_task(model, tokenizer, path_list, matryoshka_dims, pooli
     return results
 
 
-def eval_pair_task(model, tokenizer, path_list, matryoshka_dims, pooling="cls", batch_size=64, max_length=128):
+def eval_pair_task(model, tokenizer, path_list, matryoshka_dims, pooling="mean", batch_size=64, max_length=128):
     results = {}
     for path in path_list:
         print(f"\n{path}")
@@ -123,7 +123,7 @@ def eval_pair_task(model, tokenizer, path_list, matryoshka_dims, pooling="cls", 
     return results
 
 
-def eval_sts_task(model, tokenizer, path_list, matryoshka_dims, pooling="cls", batch_size=64, max_length=128):
+def eval_sts_task(model, tokenizer, path_list, matryoshka_dims, pooling="mean", batch_size=64, max_length=128):
     results = {}
     for path in path_list:
         print(f"\n{path}")

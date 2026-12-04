@@ -12,18 +12,24 @@ BATCH_SIZE=64
 LR=2e-5
 TEMPERATURE=0.05
 SEED=42
+WARMUP_RATIO="${WARMUP_RATIO:-0.1}"
+FLAG_MIN_LR="${FLAG_MIN_LR:-1.5e-5}"
 
 declare -A TRAIN_DIRS=(
-    [mrl]=MRL [mipic]=MIPIC [flag_mrl]=FlagMRL [ese]=ESE
+    [mrl]=MRL [mipic]=MIPIC [flag_mrl]=FlagMRL [ese]=ESE [spec_mrl]=SpecMRL
 )
 
 export CUDA_DEVICE_ORDER=PCI_BUS_ID
 export CUDA_VISIBLE_DEVICES="$CUDA_DEVICE"
 
-for METHOD in mrl flag_mrl ese mipic; do
-    OUTPUT_DIR="checkpoints/$METHOD/${MODEL_NAME##*/}/bs${BATCH_SIZE}_lr${LR}_t${TEMPERATURE}_ep${EPOCHS}_s${SEED}"
+for METHOD in mrl flag_mrl spec_mrl ese mipic; do
     EXTRA_ARGS=()
-    if [[ "$METHOD" == flag_mrl ]]; then EXTRA_ARGS=(--flag_lr 0.03); fi
+    SCHEDULER_TAG="cosine"
+    if [[ "$METHOD" == flag_mrl ]]; then
+        EXTRA_ARGS=(--flag_lr 0.03 --lr_scheduler_type cosine_with_min_lr --min_lr "$FLAG_MIN_LR")
+        SCHEDULER_TAG="cosine_with_min_lr_min${FLAG_MIN_LR}"
+    fi
+    OUTPUT_DIR="checkpoints/$METHOD/${MODEL_NAME##*/}/bs${BATCH_SIZE}_lr${LR}_t${TEMPERATURE}_ep${EPOCHS}_s${SEED}_poolmean_wr${WARMUP_RATIO}_${SCHEDULER_TAG}"
     echo "Running $METHOD -> $OUTPUT_DIR"
 
     "${PYTHON_BIN:-python}" -u "${TRAIN_DIRS[$METHOD]}/train.py" \
@@ -31,6 +37,8 @@ for METHOD in mrl flag_mrl ese mipic; do
         --device cuda:0 \
         --epochs "$EPOCHS" --batch_size "$BATCH_SIZE" --lr "$LR" \
         --seed "$SEED" --temperature "$TEMPERATURE" \
+        --pooling mean \
+        --warmup_ratio "$WARMUP_RATIO" \
         --eval_batch_size 512 \
         "${EXTRA_ARGS[@]}"
 done

@@ -25,6 +25,8 @@ SAVE_ROOT="${SAVE_ROOT:-$PROJECT_DIR/checkpoints/ESE/quora-duplicates-pair}"
 LOG_ROOT="${LOG_ROOT:-$PROJECT_DIR/logs/ESE}"
 PYTHON_BIN="${PYTHON_BIN:-python}"
 DEVICE="${DEVICE:-cuda}"
+WARMUP_ARGS=(--warmup_ratio "${WARMUP_RATIO:-0.01}")
+if [[ -n "${WARMUP_STEPS:-}" ]]; then WARMUP_ARGS+=(--warmup_steps "$WARMUP_STEPS"); fi
 
 # ── Parse flags ───────────────────────────────────────────────────────────
 PARALLEL=false
@@ -80,6 +82,7 @@ train_model() {
         --n_layers_per_step "${N_LAYERS_PER_STEP:-1}" \
         --use_intermediate_layers "${USE_INTERMEDIATE_LAYERS:-1}" \
         --pooling "${POOLING:-mean}" \
+        "${WARMUP_ARGS[@]}" \
         --run_eval "$RUN_EVAL" "${EVAL_ARGS[@]}" \
         2>&1 | tee "${LOG_FILE}"
 

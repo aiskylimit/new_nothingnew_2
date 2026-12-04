@@ -35,8 +35,8 @@ def mean_pooling(model_output, attention_mask):
 
 
 def pool_embeddings(model, model_output, attention_mask):
-    # Old checkpoints explicitly saved mean pooling; new notebook runs use CLS.
-    if getattr(model, "embedding_pooling", "cls") == "mean":
+    # Honor saved pooling for legacy checkpoints; new runs use masked mean.
+    if getattr(model, "embedding_pooling", "mean") == "mean":
         return mean_pooling(model_output, attention_mask)
     return model_output.last_hidden_state[:, 0, :]
 

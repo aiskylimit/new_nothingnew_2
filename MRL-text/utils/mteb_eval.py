@@ -11,6 +11,7 @@ import numpy as np
 import torch
 from torch.nn import functional as F
 from transformers import AutoModel, AutoTokenizer
+from utils.pooling import mean_pooling
 
 from utils.model_paths import resolve_local_model
 from utils.mteb_tasks import DEFAULT_EVAL_TASKS
@@ -50,7 +51,7 @@ def evaluation_dims(full_dim, dims=None):
 
 
 class MatryoshkaEncoder:
-    def __init__(self, model, tokenizer, dim, *, pooling="cls", max_length=256, batch_size=64):
+    def __init__(self, model, tokenizer, dim, *, pooling="mean", max_length=256, batch_size=64):
         self.model, self.tokenizer, self.dim = model, tokenizer, dim
         self.pooling, self.max_length, self.batch_size = pooling, max_length, batch_size
         self._embedding_cache = {}
@@ -85,8 +86,10 @@ class MatryoshkaEncoder:
                 if self.pooling == "cls":
                     embeddings = hidden[:, 0]
                 else:
-                    mask = features["attention_mask"].unsqueeze(-1).float()
-                    embeddings = (hidden * mask).sum(1) / mask.sum(1).clamp_min(1)
+                    embeddings = mean_pooling(hidden, features["attention_mask"])
+                if hasattr(self.model, "project_sentence_embeddings"):
+                    # SpecMRL projects pooled vectors before prefix selection.
+                    embeddings = self.model.project_sentence_embeddings(embeddings)
                 # Cache unnormalized full coordinates; every dimension uses its own prefix norm.
                 for text, embedding in zip(unseen, embeddings.cpu().numpy()):
                     self._embedding_cache[text] = embedding.copy()
@@ -162,7 +165,7 @@ def evaluate_model(model, tokenizer, dims, output_dir, *, eval_tasks=None, epoch
     if batch_size < 1 or max_length < 1:
         raise ValueError("Evaluation batch_size and max_length must be positive.")
     dims = evaluation_dims(model.config.hidden_size, dims)
-    pooling = pooling or getattr(model, "embedding_pooling", "cls")
+    pooling = pooling or getattr(model, "embedding_pooling", "mean")
     names = list(dict.fromkeys(eval_tasks))
     splits, languages = list(eval_splits or ["test"]), list(eval_languages or ["eng"])
     require_local_tasks(eval_data_dir, names, splits, languages, seed)
@@ -274,7 +277,17 @@ def evaluate(checkpoint_dir=None, *, method="mrl", model_name=None, model_key=No
     checkpoint = Path(checkpoint_dir).expanduser().resolve() if checkpoint_dir else None
     config_path = checkpoint / "training_config.json" if checkpoint else None
     configuration = json.loads(config_path.read_text()) if config_path and config_path.is_file() else {}
-    if checkpoint and (checkpoint / "flag_config.json").is_file():
+    if checkpoint and (checkpoint / "spec_config.json").is_file():
+        from SpecMRL.model import SpecTextModel
+
+        if pooling not in {None, "mean"}:
+            raise ValueError("SpecMRL checkpoints require mean pooling.")
+        model = SpecTextModel.from_pretrained(checkpoint)
+        source = str(checkpoint)
+        pooling = model.embedding_pooling
+    elif method == "spec_mrl" or configuration.get("loss_type") == "spec_mrl":
+        raise ValueError("SpecMRL evaluation requires a checkpoint with spec_config.json and projection state.")
+    elif checkpoint and (checkpoint / "flag_config.json").is_file():
         from FlagMRL.model import FlagTextModel
 
         model = FlagTextModel.from_pretrained(checkpoint, local_files_only=True)
@@ -292,7 +305,7 @@ def evaluate(checkpoint_dir=None, *, method="mrl", model_name=None, model_key=No
         source = resolve_local_model(str(checkpoint) if checkpoint else model_name)
         model = AutoModel.from_pretrained(
             source, local_files_only=True, trust_remote_code=True, use_kernels=False)
-        pooling = pooling or configuration.get("pooling", "mean" if method in {"ese", "original"} else "cls")
+        pooling = pooling or configuration.get("pooling", "mean")
     tokenizer = AutoTokenizer.from_pretrained(source, local_files_only=True, trust_remote_code=True)
     if tokenizer.pad_token_id is None:
         if tokenizer.eos_token_id is None:
