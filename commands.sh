@@ -1,4 +1,4 @@
-#1 +60
+#2 -0-5 +a
 #MRL
 #v2
 
@@ -28,8 +28,8 @@ export NCCL_DEBUG=WARN
 # cd ./VLM_Embed_Gvendi
 # bash ./project_commands.sh
 
-cd ./MRL-text
-bash ./project_commands.sh
+# cd ./MRL-text
+# bash ./project_commands.sh
 
 # cd ./opsd
 # bash ./project_commands.sh
