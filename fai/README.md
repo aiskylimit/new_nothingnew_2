@@ -87,7 +87,7 @@ Paper-aligned method settings:
 
 - SFT: 100 steps and maximum sequence length 16,000.
 - GRPO: 500 steps, 8 generations per prompt, maximum completion length 16,000, and reference KL beta 0.
-- OPSD: 100 steps, one generation per prompt, maximum completion length 1,024, forward KL, full vocabulary, fixed initial-policy teacher, student thinking off, and teacher thinking on.
+- OPSD: 100 steps, one generation per prompt, default maximum completion length 2,048 (the paper setting was 1,024), forward KL, full vocabulary, fixed initial-policy teacher, student thinking off, and teacher thinking on.
 - Checkpoint evaluation: SFT at step 100; GRPO at steps 400, 425, 450, and 500; OPSD at steps 25, 50, 75, and 100. GRPO checkpoints are saved every 25 steps so the requested checkpoints exist. The paper evaluates OPSD every 20 steps, does not state the GRPO interval, and reports GRPO peak performance within 500 steps.
 - Evaluation: thinking mode, 38,912 maximum new tokens, and 12 solutions per problem.
 - Active benchmarks: AIME25, HMMT25, plus the requested MathArena AIME26 extension. AIME24 is retained as a commented option in `download.txt` and `eval/run_eval_matrix.sh`.
@@ -345,7 +345,7 @@ The non-thinking numbers below are historical upstream ablations and are not par
 |---|---|---|
 | `--fixed_teacher` | `False` | Fix the teacher to the initial policy (step 0). Requires --use_peft. Note ❗ If you disable PEFT, the teacher will keep updating at every training step, which may make training unstable. Our main results use the fixed teacher, which is currently implemented with LoRA adapter weights. |
 | `--use_tinker_loss` | `False` | Use sampled-token policy-gradient objective instead of full-vocabulary JSD. More memory efficient. Currently no clipped implemented for this variant, could be unstable. |
-| `--max_completion_length` | — | Student generation length for distillation. We use 1024 in our main experiments. |
+| `--max_completion_length` | 2048 in this workflow | Student generation length for distillation. The earlier main experiments used 1024. |
 | `--beta` | — | Interpolation weight for the JSD mixture distribution. Beta=0 means forward KL and 1 means reverse KL. |
 | `--jsd_token_clip` | 0.05 | Clip the point-wise JSD loss contributions to a maximum value before summing over vocabulary (i.e., clipping is applied point-wise, not to the vocabulary-summed loss). This can improve stability by preventing stylistic tokens from dominating the training signal. Note when clipping is applied, the loss can be negative due to positive KL summand being capped. | 
 | `--reason_first` | `False` | Prepend an explicit rationalization to the teacher context before distillation. |
