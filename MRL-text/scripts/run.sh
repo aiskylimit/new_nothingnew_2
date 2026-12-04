@@ -21,7 +21,7 @@ EPOCHS="${EPOCHS:-2}"
 BATCH_SIZE="${BATCH_SIZE:-64}"
 LR="${LR:-2e-5}"
 WEIGHT_DECAY="${WEIGHT_DECAY:-0.01}"
-WARMUP_STEPS="${WARMUP_STEPS:-0}"
+WARMUP_RATIO="${WARMUP_RATIO:-0.01}"
 MAX_LENGTH="${MAX_LENGTH:-256}"
 MAX_GRAD_NORM="${MAX_GRAD_NORM:-1.0}"
 TEMPERATURE="${TEMPERATURE:-0.05}"
@@ -59,7 +59,7 @@ TRAIN_ARGS=(
     --batch_size "$BATCH_SIZE"
     --lr "$LR"
     --weight_decay "$WEIGHT_DECAY"
-    --warmup_steps "$WARMUP_STEPS"
+    --warmup_ratio "$WARMUP_RATIO"
     --max_length "$MAX_LENGTH"
     --max_grad_norm "$MAX_GRAD_NORM"
     --temperature "$TEMPERATURE"
@@ -81,6 +81,7 @@ TRAIN_ARGS=(
     --eval_splits test
     --eval_languages eng
 )
+if [[ -n "${WARMUP_STEPS:-}" ]]; then TRAIN_ARGS+=(--warmup_steps "$WARMUP_STEPS"); fi
 
 # Sweep only --flag_lr; model is fixed to BERT and method to FlagMRL.
 for FLAG_LR in 0.03; do

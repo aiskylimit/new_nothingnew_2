@@ -35,6 +35,8 @@ if [[ -n "${MODEL_NAME:-}" ]]; then
     MODEL_ARGS=(--model_name "$MODEL_NAME")
 fi
 [[ "$OUTPUT_DIR" == /* ]] || OUTPUT_DIR="$PROJECT_DIR/$OUTPUT_DIR"
+WARMUP_ARGS=(--warmup_ratio "${WARMUP_RATIO:-0.01}")
+if [[ -n "${WARMUP_STEPS:-}" ]]; then WARMUP_ARGS+=(--warmup_steps "$WARMUP_STEPS"); fi
 
 "$PYTHON_BIN" -u FlagMRL/train.py \
     "${MODEL_ARGS[@]}" \
@@ -44,6 +46,7 @@ fi
     --device "$DEVICE" --precision "${PRECISION:-auto}" \
     --epochs "${EPOCHS:-5}" --batch_size "${BATCH_SIZE:-32}" --lr "${LR:-2e-5}" \
     --temperature "${TEMPERATURE:-0.07}" \
+    "${WARMUP_ARGS[@]}" \
     --num_workers "${NUM_WORKERS:-2}" \
     --run_eval "$RUN_EVAL" "${EVAL_ARGS[@]}" \
     --max_length "${MAX_LENGTH:-256}" \

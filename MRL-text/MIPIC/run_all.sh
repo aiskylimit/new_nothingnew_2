@@ -43,6 +43,7 @@ EXTRA_ARGS=()
 if [[ "${GRADIENT_CHECKPOINTING:-0}" == "1" ]]; then
     EXTRA_ARGS+=(--gradient_checkpointing)
 fi
+if [[ -n "${WARMUP_STEPS:-}" ]]; then EXTRA_ARGS+=(--warmup_steps "$WARMUP_STEPS"); fi
 
 "$PYTHON_BIN" -u MIPIC/train.py \
     "${MODEL_ARGS[@]}" \
@@ -51,8 +52,8 @@ fi
     --epochs "${EPOCHS:-8}" --batch_size "${BATCH_SIZE:-64}" --lr "${LR:-2e-5}" \
     --max_length "${MAX_LENGTH:-256}" --seed "${SEED:-42}" \
     --weight_decay "${WEIGHT_DECAY:-0.01}" --temperature "${TEMPERATURE:-0.07}" \
-    --max_grad_norm "${MAX_GRAD_NORM:-1.0}" --warmup_steps 0 \
+    --max_grad_norm "${MAX_GRAD_NORM:-1.0}" --warmup_ratio "${WARMUP_RATIO:-0.01}" \
     --num_workers "${NUM_WORKERS:-2}" --log_every "${LOG_EVERY:-10}" \
     --run_eval "$RUN_EVAL" "${EVAL_ARGS[@]}" \
-    --pooling "${POOLING:-cls}" --base_k "${BASE_K:-64}" --d_att "${D_ATT:-64}" \
+    --pooling mean --base_k "${BASE_K:-64}" --d_att "${D_ATT:-64}" \
     "${EXTRA_ARGS[@]}"

@@ -15,6 +15,7 @@ from tqdm import tqdm
 
 from utils.mteb_eval import add_eval_args, validate_eval_args
 from utils.model_paths import resolve_local_model
+from utils.scheduling import add_scheduler_args, build_scheduler, validate_scheduler_args
 from transformers import AutoModel
 
 from MIPIC.config import MODEL_CONFIGS, model_name_map_short_name
@@ -44,6 +45,7 @@ def validate_args(args):
         raise ValueError("eval_batch_size must be positive.")
     if args.no_amp and args.precision not in {"auto", "fp32"}:
         raise ValueError("--no_amp cannot be combined with --precision fp16/bf16.")
+    validate_scheduler_args(args)
     validate_training_data_args(args)
     validate_eval_args(args)
     args.output_dir = str(Path(args.output_dir).expanduser().resolve())
@@ -199,6 +201,7 @@ def train(args):
         encoder.gradient_checkpointing_enable(gradient_checkpointing_kwargs={"use_reentrant": False})
     if hasattr(encoder.config, "use_cache"):
         encoder.config.use_cache = False
+    encoder.embedding_pooling = args.pooling
     dims, layers, pipes = resolve_alignment(model_name, encoder.config, args)
     alignment = TotalAlignmentLoss(
         d_full=encoder.config.hidden_size, matryoshka_dims=dims, align_layers=layers,
@@ -209,19 +212,16 @@ def train(args):
         {"params": alignment.parameters(), "lr": args.lr * 2},
     ], weight_decay=args.weight_decay)
     steps_per_epoch = len(loader)
-    # The notebook reassigns optimizer after constructing its scheduler, leaving
-    # the actual training optimizer at constant LR. Reproduce that effect
-    # directly, without creating an unused optimizer/scheduler or its warnings.
-    if args.warmup_steps not in {None, 0}:
-        raise ValueError("Notebook MIPIC training uses constant LR; warmup_steps must be 0.")
+    total_steps = steps_per_epoch * args.epochs
+    scheduler, warmup_steps = build_scheduler(optimizer, total_steps, args)
     scaler = torch.amp.GradScaler("cuda", enabled=device.type == "cuda" and precision == "fp16")
     logger.info("Parameter dtype: %s | autocast: %s | GradScaler enabled: %s",
                 next(encoder.parameters()).dtype, precision, scaler.is_enabled())
     configuration = {
         **vars(args), "training_data": loader.dataset.metadata,
         "model_name": model_name, "matryoshka_dims": dims,
-        "align_layers": layers, "pipeline_pairs": pipes, "warmup_steps": 0,
-        "scheduler": "constant_notebook_effective", "alignment_lr": args.lr * 2,
+        "align_layers": layers, "pipeline_pairs": pipes, "warmup_steps": warmup_steps,
+        "scheduler": "cosine", "alignment_lr": args.lr * 2,
         "attention_kl_enabled": False, "cka_dtype": "float64", "selected_padding": "keep",
         "gradient_clipping": "separate_encoder_alignment", "singleton_batches": "keep",
         "loss_type": "mipic", "resolved_device": str(device), "resolved_precision": precision,
@@ -257,6 +257,7 @@ def train(args):
                 optimizer_skipped = scaler.get_scale() < previous_scale
                 if not optimizer_skipped:
                     optimizer_steps += 1
+                    scheduler.step()
                 else:
                     skipped_steps += 1
                 values = {key: float(value.detach()) if torch.is_tensor(value) else float(value)
@@ -305,7 +306,7 @@ def parse_args(argv=None):
     parser.add_argument("--batch_size", type=int, default=64)
     parser.add_argument("--lr", type=float, default=2e-5)
     parser.add_argument("--weight_decay", type=float, default=0.01)
-    parser.add_argument("--warmup_steps", type=int, default=0, help="Must be 0: notebook effective LR is constant")
+    add_scheduler_args(parser)
     parser.add_argument("--max_length", type=int, default=256)
     parser.add_argument("--max_grad_norm", type=float, default=1.0)
     parser.add_argument("--matryoshka_dims", type=int, nargs="+", default=None)
@@ -315,8 +316,8 @@ def parse_args(argv=None):
     parser.add_argument("--base_k", type=int, default=64)
     parser.add_argument("--d_att", type=int, default=64)
     parser.add_argument("--temperature", type=float, default=0.07)
-    parser.add_argument("--pooling", choices=["cls"], default="cls",
-                        help="Notebook takes hidden[:, 0, :] including left padding")
+    parser.add_argument("--pooling", choices=["mean"], default="mean",
+                        help="Masked mean pooling for sentence embeddings")
     parser.add_argument("--seed", type=int, default=42)
     parser.add_argument("--device", default=None)
     parser.add_argument("--precision", choices=["auto", "fp32", "fp16", "bf16"], default="auto")

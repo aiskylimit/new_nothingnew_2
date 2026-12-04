@@ -15,7 +15,8 @@ from tqdm import tqdm
 
 from utils.mteb_eval import add_eval_args, validate_eval_args
 from utils.model_paths import resolve_local_model
-from transformers import AutoModel, get_scheduler
+from utils.scheduling import add_scheduler_args, build_scheduler, validate_scheduler_args
+from transformers import AutoModel
 
 from ESE.config import MODEL_CONFIGS
 from utils.data_preparation import (
@@ -33,8 +34,6 @@ def validate_args(args):
         raise ValueError("weight_decay must be nonnegative and finite.")
     if not math.isfinite(args.max_grad_norm) or args.max_grad_norm < 0:
         raise ValueError("max_grad_norm must be nonnegative and finite (0 disables clipping).")
-    if not math.isfinite(args.min_lr) or not 0 <= args.min_lr <= args.lr:
-        raise ValueError("min_lr must be finite and between zero and lr.")
     if args.num_workers < 0 or args.eval_batch_size < 1:
         raise ValueError("num_workers must be nonnegative; eval_batch_size must be positive.")
     if not math.isfinite(args.temperature) or args.temperature <= 0:
@@ -43,8 +42,7 @@ def validate_args(args):
         raise ValueError("log_every must be positive.")
     if args.no_amp and args.precision not in {"auto", "fp32"}:
         raise ValueError("--no_amp cannot be combined with --precision fp16/bf16.")
-    if not math.isfinite(args.warmup_ratio) or not 0 <= args.warmup_ratio <= 1:
-        raise ValueError("warmup_ratio must be in [0, 1].")
+    validate_scheduler_args(args)
     validate_training_data_args(args)
     validate_eval_args(args)
     args.output_dir = str(Path(args.output_dir).expanduser().resolve())
@@ -122,12 +120,7 @@ def train(args):
     optimizer = torch.optim.AdamW(encoder.parameters(), lr=args.lr, weight_decay=args.weight_decay)
     steps_per_epoch = len(loader)
     total_steps = steps_per_epoch * args.epochs
-    warmup_steps = int(total_steps * args.warmup_ratio) if args.warmup_steps is None else args.warmup_steps
-    if not 0 <= warmup_steps <= total_steps:
-        raise ValueError("warmup_steps must be between zero and the total number of updates.")
-    scheduler = get_scheduler("cosine_with_min_lr", optimizer=optimizer,
-                              num_warmup_steps=warmup_steps, num_training_steps=total_steps,
-                              scheduler_specific_kwargs={"min_lr": args.min_lr})
+    scheduler, warmup_steps = build_scheduler(optimizer, total_steps, args)
     amp_enabled = precision != "fp32"
     amp_dtype = torch.bfloat16 if precision == "bf16" else torch.float16
     scaler = torch.amp.GradScaler("cuda", enabled=precision == "fp16")
@@ -142,7 +135,7 @@ def train(args):
                      "dimension_weights": [1.0 / (1.0 + math.log(i + 1)) for i in range(len(dims))],
                      "intermediate_layers": "sampled" if args.use_intermediate_layers else "none",
                      "intermediate_weight": "1/(1+ln(len(hidden_states)-layer_index))",
-                     "warmup_steps": warmup_steps, "scheduler": "cosine_with_min_lr",
+                     "warmup_steps": warmup_steps, "scheduler": "cosine",
                      "resolved_device": str(device), "resolved_precision": precision,
                      "torch_version": str(torch.__version__)}
     (output_dir / "training_config.json").write_text(json.dumps(configuration, indent=2) + "\n")
@@ -227,8 +220,7 @@ def parse_args(argv=None):
     parser.add_argument("--batch_size", type=int, default=16)
     parser.add_argument("--lr", type=float, default=2e-5)
     parser.add_argument("--weight_decay", type=float, default=0.01)
-    parser.add_argument("--warmup_steps", type=int, default=None, help="Default: 10%% of all batches")
-    parser.add_argument("--min_lr", type=float, default=2e-6)
+    add_scheduler_args(parser)
     parser.add_argument("--max_length", type=int, default=256)
     parser.add_argument("--max_grad_norm", type=float, default=0.0, help="0 disables gradient clipping")
     parser.add_argument("--matryoshka_dims", type=int, nargs="+", default=None,
@@ -238,8 +230,6 @@ def parse_args(argv=None):
                         help="Intermediate layers sampled per step; <=0 selects all")
     parser.add_argument("--use_intermediate_layers", type=int, choices=[0, 1], default=1)
     parser.add_argument("--pooling", choices=["mean", "cls"], default="mean")
-    parser.add_argument("--warmup_ratio", type=float, default=0.1,
-                        help="Used when --warmup_steps is omitted")
     parser.add_argument("--seed", type=int, default=42)
     parser.add_argument("--device", default=None, help="cuda, cuda:N, or cpu; default selects CUDA when available")
     parser.add_argument("--precision", choices=["auto", "fp32", "fp16", "bf16"], default="auto",

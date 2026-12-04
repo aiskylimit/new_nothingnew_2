@@ -9,15 +9,11 @@ from transformers import AutoModel
 
 from .flag_math import orthogonality_error
 from .loss import FlagProjector
-
-
-def mean_pooling(hidden, attention_mask):
-    mask = attention_mask.unsqueeze(-1).float()
-    return (hidden.float() * mask).sum(1) / mask.sum(1).clamp_min(1)
+from utils.pooling import mean_pooling
 
 
 class FlagTextModel(nn.Module):
-    def __init__(self, encoder, projector, pooling="cls"):
+    def __init__(self, encoder, projector, pooling="mean"):
         super().__init__()
         if pooling not in {"cls", "mean"}:
             raise ValueError("pooling must be cls or mean.")

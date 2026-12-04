@@ -18,7 +18,8 @@ from tqdm import tqdm
 
 from utils.mteb_eval import add_eval_args, validate_eval_args
 from utils.model_paths import resolve_local_model
-from transformers import AutoModel, get_scheduler
+from utils.scheduling import add_scheduler_args, build_scheduler, validate_scheduler_args
+from transformers import AutoModel
 
 from FlagMRL.config import MODEL_CONFIGS
 from utils.data_preparation import (
@@ -26,6 +27,7 @@ from utils.data_preparation import (
 )
 from FlagMRL import FLAG_OBJECTIVES, FlagMRLLoss, FlagProjector
 from FlagMRL.model import FlagTextModel
+from utils.pooling import mean_pooling
 
 
 def positive_ids(inputs):
@@ -44,6 +46,9 @@ def validate_args(args):
         raise ValueError("epochs/max_length must be positive and batch_size must be at least two.")
     if not math.isfinite(args.lr) or args.lr <= 0:
         raise ValueError("lr must be positive and finite.")
+    if args.lr_scheduler_type == "cosine_with_min_lr" and (
+            not math.isfinite(args.min_lr) or not 0 <= args.min_lr <= args.lr):
+        raise ValueError("min_lr must be finite and between zero and lr.")
     if not math.isfinite(args.weight_decay) or args.weight_decay < 0:
         raise ValueError("weight_decay must be nonnegative and finite.")
     if not math.isfinite(args.max_grad_norm) or args.max_grad_norm <= 0:
@@ -56,6 +61,7 @@ def validate_args(args):
         raise ValueError("num_workers must be nonnegative; eval_batch_size must be positive.")
     if args.no_amp and args.precision not in {"auto", "fp32"}:
         raise ValueError("--no_amp cannot be combined with --precision fp16/bf16.")
+    validate_scheduler_args(args)
     validate_training_data_args(args)
     validate_eval_args(args)
     args.output_dir = str(Path(args.output_dir).expanduser().resolve())
@@ -131,7 +137,7 @@ def train(args):
         encoder.config.hidden_size, args.matryoshka_dims, init=args.flag_init,
         lr=args.flag_lr, eps=args.flag_eps, lambda_neg=args.flag_lambda_neg,
         retraction=args.flag_retraction, seed=args.seed).to(device)
-    model = FlagTextModel(encoder, projector)
+    model = FlagTextModel(encoder, projector, pooling=args.pooling)
     criterion = FlagMRLLoss(
         projector, temperature=args.temperature, update_every=args.flag_update_every,
         lambda_cross=args.flag_lambda_cross,
@@ -140,10 +146,8 @@ def train(args):
     optimizer = torch.optim.AdamW(encoder.parameters(), lr=args.lr, weight_decay=args.weight_decay)
     steps_per_epoch = len(loader) - int(len(loader.dataset) % args.batch_size == 1)
     total_steps = steps_per_epoch * args.epochs
-    if not 0 <= args.warmup_steps <= total_steps:
-        raise ValueError("warmup_steps must be between zero and the total number of updates.")
-    scheduler = get_scheduler("cosine", optimizer=optimizer,
-                              num_warmup_steps=args.warmup_steps, num_training_steps=total_steps)
+    scheduler, warmup_steps = build_scheduler(
+        optimizer, total_steps, args, scheduler_type=args.lr_scheduler_type, min_lr=args.min_lr)
     amp_enabled = precision != "fp32"
     amp_dtype = torch.bfloat16 if precision == "bf16" else torch.float16
     scaler = torch.amp.GradScaler("cuda", enabled=precision == "fp16")
@@ -155,8 +159,8 @@ def train(args):
     def encode(batch):
         first, second = batch_inputs(batch, 1, device), batch_inputs(batch, 2, device)
         with torch.autocast(device_type=device.type, dtype=amp_dtype, enabled=amp_enabled):
-            q = encoder(**first, return_dict=True).last_hidden_state[:, 0, :]
-            p = encoder(**second, return_dict=True).last_hidden_state[:, 0, :]
+            q = mean_pooling(encoder(**first, return_dict=True).last_hidden_state, first["attention_mask"])
+            p = mean_pooling(encoder(**second, return_dict=True).last_hidden_state, second["attention_mask"])
         ids = positive_ids(second) if args.flag_use_neg_mask else None
         return q, p, ids
 
@@ -176,6 +180,8 @@ def train(args):
 
     configuration = {**vars(args), "training_data": loader.dataset.metadata, "model_name": model_name, "matryoshka_dims": projector.dims,
                      "pooling": model.embedding_pooling,
+                     "scheduler": args.lr_scheduler_type, "warmup_steps": warmup_steps,
+                     "min_lr": args.min_lr if args.lr_scheduler_type == "cosine_with_min_lr" else 0.0,
                      "resolved_device": str(device), "resolved_precision": precision,
                      "torch_version": str(torch.__version__)}
     (output_dir / "training_config.json").write_text(json.dumps(configuration, indent=2) + "\n")
@@ -256,8 +262,12 @@ def parse_args(argv=None):
     parser.add_argument("--batch_size", type=int, default=16)
     parser.add_argument("--lr", type=float, default=2e-5)
     parser.add_argument("--weight_decay", type=float, default=0.01)
-    parser.add_argument("--warmup_steps", type=int, default=0)
+    add_scheduler_args(parser)
+    parser.add_argument("--lr_scheduler_type", choices=["cosine", "cosine_with_min_lr"], default="cosine")
+    parser.add_argument("--min_lr", type=float, default=2e-6,
+                        help="Learning-rate floor used by cosine_with_min_lr")
     parser.add_argument("--max_length", type=int, default=256)
+    parser.add_argument("--pooling", choices=["mean"], default="mean")
     parser.add_argument("--max_grad_norm", type=float, default=1.0)
     parser.add_argument("--matryoshka_dims", type=int, nargs="+", default=None,
                         help="Ascending level weights order; hidden_size is always included")
@@ -266,7 +276,7 @@ def parse_args(argv=None):
     parser.add_argument("--flag_init", choices=["random", "identity", "warmup"], default="identity",
                         help="identity starts at U=I; warmup trains a random basis with the selected flag objective")
     parser.add_argument("--flag_init_batches", type=int, default=8)
-    parser.add_argument("--flag_lr", type=float, default=0.1)
+    parser.add_argument("--flag_lr", type=float, default=0.03)
     parser.add_argument("--flag_eps", type=float, default=1e-4)
     parser.add_argument("--flag_lambda_neg", type=float, default=1.0,
                         help="Negative cosine weight for spherical; unused by trace_ratio and infonce")
