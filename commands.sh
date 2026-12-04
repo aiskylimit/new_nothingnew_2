@@ -1,9 +1,9 @@
 #1 +50
 #gpu-check
-#v2
+#v1
 
-# kill -9 97031 97033 97035 97037
-# sleep 15
+kill -9 114605 114607 114609 114611
+sleep 15
 nvidia-smi
 
 #2 -f-/mnt/local/aiskylimit_new_nothingnew_2/talas_vlm_embed/MMEB-evaloutputs-json-v2/ +a
