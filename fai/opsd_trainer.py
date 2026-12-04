@@ -459,20 +459,22 @@ class OPSDTrainer(SFTTrainer):
         if token_clip is not None:
             jsd = jsd.clamp(max=token_clip)
 
-        # Masking
+        # Reduce the vocabulary before selecting valid tokens. Boolean indexing
+        # the full [batch, sequence, vocabulary] tensor makes another large copy.
+        if reduction not in ("batchmean", "sum", "mean"):
+            return jsd[labels != -100] if labels is not None else jsd
+
+        vocab_size = jsd.shape[-1]
+        per_token_jsd = jsd.sum(dim=-1)
         if labels is not None:
             mask = labels != -100
-            jsd = jsd[mask]
-
-        # Apply reduction
+            per_token_jsd = per_token_jsd[mask]
+        total = per_token_jsd.sum()
         if reduction == "batchmean":
-            return jsd.sum() / mask.sum() if labels is not None else jsd.sum() / jsd.size(0)
-        elif reduction == "sum":
-            return jsd.sum()
-        elif reduction == "mean":
-            return jsd.mean()
-        else:
-            return jsd
+            return total / mask.sum() if labels is not None else total / jsd.size(0)
+        if reduction == "mean":
+            return total / (per_token_jsd.numel() * vocab_size)
+        return total
 
     def _update_ema(self):
         """Update EMA parameters after an optimizer step.
