@@ -20,8 +20,10 @@ PRECISION="${PRECISION:-auto}"
 EPOCHS="${EPOCHS:-2}"
 BATCH_SIZE="${BATCH_SIZE:-64}"
 LR="${LR:-2e-5}"
+LR_SCHEDULER_TYPE="${LR_SCHEDULER_TYPE:-cosine}"
+FLAG_MIN_LR="${FLAG_MIN_LR:-0.0}"
 WEIGHT_DECAY="${WEIGHT_DECAY:-0.01}"
-WARMUP_RATIO="${WARMUP_RATIO:-0.01}"
+WARMUP_RATIO="${WARMUP_RATIO:-0.0}"
 MAX_LENGTH="${MAX_LENGTH:-256}"
 MAX_GRAD_NORM="${MAX_GRAD_NORM:-1.0}"
 TEMPERATURE="${TEMPERATURE:-0.05}"
@@ -33,7 +35,8 @@ MAX_TRAIN_SAMPLES="${MAX_TRAIN_SAMPLES:-150000}"
 MODEL_NAME="${MODEL_NAME:-${MRL_MODELS_DIR:-$PWD/models}/bert-base-uncased}"
 
 # FlagMRL parameters
-FLAG_OBJECTIVE="${FLAG_OBJECTIVE:-infonce}"
+FLAG_OBJECTIVE="${FLAG_OBJECTIVE:-trace_ratio}"
+FLAG_POOLING="${FLAG_POOLING:-mean}"
 FLAG_INIT="${FLAG_INIT:-identity}"
 FLAG_EPS="${FLAG_EPS:-1e-4}"
 FLAG_LAMBDA_NEG="${FLAG_LAMBDA_NEG:-1.0}"
@@ -51,6 +54,7 @@ EVAL_MAX_LENGTH="${EVAL_MAX_LENGTH:-256}"
 TRAIN_ARGS=(
     --model_name "$MODEL_NAME"
     --flag_objective "$FLAG_OBJECTIVE"
+    --pooling "$FLAG_POOLING"
     --data_path "$DATA_PATH"
     --max_train_samples "$MAX_TRAIN_SAMPLES"
     --device "$DEVICE"
@@ -58,6 +62,8 @@ TRAIN_ARGS=(
     --epochs "$EPOCHS"
     --batch_size "$BATCH_SIZE"
     --lr "$LR"
+    --lr_scheduler_type "$LR_SCHEDULER_TYPE"
+    --min_lr "$FLAG_MIN_LR"
     --weight_decay "$WEIGHT_DECAY"
     --warmup_ratio "$WARMUP_RATIO"
     --max_length "$MAX_LENGTH"
@@ -83,13 +89,17 @@ TRAIN_ARGS=(
 )
 if [[ -n "${WARMUP_STEPS:-}" ]]; then TRAIN_ARGS+=(--warmup_steps "$WARMUP_STEPS"); fi
 
-# Sweep only --flag_lr; model is fixed to BERT and method to FlagMRL.
-for FLAG_LR in 0.03; do
+# Sweep --flag_lr for the selected encoder and FlagMRL objective.
+SCHEDULER_TAG="$LR_SCHEDULER_TYPE"
+if [[ "$LR_SCHEDULER_TYPE" == cosine_with_min_lr ]]; then
+    SCHEDULER_TAG="${SCHEDULER_TAG}_min${FLAG_MIN_LR}"
+fi
+for FLAG_LR in 0.01 0.03 0.05 0.07 0.1; do
     FLR_TAG="${FLAG_LR//./p}"
-    OUTPUT_DIR="checkpoints/flag_mrl/${FLAG_OBJECTIVE}/${MODEL_NAME##*/}/bs${BATCH_SIZE}_lr${LR}_t${TEMPERATURE}_ep${EPOCHS}_s${SEED}_flr${FLR_TAG}_1"
+    OUTPUT_DIR="checkpoints/flag_mrl/${FLAG_OBJECTIVE}/${MODEL_NAME##*/}/bs${BATCH_SIZE}_lr${LR}_t${TEMPERATURE}_ep${EPOCHS}_s${SEED}_flr${FLR_TAG}_1_pool${FLAG_POOLING}_${SCHEDULER_TAG}"
 
     echo "================================================"
-    echo "FlagMRL | model=bert | objective=$FLAG_OBJECTIVE | flag_lr=$FLAG_LR"
+    echo "FlagMRL | model=$MODEL_NAME | objective=$FLAG_OBJECTIVE | flag_lr=$FLAG_LR"
     echo "Output: $OUTPUT_DIR"
     echo "================================================"
 

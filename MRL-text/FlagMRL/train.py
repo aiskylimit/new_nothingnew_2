@@ -26,8 +26,7 @@ from utils.data_preparation import (
     DATASET_NAME, add_training_data_args, batch_inputs, build_train_loader, validate_training_data_args,
 )
 from FlagMRL import FLAG_OBJECTIVES, FlagMRLLoss, FlagProjector
-from FlagMRL.model import FlagTextModel
-from utils.pooling import mean_pooling
+from FlagMRL.model import FlagTextModel, pool_hidden
 
 
 def positive_ids(inputs):
@@ -159,8 +158,8 @@ def train(args):
     def encode(batch):
         first, second = batch_inputs(batch, 1, device), batch_inputs(batch, 2, device)
         with torch.autocast(device_type=device.type, dtype=amp_dtype, enabled=amp_enabled):
-            q = mean_pooling(encoder(**first, return_dict=True).last_hidden_state, first["attention_mask"])
-            p = mean_pooling(encoder(**second, return_dict=True).last_hidden_state, second["attention_mask"])
+            q = pool_hidden(encoder(**first, return_dict=True).last_hidden_state, first["attention_mask"], args.pooling)
+            p = pool_hidden(encoder(**second, return_dict=True).last_hidden_state, second["attention_mask"], args.pooling)
         ids = positive_ids(second) if args.flag_use_neg_mask else None
         return q, p, ids
 
@@ -267,7 +266,7 @@ def parse_args(argv=None):
     parser.add_argument("--min_lr", type=float, default=2e-6,
                         help="Learning-rate floor used by cosine_with_min_lr")
     parser.add_argument("--max_length", type=int, default=256)
-    parser.add_argument("--pooling", choices=["mean"], default="mean")
+    parser.add_argument("--pooling", choices=["mean", "cls"], default="mean")
     parser.add_argument("--max_grad_norm", type=float, default=1.0)
     parser.add_argument("--matryoshka_dims", type=int, nargs="+", default=None,
                         help="Ascending level weights order; hidden_size is always included")
