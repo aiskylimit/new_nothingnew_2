@@ -68,13 +68,13 @@ evaluate_checkpoint() {
     done
 }
 
-for model_size in 4b 8b olmo7b; do
+for model_size in ${MODEL_FILTER:-4b 8b olmo7b}; do
     if [[ -n "${MODEL_FILTER}" && "${model_size}" != "${MODEL_FILTER}" ]]; then
         continue
     fi
 
     case "${model_size}" in
-        4b|8b)
+        1.7b|4b|8b)
             model_path="${MODEL_ROOT}/Qwen3-${model_size%b}B"
             model_tag="qwen3-${model_size}"
             run_tag="qwen3_${model_size}"
@@ -84,6 +84,7 @@ for model_size in 4b 8b olmo7b; do
             model_tag="olmo3-7b-think"
             run_tag="olmo3_7b_think"
             ;;
+        *) echo "Unsupported model size: ${model_size}" >&2; exit 2 ;;
     esac
     if [[ ! -d "${model_path}" ]]; then
         echo "Missing local model: ${model_path}" >&2

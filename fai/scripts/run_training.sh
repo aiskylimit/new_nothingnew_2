@@ -2,7 +2,7 @@
 set -euo pipefail
 
 METHOD="${1:?Usage: bash scripts/run_training.sh <sft|grpo|opsd> <4b|8b|olmo7b>}"
-MODEL_SIZE="${2:?Usage: bash scripts/run_training.sh <sft|grpo|opsd> <4b|8b|olmo7b>}"
+MODEL_SIZE="${2:?Usage: bash scripts/run_training.sh <sft|grpo|opsd> <1.7b|4b|8b|olmo7b>}"
 
 PROJECT_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 source "${PROJECT_ROOT}/experiment_settings.env"
@@ -33,6 +33,13 @@ NUM_PROCESSES="${NUM_PROCESSES:-${TRAIN_NUM_PROCESSES}}"
 VLLM_GPU_MEMORY_UTILIZATION="${VLLM_GPU_MEMORY_UTILIZATION:-0.6}"
 
 case "${MODEL_SIZE}" in
+    1.7b)
+        MODEL_PATH="${MODEL_ROOT}/Qwen3-1.7B"
+        PER_DEVICE_BATCH="${PER_DEVICE_BATCH_4B}"
+        GRADIENT_ACCUMULATION="${GRADIENT_ACCUMULATION_4B}"
+        OPSD_CLIP="${OPSD_CLIP_4B}"
+        MODEL_TAG="qwen3_1.7b"
+        ;;
     4b)
         MODEL_PATH="${MODEL_ROOT}/Qwen3-4B"
         PER_DEVICE_BATCH="${PER_DEVICE_BATCH_4B}"
@@ -55,7 +62,7 @@ case "${MODEL_SIZE}" in
         MODEL_TAG="olmo3_7b_think"
         ;;
     *)
-        echo "Unsupported model size: ${MODEL_SIZE}. Expected 4b, 8b, or olmo7b." >&2
+        echo "Unsupported model size: ${MODEL_SIZE}. Expected 1.7b, 4b, 8b, or olmo7b." >&2
         exit 2
         ;;
 esac
@@ -160,7 +167,6 @@ case "${METHOD}" in
             --jsd_token_clip "${OPSD_CLIP}"
             --student_thinking "${STUDENT_THINKING:-False}"
             --teacher_thinking "${TEACHER_THINKING:-True}"
-            --fai_lambda "${FAI_LAMBDA:-5.0}"
             --use_vllm
             --vllm_mode colocate
             --vllm_gpu_memory_utilization "${VLLM_GPU_MEMORY_UTILIZATION}"
@@ -168,8 +174,14 @@ case "${METHOD}" in
             --save_steps "${OPSD_SAVE_STEPS}"
             --logging_steps 2
         )
+        if [[ "${CAT:-0}" == "1" ]]; then
+            METHOD_ARGS+=(--cat)
+        fi
         if [[ "${FAI_LOG_STATS:-1}" == "1" ]]; then
             METHOD_ARGS+=(--fai_log_stats)
+        fi
+        if [[ -n "${FAI_LAMBDA:-}" ]]; then
+            METHOD_ARGS+=(--fai_lambda "${FAI_LAMBDA}")
         fi
         ;;
     *)

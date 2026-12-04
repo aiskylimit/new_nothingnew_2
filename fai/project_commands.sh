@@ -2,20 +2,52 @@
 set -e
 
 usage() {
-    echo "Usage: bash $0 [training-output-dir]"
-    echo "No argument: train FAI-OPSD Qwen3-4B (seed 42, lambda 5 by default), then evaluate."
+    echo "Usage: bash $0 [--cat] [--model 1.7b|4b] [training-output-dir]"
+    echo "No argument: train FAI-OPSD Qwen3-1.7B (seed 42, lambda 5 by default), then evaluate."
+    echo "Use --cat for CAT v2 transport (lambda 1 by default, training only)."
     echo "Pass the directory printed as 'Training output:' to evaluate an existing run only."
     echo "Training and each evaluation use GPUs 0,1,2,3."
 }
 
-case "${1:-}" in
-    -h|--help) usage; exit 0 ;;
-esac
-if [[ $# -gt 1 || ( $# -eq 1 && ! -d "${1%/}/opsd/opsd_qwen3_4b_paper" ) ]]; then
-    echo "Expected an existing training output directory containing opsd/opsd_qwen3_4b_paper." >&2
-    usage >&2
-    exit 2
+export CAT=0
+model_size=""
+existing_run=""
+while (( $# )); do
+    case "$1" in
+        -h|--help) usage; exit 0 ;;
+        --cat) export CAT=1 ;;
+        --model)
+            case "${2:-}" in
+                1.7b|4b) model_size="$2"; shift ;;
+                *) echo "--model requires 1.7b or 4b." >&2; exit 2 ;;
+            esac
+            ;;
+        -*) usage >&2; exit 2 ;;
+        *)
+            if [[ -n "${existing_run}" ]]; then usage >&2; exit 2; fi
+            existing_run="$1"
+            ;;
+    esac
+    shift
+done
+if [[ -n "${existing_run}" ]]; then
+    if [[ "${CAT}" == 1 ]]; then
+        echo "--cat applies to training only; omit it when evaluating a saved run." >&2
+        exit 2
+    fi
+    if [[ -z "${model_size}" ]]; then
+        if [[ -d "${existing_run}/opsd/opsd_qwen3_1.7b_paper" ]]; then
+            model_size=1.7b
+        else
+            model_size=4b
+        fi
+    fi
+    if [[ ! -d "${existing_run}/opsd/opsd_qwen3_${model_size}_paper" ]]; then
+        echo "Expected ${existing_run}/opsd/opsd_qwen3_${model_size}_paper." >&2
+        exit 2
+    fi
 fi
+model_size="${model_size:-1.7b}"
 
 PROJECT_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 source /mnt/local/uvenvs/fai/bin/activate
@@ -45,15 +77,18 @@ export EVAL_SEED=42
 export EVAL_VAL_N=12
 export OVERWRITE_EVAL=0
 
-if [[ $# -eq 0 ]]; then
+if [[ -z "${existing_run}" ]]; then
     export SEED=42
     export NUM_PROCESSES=4
     export PER_DEVICE_BATCH_4B=8
     export GRADIENT_ACCUMULATION_4B=1
-    export FAI_LAMBDA="${FAI_LAMBDA:-5.0}"
     export FAI_LOG_STATS="${FAI_LOG_STATS:-1}"
     RUN_STAMP="$(date +%Y%m%d_%H%M%S)_$$"
-    export OUTPUT_ROOT="${BASE_DIR}/outputs/fai_opsd_qwen3_4b_4gpu_train_seed${SEED}_lambda${FAI_LAMBDA}_${RUN_STAMP}"
+    method_tag=fai
+    default_lambda=5.0
+    if [[ "${CAT}" == 1 ]]; then method_tag=cat_v2; default_lambda=1.0; fi
+    export FAI_LAMBDA="${FAI_LAMBDA:-${default_lambda}}"
+    export OUTPUT_ROOT="${BASE_DIR}/outputs/${method_tag}_opsd_qwen3_${model_size}_4gpu_train_seed${SEED}_lambda${FAI_LAMBDA}_${RUN_STAMP}"
     if [[ ! -d "${PREPARED_DATA_ROOT}/train" ]]; then
         python "${PROJECT_ROOT}/data/prepare_data.py" \
             --raw_root "${BASE_DIR}/data/raw" \
@@ -61,9 +96,9 @@ if [[ $# -eq 0 ]]; then
             --only_train
     fi
     echo "Training output: ${OUTPUT_ROOT}"
-    bash "${PROJECT_ROOT}/scripts/run_training.sh" opsd 4b
+    bash "${PROJECT_ROOT}/scripts/run_training.sh" opsd "${model_size}"
 else
-    OUTPUT_ROOT="$(cd "$1" && pwd)"
+    OUTPUT_ROOT="$(cd "${existing_run}" && pwd)"
     export OUTPUT_ROOT
 fi
 
@@ -72,4 +107,4 @@ export RESULTS_ROOT="${BASE_DIR}/results/eval_seed${EVAL_SEED}/$(basename "${OUT
 echo "Checkpoint output: ${OUTPUT_ROOT}"
 echo "Evaluation results: ${RESULTS_ROOT}"
 EVAL_DATASETS="${EVAL_BENCHMARKS[*]}" EVAL_SKIP_SUMMARY=0 \
-    bash "${PROJECT_ROOT}/eval/run_eval_matrix.sh" 4b opsd
+    bash "${PROJECT_ROOT}/eval/run_eval_matrix.sh" "${model_size}" opsd

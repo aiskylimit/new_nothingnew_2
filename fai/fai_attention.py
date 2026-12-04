@@ -11,6 +11,8 @@ from transformers.modeling_utils import AttentionInterface
 from transformers.models.qwen3.modeling_qwen3 import repeat_kv
 
 import fai_stats as fs
+import cat_stats as cs
+from cat_attention import transport_reference
 
 
 _BACKEND = "opsd_fai"
@@ -26,6 +28,11 @@ class _State:
     next_layer: int = 0
     stats: torch.Tensor | None = None
     stats_masks: tuple | None = None
+    grounding: torch.Tensor | None = None
+    reference_keys: torch.Tensor | None = None
+    reference: torch.Tensor | None = None
+    nonpadding: torch.Tensor | None = None
+    cat_stats: torch.Tensor | None = None
 
 
 _ACTIVE = ContextVar("opsd_fai_state", default=None)
@@ -43,6 +50,20 @@ def _attention(module, query, key, value, attention_mask, scaling, dropout=0.0, 
     values = repeat_kv(value, module.num_key_value_groups)
     output = torch.empty_like(query)
     candidates = torch.empty_like(state.eligible)
+    cat = state.grounding is not None
+    cat_row = state.cat_stats[module.layer_idx] if state.cat_stats is not None else None
+    if cat:
+        grounding = state.grounding
+        next_grounding = torch.empty_like(grounding)
+        if state.previous is not None:
+            keys_by_grounding = state.reference_keys.gather(-1, grounding.gather(-1, state.reference_keys).argsort(dim=-1))
+            sorted_grounding = grounding.gather(-1, keys_by_grounding)
+            sorted_reference = state.reference.gather(-1, keys_by_grounding)
+            sorted_donors = state.previous.gather(-1, keys_by_grounding)
+        if cat_row is not None:
+            cat_row[cs.ROWS] = state.prediction.sum() * query.shape[1]
+            if state.previous is None:
+                reference_column = state.reference[:, None, :, None].float()
     row = state.stats[module.layer_idx] if state.stats is not None else None
     if row is not None:
         reference, answer, reasoning, valid, position, edges = state.stats_masks
@@ -70,12 +91,26 @@ def _attention(module, query, key, value, attention_mask, scaling, dropout=0.0, 
                 mass = probs @ selectors
             mass_sum += (mass * state.prediction[:, None, start:end, None]).sum(dim=(0, 1, 2))
 
+        if cat and state.previous is not None:
+            transport_reference(probs, keys_by_grounding, sorted_grounding, sorted_donors,
+                                sorted_reference, state.prediction[:, start:end], stats=cat_row)
+        elif cat_row is not None:
+            with torch.autocast(query.device.type, enabled=False):
+                reference_mass = (probs @ reference_column).squeeze(-1)
+            mass = (reference_mass * state.prediction[:, None, start:end]).sum()
+            cat_row[cs.REF_BEFORE] += mass
+            cat_row[cs.REF_AFTER] += mass
         weights = probs.to(query.dtype)
         del probs
-        if state.previous is not None:
+        if not cat and state.previous is not None:
             blocked_edges = state.prediction[:, None, start:end, None] & state.previous[:, None, None, :]
             weights.masked_fill_(blocked_edges, 0)
         weights = F.dropout(weights, p=dropout, training=module.training)
+        if cat:
+            # Roll out the same attention weights consumed by the value product.
+            with torch.autocast(query.device.type, enabled=False):
+                propagated = (weights.float() @ grounding[:, None, :, None]).squeeze(-1).mean(dim=1)
+            next_grounding[:, start:end] = 0.5 * (grounding[:, start:end] + propagated)
         output[:, :, start:end] = weights @ values
         del weights
 
@@ -84,6 +119,8 @@ def _attention(module, query, key, value, attention_mask, scaling, dropout=0.0, 
         for index, values in enumerate((diagonal_values, state.threshold, diagonal_values * position)):
             fs.add_histogram(row, index, values, valid, edges)
     state.previous = candidates
+    if cat:
+        state.grounding = next_grounding.masked_fill_(~state.nonpadding, 0)
     state.next_layer += 1
     return output.transpose(1, 2).contiguous(), None
 
@@ -94,7 +131,7 @@ AttentionMaskInterface.register(_BACKEND, eager_mask)
 
 @contextmanager
 def teacher_fai(config, reference, teacher_mask, prompt_length, valid_completion, strength, collect_stats=False,
-                answer_mask=None):
+                answer_mask=None, question_mask=None):
     """Bind fresh masks for one detached teacher call and restore the student backend."""
     if torch.is_grad_enabled():
         raise RuntimeError("FAI must run in a detached teacher forward.")
@@ -109,7 +146,7 @@ def teacher_fai(config, reference, teacher_mask, prompt_length, valid_completion
     prediction &= nonpadding
     stats = None
     stats_masks = None
-    if collect_stats:
+    if collect_stats and question_mask is None:
         stats = fs.empty_stats(config.num_hidden_layers, reference.device)
         active = prediction.any(dim=-1, keepdim=True)
         reference = reference & active
@@ -121,11 +158,23 @@ def teacher_fai(config, reference, teacher_mask, prompt_length, valid_completion
                             (fs.EXAMPLES, active), (fs.BOXED_EXAMPLES, boxed), (fs.ROLLOUT, prediction)):
             stats[:, index] = mask.sum()
         stats_masks = reference, answer, reasoning, eligible & active, position, position.new_tensor(fs.EDGES)
-    token = _ACTIVE.set(_State(eligible, threshold, prediction, stats=stats, stats_masks=stats_masks))
+    state = _State(eligible, threshold, prediction, stats=stats, stats_masks=stats_masks)
+    if question_mask is not None:
+        if collect_stats:
+            state.cat_stats = cs.empty_cat_stats(config.num_hidden_layers, reference.device)
+            active = prediction.any(dim=-1, keepdim=True)
+            state.cat_stats[:, cs.EXAMPLES] = active.sum()
+            state.cat_stats[:, cs.REFERENCE_TOKENS] = (reference & active).sum()
+            state.cat_stats[:, cs.ROLLOUT_TOKENS] = prediction.sum()
+        state.grounding = (F.pad(question_mask, (0, valid_completion.shape[1]), value=False) & nonpadding).float()
+        state.reference_keys = reference.long().topk(int(reference.sum(-1).max()), dim=-1).indices
+        state.reference = reference
+        state.nonpadding = nonpadding
+    token = _ACTIVE.set(state)
     old_backend = config._attn_implementation
     try:
         config._attn_implementation = _BACKEND
-        yield stats
+        yield state.cat_stats if question_mask is not None else stats
         if _ACTIVE.get().next_layer != config.num_hidden_layers:
             raise RuntimeError("FAI did not run in every Qwen3 teacher layer.")
     finally:

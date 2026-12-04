@@ -49,11 +49,12 @@ class CustomScriptArguments(ScriptArguments):
         default=None,
         metadata={"help": "Path to the prepared offline training Dataset."},
     )
-    fai_lambda: float = field(
-        default=5.0,
-        metadata={"help": "Teacher FAI threshold multiplier: select diagonal attention greater than lambda / reference index."},
+    fai_lambda: float | None = field(
+        default=None,
+        metadata={"help": "Donor threshold multiplier (default: 1.0 for CAT, 5.0 for FAI)."},
     )
-    fai_log_stats: bool = field(default=False, metadata={"help": "Log FAI teacher mask statistics per layer."})
+    fai_log_stats: bool = field(default=False, metadata={"help": "Log per-layer FAI or CAT teacher statistics."})
+    cat: bool = field(default=False, metadata={"help": "Use CAT intra-reference transport instead of FAI zeroing."})
     presence_penalty: float = field(
         default=0.0,
         metadata={
@@ -240,8 +241,11 @@ if __name__ == "__main__":
     training_args.presence_penalty = script_args.presence_penalty
 
     train_dataset = load_local_split(script_args.local_dataset_path)
+    if script_args.fai_lambda is None:
+        script_args.fai_lambda = 1.0 if script_args.cat else 5.0
     if training_args.process_index == 0:
-        print(f"Teacher FAI enabled (lambda={script_args.fai_lambda}).", flush=True)
+        method = "CAT (intra-reference, beta=1, rho=0.3)" if script_args.cat else "FAI"
+        print(f"Teacher {method} enabled (donor lambda={script_args.fai_lambda}).", flush=True)
 
     trainer = OPSDTrainer(
         model=model_args.model_name_or_path,
@@ -261,6 +265,7 @@ if __name__ == "__main__":
         teacher_thinking=script_args.teacher_thinking,
         fai_lambda=script_args.fai_lambda,
         fai_log_stats=script_args.fai_log_stats,
+        cat=script_args.cat,
     )
 
     trainer.train()

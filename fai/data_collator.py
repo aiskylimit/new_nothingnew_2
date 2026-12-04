@@ -40,6 +40,7 @@ class SelfDistillationDataCollator:
         teacher_thinking=True,
         fai=False,
         fai_log_stats=False,
+        cat=False,
     ):
         self.tokenizer = tokenizer
         self.max_length = max_length
@@ -48,6 +49,7 @@ class SelfDistillationDataCollator:
         self.teacher_thinking = teacher_thinking
         self.fai = fai
         self.fai_log_stats = fai_log_stats
+        self.cat = cat
         if fai and (reason_first or not tokenizer.is_fast):
             raise ValueError("FAI requires a fast tokenizer and does not support reason_first.")
 
@@ -81,6 +83,7 @@ class SelfDistillationDataCollator:
         student_prompts = []
         teacher_prompts = []
         reference_spans = []
+        question_spans = []
         answer_spans = []
         teacher_reasoning_prompts = []  # NEW: for reason_first mode
 
@@ -139,6 +142,9 @@ class SelfDistillationDataCollator:
                         raise ValueError("FAI could not locate a nonempty reference in the rendered teacher prompt.")
                     start = teacher_prompt.index(teacher_user_message) + len(teacher_prefix)
                     reference_spans.append((start, start + len(solution)))
+                    if self.cat:
+                        question_start = start - len(teacher_prefix) + len("Problem: ")
+                        question_spans.append((question_start, question_start + len(problem)))
                     if self.fai_log_stats:
                         box = last_boxed_span(solution)
                         answer_spans.append((start + box[0], start + box[1]) if box else (0, 0))
@@ -256,6 +262,12 @@ class SelfDistillationDataCollator:
                 if not reference.any(dim=-1).all() or reference[:, -1].any() or not teacher_encoded["attention_mask"][:, -1].all():
                     raise ValueError("FAI requires reference tokens and a final, non-reference teacher prompt token.")
                 result["teacher_reference_mask"] = reference
+                if self.cat:
+                    questions = torch.tensor(question_spans)
+                    question = (right > questions[:, :1]) & (left < questions[:, 1:]) & (right > left)
+                    if not question.any(dim=-1).all() or (question & reference).any():
+                        raise ValueError("CAT requires a nonempty question span disjoint from the reference.")
+                    result["teacher_question_mask"] = question
                 if self.fai_log_stats:
                     boxes = torch.tensor(answer_spans)
                     result["teacher_answer_mask"] = reference & (right > boxes[:, :1]) & (left < boxes[:, 1:])

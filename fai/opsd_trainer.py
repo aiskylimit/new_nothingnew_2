@@ -54,6 +54,7 @@ from trl.experimental.gold.gold_config import GOLDConfig
 from data_collator import SelfDistillationDataCollator
 from fai_attention import teacher_fai
 from fai_stats import empty_stats, serialize_stats
+from cat_stats import empty_cat_stats, serialize_cat_stats
 
 
 if is_peft_available():
@@ -126,12 +127,18 @@ class OPSDTrainer(SFTTrainer):
         ema_decay: float = 0.999,
         student_thinking: bool = False,
         teacher_thinking: bool = True,
-        fai_lambda: float = 5.0,
+        fai_lambda: float | None = None,
         fai_log_stats: bool = False,
+        cat: bool = False,
     ):
+        if fai_lambda is None:
+            fai_lambda = 1.0 if cat else 5.0
         if reason_first or not math.isfinite(fai_lambda) or fai_lambda <= 0:
             raise ValueError("FAI requires reason_first=False and a finite, positive fai_lambda.")
         self.fai_lambda = fai_lambda
+        if cat and not fixed_teacher:
+            raise ValueError("CAT requires --fixed_teacher.")
+        self.cat = cat
         self.fai_log_stats = fai_log_stats
         self._fai_stats = None
         self.model_name_or_path = model if isinstance(model, str) else model.config._name_or_path
@@ -154,7 +161,8 @@ class OPSDTrainer(SFTTrainer):
                 student_thinking=student_thinking,
                 teacher_thinking=teacher_thinking,
                 fai=True,
-                fai_log_stats=fai_log_stats,
+                fai_log_stats=self.fai_log_stats and not cat,
+                cat=cat,
             )
 
         super().__init__(
@@ -669,6 +677,7 @@ class OPSDTrainer(SFTTrainer):
                 self.fai_lambda,
                 collect_stats=self.fai_log_stats and model.training,
                 answer_mask=inputs.get("teacher_answer_mask"),
+                question_mask=inputs["teacher_question_mask"] if self.cat else None,
             ) as fai_stats:
                 outputs_teacher = model(
                     input_ids=inputs["teacher_input_ids"],
@@ -1457,24 +1466,30 @@ class OPSDTrainer(SFTTrainer):
         stats = self._fai_stats
         self._fai_stats = None
         if stats is None:
-            stats = empty_stats(self.model.config.num_hidden_layers, self.accelerator.device)
+            empty = empty_cat_stats if self.cat else empty_stats
+            stats = empty(self.model.config.num_hidden_layers, self.accelerator.device)
         stats = self.accelerator.reduce(stats, reduction="sum")
         if not self.is_world_process_zero():
             return
 
-        record = serialize_stats(stats, self.state.global_step, self.fai_lambda)
+        serializer = serialize_cat_stats if self.cat else serialize_stats
+        record = serializer(stats, self.state.global_step, self.fai_lambda)
         if record is None:
             return
 
-        path = Path(self.args.output_dir) / "fai_stats.jsonl"
+        prefix = "cat" if self.cat else "fai"
+        path = Path(self.args.output_dir) / f"{prefix}_stats.jsonl"
         path.parent.mkdir(parents=True, exist_ok=True)
         with path.open("a", encoding="utf-8") as handle:
             handle.write(json.dumps(record, allow_nan=False) + "\n")
-        for key in ("blocked_fraction", "reference_attention_mass", "removed_attention_mass",
-                    "removed_reference_mass_ratio"):
+        keys = (("transported_attention_mass", "transported_reference_mass_ratio",
+                 "infeasible_donor_fraction", "mean_abs_reference_mass_error") if self.cat else
+                ("blocked_fraction", "reference_attention_mass", "removed_attention_mass",
+                 "removed_reference_mass_ratio"))
+        for key in keys:
             values = [row[key] for row in record["layers"] if row[key] is not None]
             if values:
-                logs[f"fai/mean_{key}"] = sum(values) / len(values)
+                logs[f"{prefix}/mean_{key.removeprefix('mean_')}"] = sum(values) / len(values)
 
     def log(self, logs: dict[str, float], start_time: float | None = None) -> None:
         mode = "train" if self.model.training else "eval"

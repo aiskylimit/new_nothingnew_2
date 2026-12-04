@@ -1,0 +1,54 @@
+"""Additive CAT diagnostics, reduced across ranks once per logging window."""
+
+import torch
+
+
+(ROWS, ACTIVE, REF_BEFORE, REF_AFTER, MOVED, DONORS, INFEASIBLE,
+ DONOR_MASS, FEASIBLE_MASS, REF_ERROR, ROW_ERROR, GAIN, EXAMPLES,
+ REFERENCE_TOKENS, ROLLOUT_TOKENS) = range(15)
+
+
+def empty_cat_stats(layers, device):
+    return torch.zeros((layers, 15), dtype=torch.float32, device=device)
+
+
+def serialize_cat_stats(stats, step, strength):
+    rows = stats.tolist()
+    if not rows or not rows[0][EXAMPLES]:
+        return None
+
+    def ratio(a, b):
+        return a / b if b else None
+
+    layers = []
+    for layer, r in enumerate(rows, 1):
+        layers.append({
+            "layer": layer,
+            "valid_query_heads": int(r[ROWS]),
+            "transported_query_heads": int(r[ACTIVE]),
+            "transported_query_head_fraction": ratio(r[ACTIVE], r[ROWS]),
+            "reference_attention_mass_before": ratio(r[REF_BEFORE], r[ROWS]),
+            "reference_attention_mass_after": ratio(r[REF_AFTER], r[ROWS]),
+            "transported_attention_mass": ratio(r[MOVED], r[ROWS]),
+            "transported_reference_mass_ratio": ratio(r[MOVED], r[REF_BEFORE]),
+            "reference_mass_before_sum": r[REF_BEFORE],
+            "reference_mass_after_sum": r[REF_AFTER],
+            "transported_mass_sum": r[MOVED],
+            "donor_edges": int(r[DONORS]),
+            "infeasible_donor_edges": int(r[INFEASIBLE]),
+            "infeasible_donor_fraction": ratio(r[INFEASIBLE], r[DONORS]),
+            "donor_mass_before_cap_sum": r[DONOR_MASS],
+            "feasible_donor_mass_before_cap_sum": r[FEASIBLE_MASS],
+            "mean_abs_reference_mass_error": ratio(r[REF_ERROR], r[ROWS]),
+            "mean_abs_row_sum_change": ratio(r[ROW_ERROR], r[ROWS]),
+            "mean_grounding_gain": ratio(r[GAIN], r[ROWS]),
+        })
+    first = rows[0]
+    return {
+        "schema_version": 1, "method": "cat_v2", "step": step,
+        "lambda": strength, "beta": 1.0, "rho": 0.3,
+        "examples": int(first[EXAMPLES]),
+        "reference_length": first[REFERENCE_TOKENS] / first[EXAMPLES],
+        "rollout_length": first[ROLLOUT_TOKENS] / first[EXAMPLES],
+        "layers": layers,
+    }
