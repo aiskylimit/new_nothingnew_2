@@ -66,7 +66,7 @@ The training and evaluation workflow does not access hosted models, datasets, ex
 bash project_commands.sh
 ```
 
-This prepares missing datasets, trains FAI-OPSD on Qwen3-1.7B with seed 42, then evaluates the saved checkpoints sequentially on AIME25, AIME26, and HMMT25. Training uses GPUs `0,1,2,3`, and each evaluation uses the same four GPUs (`TP=4`). Use `--model 4b` for the old model size. Pass the `Training output:` directory as the only argument to skip training and evaluate an existing run. `math-verify==0.8.0` is pinned in `environment.yml` and used to grade all benchmarks including HMMT25.
+This prepares missing datasets, trains FAI-OPSD on Qwen3-4B with seed 42, then evaluates the saved checkpoints sequentially on AIME25, AIME26, and HMMT25. Training uses GPUs `0,1,2,3`, and each evaluation uses the same four GPUs (`TP=4`). Use `--model 1.7b` to select Qwen3-1.7B instead. Pass the `Training output:` directory as the only argument to skip training and evaluate an existing run. `math-verify==0.8.0` is pinned in `environment.yml` and used to grade all benchmarks including HMMT25.
 
 ## Experiment Settings
 
@@ -104,7 +104,7 @@ To train and evaluate from the repository root:
 bash fai/project_commands.sh
 ```
 
-Use `bash fai/project_commands.sh --cat` to train and evaluate intra-reference CAT-OPSD v2 on Qwen3-1.7B. CAT keeps the previous layer's FAI donor rule (`FAI_LAMBDA=1.0` by default for CAT), but redistributes rather than zeroing attention. It updates question grounding from the same weights used for the value product. More-grounded reference tokens can receive mass even if they are donors themselves. A donor with receiver weight at most `1e-12` does not transfer. Each head/query transfer is capped at 30% of its original reference attention. Layer 1 and non-prediction rows stay unchanged. FAI-only zeroing stats are not written for CAT. The loss and evaluation path are identical for both methods.
+Use `bash fai/project_commands.sh --cat` to train and evaluate intra-reference CAT-OPSD v2 on Qwen3-4B. CAT keeps the previous layer's FAI donor rule (`FAI_LAMBDA=1.0` by default for CAT), but redistributes rather than zeroing attention. It updates question grounding from the same weights used for the value product. More-grounded reference tokens can receive mass even if they are donors themselves. A donor with receiver weight at most `1e-12` does not transfer. Each head/query transfer is capped at 30% of its original reference attention. Layer 1 and non-prediction rows stay unchanged. FAI-only zeroing stats are not written for CAT. The loss and evaluation path are identical for both methods.
 
 This copy trains FAI-OPSD on Qwen3 with each problem's own solution. The detached teacher selects reference tokens by head-mean diagonal attention greater than `FAI_LAMBDA / reference_position` (`FAI_LAMBDA=5.0` by default). The next layer zeros those reference contributions only at valid prediction queries, after softmax and without renormalization. Student rollout, loss, teacher update rule and evaluation are unchanged. FAI requires Qwen3, a fast tokenizer, and `reason_first=False`. `bash fai/project_commands.sh <training-output-dir>` is eval-only.
 

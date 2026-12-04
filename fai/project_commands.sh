@@ -3,7 +3,7 @@ set -e
 
 usage() {
     echo "Usage: bash $0 [--cat] [--model 1.7b|4b] [training-output-dir]"
-    echo "No argument: train FAI-OPSD Qwen3-1.7B (seed 42, lambda 5 by default), then evaluate."
+    echo "No argument: train FAI-OPSD Qwen3-4B (seed 42, lambda 5 by default), then evaluate."
     echo "Use --cat for CAT v2 transport (lambda 1 by default, training only)."
     echo "Pass the directory printed as 'Training output:' to evaluate an existing run only."
     echo "Training and each evaluation use GPUs 0,1,2,3."
@@ -47,7 +47,7 @@ if [[ -n "${existing_run}" ]]; then
         exit 2
     fi
 fi
-model_size="${model_size:-1.7b}"
+model_size="${model_size:-4b}"
 
 PROJECT_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 source /mnt/local/uvenvs/fai/bin/activate
