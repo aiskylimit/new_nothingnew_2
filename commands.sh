@@ -1,5 +1,7 @@
-#1 +50
-#cat
+#d
+#models
+--hf Qwen/Qwen3-1.7B /mnt/local/@PROJECT@/OPSD/models/Qwen3-1.7B
+
 #v2
 
 
