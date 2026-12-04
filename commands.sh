@@ -5,14 +5,7 @@
 
 
 nvidia-smi
-kill_tree() {
-  local pid=$1
-  kill -STOP "$pid" 2>/dev/null                      # đóng băng để nó không sinh thêm tiến trình mới
-  for child in $(pgrep -P "$pid"); do kill_tree "$child"; done
-  kill -9 "$pid" 2>/dev/null
-}
 
-for p in $(pgrep -f "project_commands\.sh"); do kill_tree "$p"; done
 #2 -f-/mnt/local/aiskylimit_new_nothingnew_2/talas_vlm_embed/MMEB-evaloutputs-json-v2/ +a
 #2 -f-/mnt/local/aiskylimit_new_nothingnew_2/unified-ie/logs/ +a
 
