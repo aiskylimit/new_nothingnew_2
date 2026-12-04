@@ -55,6 +55,7 @@ class CustomScriptArguments(ScriptArguments):
     )
     fai_log_stats: bool = field(default=False, metadata={"help": "Log per-layer FAI or CAT teacher statistics."})
     cat: bool = field(default=False, metadata={"help": "Use CAT intra-reference transport instead of FAI zeroing."})
+    fai_last4: bool = field(default=False, metadata={"help": "Apply FAI only in the teacher's final four layers."})
     presence_penalty: float = field(
         default=0.0,
         metadata={
@@ -119,6 +120,8 @@ class CustomScriptArguments(ScriptArguments):
 if __name__ == "__main__":
     parser = TrlParser((CustomScriptArguments, GOLDConfig, ModelConfig))
     script_args, training_args, model_args = parser.parse_args_and_config()
+    if script_args.cat and script_args.fai_last4:
+        raise ValueError("--cat and --fai_last4 cannot be used together.")
     disable_external_reporting(training_args)
 
     ################
@@ -245,7 +248,8 @@ if __name__ == "__main__":
         script_args.fai_lambda = 1.0 if script_args.cat else 5.0
     if training_args.process_index == 0:
         method = "CAT (intra-reference, beta=1, rho=0.3)" if script_args.cat else "FAI"
-        print(f"Teacher {method} enabled (donor lambda={script_args.fai_lambda}).", flush=True)
+        print(f"Teacher {method} enabled (donor lambda={script_args.fai_lambda}, "
+              f"fai_last4={script_args.fai_last4}).", flush=True)
 
     trainer = OPSDTrainer(
         model=model_args.model_name_or_path,
@@ -266,6 +270,7 @@ if __name__ == "__main__":
         fai_lambda=script_args.fai_lambda,
         fai_log_stats=script_args.fai_log_stats,
         cat=script_args.cat,
+        fai_last4=script_args.fai_last4,
     )
 
     trainer.train()

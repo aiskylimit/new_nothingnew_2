@@ -2,20 +2,23 @@
 set -e
 
 usage() {
-    echo "Usage: bash $0 [--cat] [--model 1.7b|4b] [training-output-dir]"
+    echo "Usage: bash $0 [--cat|--fai_last4] [--model 1.7b|4b] [training-output-dir]"
     echo "No argument: train FAI-OPSD Qwen3-4B (seed 42, lambda 5 by default), then evaluate."
     echo "Use --cat for CAT v2 transport (lambda 1 by default, training only)."
+    echo "Use --fai_last4 to apply FAI only in the teacher's final four layers (lambda 5 by default, training only)."
     echo "Pass the directory printed as 'Training output:' to evaluate an existing run only."
     echo "Training and each evaluation use GPUs 0,1,2,3."
 }
 
 export CAT=0
+export FAI_LAST4="${FAI_LAST4:-0}"
 model_size=""
 existing_run=""
 while (( $# )); do
     case "$1" in
         -h|--help) usage; exit 0 ;;
         --cat) export CAT=1 ;;
+        --fai_last4) export FAI_LAST4=1 ;;
         --model)
             case "${2:-}" in
                 1.7b|4b) model_size="$2"; shift ;;
@@ -30,9 +33,17 @@ while (( $# )); do
     esac
     shift
 done
+if [[ "${CAT}" == 1 && "${FAI_LAST4}" == 1 ]]; then
+    echo "--cat and --fai_last4 (or FAI_LAST4=1) cannot be used together." >&2
+    exit 2
+fi
 if [[ -n "${existing_run}" ]]; then
     if [[ "${CAT}" == 1 ]]; then
         echo "--cat applies to training only; omit it when evaluating a saved run." >&2
+        exit 2
+    fi
+    if [[ "${FAI_LAST4}" == 1 ]]; then
+        echo "--fai_last4 applies to training only; omit it when evaluating a saved run." >&2
         exit 2
     fi
     if [[ -z "${model_size}" ]]; then
@@ -87,6 +98,7 @@ if [[ -z "${existing_run}" ]]; then
     method_tag=fai
     default_lambda=5.0
     if [[ "${CAT}" == 1 ]]; then method_tag=cat_v2; default_lambda=1.0; fi
+    if [[ "${FAI_LAST4}" == 1 ]]; then method_tag=fai_last4; fi
     export FAI_LAMBDA="${FAI_LAMBDA:-${default_lambda}}"
     export OUTPUT_ROOT="${BASE_DIR}/outputs/${method_tag}_opsd_qwen3_${model_size}_4gpu_train_seed${SEED}_lambda${FAI_LAMBDA}_${RUN_STAMP}"
     if [[ ! -d "${PREPARED_DATA_ROOT}/train" ]]; then

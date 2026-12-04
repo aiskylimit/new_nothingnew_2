@@ -108,6 +108,24 @@ Use `bash fai/project_commands.sh --cat` to train and evaluate intra-reference C
 
 This copy trains FAI-OPSD on Qwen3 with each problem's own solution. The detached teacher selects reference tokens by head-mean diagonal attention greater than `FAI_LAMBDA / reference_position` (`FAI_LAMBDA=5.0` by default). The next layer zeros those reference contributions only at valid prediction queries, after softmax and without renormalization. Student rollout, loss, teacher update rule and evaluation are unchanged. FAI requires Qwen3, a fast tokenizer, and `reason_first=False`. `bash fai/project_commands.sh <training-output-dir>` is eval-only.
 
+Use `--fai_last4` to apply that same teacher-only mask only in the final four layers. Candidates are still computed in every layer: the first active layer uses candidates from its preceding layer (`l` selects tokens for `l+1`). For a 28-layer model, indices 24–27 (layers 25–28) are active. The default remains full FAI with lambda 5.0; `FAI_LAMBDA` can still override lambda. CAT cannot be combined with `--fai_last4`. The mode is recorded in `fai_stats.jsonl` as `fai_last4` and `mask_layers_1based`.
+
+Server commands (run after provisioning the environment, models, and datasets):
+
+```bash
+# Default FAI, lambda 5.
+bash fai/project_commands.sh --model 4b
+
+# FAI in the final four teacher layers, lambda 5.
+FAI_LAMBDA=5.0 bash fai/project_commands.sh --fai_last4 --model 4b
+
+# Qwen3-1.7B variant.
+FAI_LAMBDA=5.0 bash fai/project_commands.sh --fai_last4 --model 1.7b
+
+# Evaluate an existing run; no last4 flag is needed for evaluation.
+bash fai/project_commands.sh /absolute/path/to/training-output-dir
+```
+
 `fai_stats.jsonl` is written beside the checkpoints (disable with `FAI_LOG_STATS=0`). Each row pools one logging window across all GPUs. It includes the mean reference/valid rollout lengths, answer-span coverage, and per-layer:
 
 - Actual blocked token counts and fractions. The last complete `\boxed{...}` in each reference defines the answer span; its complement defines reasoning only for references with a detected box. Missing denominators are `null`.

@@ -177,6 +177,9 @@ case "${METHOD}" in
         if [[ "${CAT:-0}" == "1" ]]; then
             METHOD_ARGS+=(--cat)
         fi
+        if [[ "${FAI_LAST4:-0}" == "1" ]]; then
+            METHOD_ARGS+=(--fai_last4)
+        fi
         if [[ "${FAI_LOG_STATS:-1}" == "1" ]]; then
             METHOD_ARGS+=(--fai_log_stats)
         fi

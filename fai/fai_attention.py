@@ -33,6 +33,8 @@ class _State:
     reference: torch.Tensor | None = None
     nonpadding: torch.Tensor | None = None
     cat_stats: torch.Tensor | None = None
+    fai_last4: bool = False
+    mask_start: int = 0
 
 
 _ACTIVE = ContextVar("opsd_fai_state", default=None)
@@ -51,6 +53,10 @@ def _attention(module, query, key, value, attention_mask, scaling, dropout=0.0, 
     output = torch.empty_like(query)
     candidates = torch.empty_like(state.eligible)
     cat = state.grounding is not None
+    apply_fai = state.previous is not None and not cat and (
+        not state.fai_last4 or module.layer_idx >= state.mask_start
+    )
+    blocked = state.previous if apply_fai else torch.zeros_like(state.eligible)
     cat_row = state.cat_stats[module.layer_idx] if state.cat_stats is not None else None
     if cat:
         grounding = state.grounding
@@ -67,7 +73,6 @@ def _attention(module, query, key, value, attention_mask, scaling, dropout=0.0, 
     row = state.stats[module.layer_idx] if state.stats is not None else None
     if row is not None:
         reference, answer, reasoning, valid, position, edges = state.stats_masks
-        blocked = state.previous if state.previous is not None else torch.zeros_like(reference)
         selectors = torch.stack((reference, blocked), dim=-1)[:, None].float()
         mass_sum = torch.zeros(2, device=query.device)
         diagonal_values = torch.empty_like(state.threshold)
@@ -102,8 +107,8 @@ def _attention(module, query, key, value, attention_mask, scaling, dropout=0.0, 
             cat_row[cs.REF_AFTER] += mass
         weights = probs.to(query.dtype)
         del probs
-        if not cat and state.previous is not None:
-            blocked_edges = state.prediction[:, None, start:end, None] & state.previous[:, None, None, :]
+        if apply_fai:
+            blocked_edges = state.prediction[:, None, start:end, None] & blocked[:, None, None, :]
             weights.masked_fill_(blocked_edges, 0)
         weights = F.dropout(weights, p=dropout, training=module.training)
         if cat:
@@ -131,8 +136,10 @@ AttentionMaskInterface.register(_BACKEND, eager_mask)
 
 @contextmanager
 def teacher_fai(config, reference, teacher_mask, prompt_length, valid_completion, strength, collect_stats=False,
-                answer_mask=None, question_mask=None):
+                answer_mask=None, question_mask=None, fai_last4=False):
     """Bind fresh masks for one detached teacher call and restore the student backend."""
+    if question_mask is not None and fai_last4:
+        raise ValueError("CAT and fai_last4 cannot be used together.")
     if torch.is_grad_enabled():
         raise RuntimeError("FAI must run in a detached teacher forward.")
     reference = F.pad(reference, (0, valid_completion.shape[1]), value=False)
@@ -158,7 +165,8 @@ def teacher_fai(config, reference, teacher_mask, prompt_length, valid_completion
                             (fs.EXAMPLES, active), (fs.BOXED_EXAMPLES, boxed), (fs.ROLLOUT, prediction)):
             stats[:, index] = mask.sum()
         stats_masks = reference, answer, reasoning, eligible & active, position, position.new_tensor(fs.EDGES)
-    state = _State(eligible, threshold, prediction, stats=stats, stats_masks=stats_masks)
+    state = _State(eligible, threshold, prediction, stats=stats, stats_masks=stats_masks,
+                   fai_last4=fai_last4, mask_start=max(0, config.num_hidden_layers - 4))
     if question_mask is not None:
         if collect_stats:
             state.cat_stats = cs.empty_cat_stats(config.num_hidden_layers, reference.device)

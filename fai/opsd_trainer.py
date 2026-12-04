@@ -130,6 +130,7 @@ class OPSDTrainer(SFTTrainer):
         fai_lambda: float | None = None,
         fai_log_stats: bool = False,
         cat: bool = False,
+        fai_last4: bool = False,
     ):
         if fai_lambda is None:
             fai_lambda = 1.0 if cat else 5.0
@@ -138,7 +139,10 @@ class OPSDTrainer(SFTTrainer):
         self.fai_lambda = fai_lambda
         if cat and not fixed_teacher:
             raise ValueError("CAT requires --fixed_teacher.")
+        if cat and fai_last4:
+            raise ValueError("--cat and --fai_last4 cannot be used together.")
         self.cat = cat
+        self.fai_last4 = fai_last4
         self.fai_log_stats = fai_log_stats
         self._fai_stats = None
         self.model_name_or_path = model if isinstance(model, str) else model.config._name_or_path
@@ -181,6 +185,11 @@ class OPSDTrainer(SFTTrainer):
 
         if self.model.config.model_type != "qwen3":
             raise ValueError("FAI teacher attention currently supports Qwen3 only.")
+        if self.is_world_process_zero():
+            layer_count = self.model.config.num_hidden_layers
+            mask_start = max(1, layer_count - 4) if self.fai_last4 else 1
+            print(f"Teacher FAI: fai_last4={self.fai_last4}, lambda={self.fai_lambda}, "
+                  f"mask_layers_1based={list(range(mask_start + 1, layer_count + 1))}", flush=True)
 
         if args.disable_dropout:
             disable_dropout_in_model(self.model)
@@ -678,6 +687,7 @@ class OPSDTrainer(SFTTrainer):
                 collect_stats=self.fai_log_stats and model.training,
                 answer_mask=inputs.get("teacher_answer_mask"),
                 question_mask=inputs["teacher_question_mask"] if self.cat else None,
+                fai_last4=self.fai_last4,
             ) as fai_stats:
                 outputs_teacher = model(
                     input_ids=inputs["teacher_input_ids"],
@@ -1473,7 +1483,11 @@ class OPSDTrainer(SFTTrainer):
             return
 
         serializer = serialize_cat_stats if self.cat else serialize_stats
-        record = serializer(stats, self.state.global_step, self.fai_lambda)
+        if self.cat:
+            record = serializer(stats, self.state.global_step, self.fai_lambda)
+        else:
+            record = serializer(stats, self.state.global_step, self.fai_lambda,
+                                fai_last4=self.fai_last4)
         if record is None:
             return
 

@@ -49,14 +49,16 @@ def _quantiles(counts):
     return result
 
 
-def serialize_stats(stats, step, strength):
+def serialize_stats(stats, step, strength, fai_last4=False):
     rows = stats.tolist()
     if not rows or not rows[0][EXAMPLES]:
         return None
     layers = []
+    mask_start = max(1, len(rows) - 4) if fai_last4 else 1
     for layer, row in enumerate(rows, start=1):
         entry = {
             "layer": layer,
+            "fai_enabled_here": layer > mask_start,
             "blocked_tokens": int(row[BLOCKED]),
             "reference_tokens": int(row[REFERENCE]),
             "blocked_fraction": _ratio(row[BLOCKED], row[REFERENCE]),
@@ -89,6 +91,8 @@ def serialize_stats(stats, step, strength):
         "schema_version": 2,
         "step": step,
         "lambda": strength,
+        "fai_last4": fai_last4,
+        "mask_layers_1based": list(range(mask_start + 1, len(rows) + 1)),
         "examples": int(first[EXAMPLES]),
         "boxed_answer_examples": int(first[BOXED_EXAMPLES]),
         "reference_length": first[REFERENCE] / first[EXAMPLES],
