@@ -1,6 +1,6 @@
-#1 +60
-#MRL
-#v7
+#2 -7 +a
+#fai-last4
+#v8
 
 # kill -9 114605 114607 114609 114611
 # sleep 15
@@ -28,8 +28,8 @@ export NCCL_DEBUG=WARN
 # cd ./VLM_Embed_Gvendi
 # bash ./project_commands.sh
 
-cd ./MRL-text
-bash ./project_commands.sh
+# cd ./MRL-text
+# bash ./project_commands.sh
 
 # cd ./opsd
 # bash ./project_commands.sh
