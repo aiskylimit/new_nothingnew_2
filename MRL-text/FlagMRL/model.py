@@ -12,6 +12,14 @@ from .loss import FlagProjector
 from utils.pooling import mean_pooling
 
 
+def pool_hidden(hidden, attention_mask, pooling):
+    if pooling == "cls":
+        return hidden[:, 0, :].float()
+    if pooling == "mean":
+        return mean_pooling(hidden, attention_mask)
+    raise ValueError("pooling must be cls or mean.")
+
+
 class FlagTextModel(nn.Module):
     def __init__(self, encoder, projector, pooling="mean"):
         super().__init__()
@@ -37,9 +45,7 @@ class FlagTextModel(nn.Module):
 
     def sentence_embeddings(self, input_ids, attention_mask, dim=None, normalize=True, **kwargs):
         output = self(input_ids=input_ids, attention_mask=attention_mask, **kwargs)
-        embeddings = (output.last_hidden_state[:, 0, :]
-                      if self.embedding_pooling == "cls"
-                      else mean_pooling(output.last_hidden_state, attention_mask))
+        embeddings = pool_hidden(output.last_hidden_state, attention_mask, self.embedding_pooling)
         dim = embeddings.size(-1) if dim is None else dim
         if isinstance(dim, bool) or not isinstance(dim, int) or not 0 < dim <= embeddings.size(-1):
             raise ValueError("dim must be an integer in [1, hidden_size].")

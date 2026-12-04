@@ -14,6 +14,7 @@ from scipy.stats import spearmanr
 from sklearn.metrics import (accuracy_score, f1_score, precision_score,
                               recall_score, average_precision_score)
 from sklearn.linear_model import LogisticRegression
+from FlagMRL.model import pool_hidden
 
 from FlagMRL.data_preparation import (
     STSDataset, ClasssifyDataset, PairDataset,
@@ -32,6 +33,11 @@ def mean_pooling(model_output, attention_mask):
     sum_mask = torch.clamp(input_mask_expanded.sum(dim=1), min=1e-9)  # [B, D]
     mean_embeddings = sum_embeddings / sum_mask  # [B, D]
     return mean_embeddings
+
+
+def pool_embeddings(model, model_output, attention_mask):
+    return pool_hidden(model_output.last_hidden_state, attention_mask,
+                       getattr(model, "embedding_pooling", "mean"))
 
 
 # ─────────────────────────────────────────────
@@ -56,8 +62,8 @@ def eval_sts(model, eval_loader, matryoshka_dims):
                     out1 = model(input_ids=input_ids1, attention_mask=attn1)
                     out2 = model(input_ids=input_ids2, attention_mask=attn2)
 
-                    emb1 = mean_pooling(out1, attn1)[:, :dim]
-                    emb2 = mean_pooling(out2, attn2)[:, :dim]
+                    emb1 = pool_embeddings(model, out1, attn1)[:, :dim]
+                    emb2 = pool_embeddings(model, out2, attn2)[:, :dim]
 
                     sim = F.cosine_similarity(emb1, emb2)
                     score = (sim + 1) * 2.5  # scale [-1,1] -> [0,5]
@@ -106,7 +112,7 @@ def eval_cls(model, eval_loader, dim):
                 label = batch["labels"]
 
                 out1 = model(input_ids=input_ids1, attention_mask=attn1)
-                emb1 = mean_pooling(out1, attn1)[:, :dim]
+                emb1 = pool_embeddings(model, out1, attn1)[:, :dim]
 
                 preds.extend(emb1.cpu().numpy())
                 labels.extend(label.numpy())
@@ -199,8 +205,8 @@ def eval_pair(model, eval_loader, matryoshka_dims):
                     out1 = model(input_ids=input_ids1, attention_mask=attn1)
                     out2 = model(input_ids=input_ids2, attention_mask=attn2)
 
-                    emb1 = mean_pooling(out1, attn1)[:, :dim]
-                    emb2 = mean_pooling(out2, attn2)[:, :dim]
+                    emb1 = pool_embeddings(model, out1, attn1)[:, :dim]
+                    emb2 = pool_embeddings(model, out2, attn2)[:, :dim]
 
                     sim = F.cosine_similarity(emb1, emb2)
                     score = (sim + 1) / 2

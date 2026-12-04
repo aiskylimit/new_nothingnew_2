@@ -5,6 +5,7 @@ set -euo pipefail
 # Example: FLAG_OBJECTIVE=infonce TEMPERATURE=0.05 bash FlagMRL/run_all.sh
 # Available objectives are registered in FlagMRL/objectives.py.
 FLAG_OBJECTIVE="${FLAG_OBJECTIVE:-trace_ratio}"
+FLAG_POOLING="${FLAG_POOLING:-mean}"
 
 PROJECT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$PROJECT_DIR"
@@ -41,6 +42,7 @@ if [[ -n "${WARMUP_STEPS:-}" ]]; then WARMUP_ARGS+=(--warmup_steps "$WARMUP_STEP
 "$PYTHON_BIN" -u FlagMRL/train.py \
     "${MODEL_ARGS[@]}" \
     --flag_objective "$FLAG_OBJECTIVE" \
+    --pooling "$FLAG_POOLING" \
     "${DATA_ARGS[@]}" \
     --output_dir "$OUTPUT_DIR" \
     --device "$DEVICE" --precision "${PRECISION:-auto}" \
