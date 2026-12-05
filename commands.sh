@@ -1,6 +1,6 @@
-#i VLM_Embed_Gvendi.txt
+#2 -7 +a
 #cat-last4
-#v13
+#v14
 
 # sleep 15
 nvidia-smi
