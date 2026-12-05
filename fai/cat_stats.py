@@ -3,6 +3,9 @@
 import torch
 
 
+CAT_RHO = 0.5
+
+
 (ROWS, ACTIVE, REF_BEFORE, REF_AFTER, MOVED, DONORS, INFEASIBLE,
  DONOR_MASS, FEASIBLE_MASS, REF_ERROR, ROW_ERROR, GAIN, EXAMPLES,
  REFERENCE_TOKENS, ROLLOUT_TOKENS) = range(15)
@@ -48,7 +51,7 @@ def serialize_cat_stats(stats, step, strength, cat_last4=False):
     first = rows[0]
     return {
         "schema_version": 1, "method": "cat_v2", "step": step,
-        "lambda": strength, "beta": 1.0, "rho": 0.3,
+        "lambda": strength, "beta": 1.0, "rho": CAT_RHO,
         "cat_last4": cat_last4,
         "transport_layers_1based": list(range(start + 1, len(rows) + 1)),
         "examples": int(first[EXAMPLES]),

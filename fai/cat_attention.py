@@ -5,7 +5,7 @@ import torch
 import cat_stats as cs
 
 
-def transport_reference(probs, keys, grounding, donors, reference, prediction, rho=0.3, stats=None):
+def transport_reference(probs, keys, grounding, donors, reference, prediction, rho=cs.CAT_RHO, stats=None):
     """Move mass in-place in FP32, using grounding-sorted reference keys only.
 
     Eligibility is encoded by the reference/donor masks and the original causal

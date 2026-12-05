@@ -2,6 +2,7 @@ import os
 from dataclasses import dataclass, field
 from pathlib import Path
 
+from cat_stats import CAT_RHO
 from offline_utils import configure_offline_environment, disable_external_reporting
 from transformers import AutoTokenizer
 
@@ -249,7 +250,7 @@ if __name__ == "__main__":
     if script_args.fai_lambda is None:
         script_args.fai_lambda = 1.0 if script_args.cat and not script_args.cat_last4 else 5.0
     if training_args.process_index == 0:
-        method = "CAT (intra-reference, beta=1, rho=0.3)" if script_args.cat else "FAI"
+        method = f"CAT (intra-reference, beta=1, rho={CAT_RHO})" if script_args.cat else "FAI"
         print(f"Teacher {method} enabled (donor lambda={script_args.fai_lambda}, "
               f"fai_last4={script_args.fai_last4}).", flush=True)
 

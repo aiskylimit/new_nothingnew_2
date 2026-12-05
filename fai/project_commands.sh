@@ -8,7 +8,7 @@ usage() {
     echo "Use --cat_last4 to apply CAT v2 only in the teacher's final four layers (lambda 5 by default)."
     echo "Use --fai_last4 to apply FAI only in the teacher's final four layers (lambda 5 by default, training only)."
     echo "Pass the directory printed as 'Training output:' to evaluate an existing run only."
-    echo "Training and each evaluation use GPUs 0,1,2,3."
+    echo "Training and each evaluation use GPUs 2,3."
 }
 
 export CAT=0
@@ -73,8 +73,8 @@ export MODEL_ROOT="${BASE_DIR}/models"
 export PREPARED_DATA_ROOT="${BASE_DIR}/data/processed"
 export HF_HOME="${BASE_DIR}/.cache/huggingface"
 
-export CUDA_VISIBLE_DEVICES="0,1,2,3"
-export EVAL_TENSOR_PARALLEL_SIZE=4
+export CUDA_VISIBLE_DEVICES="2,3"
+export EVAL_TENSOR_PARALLEL_SIZE=2
 export GPU_MEMORY_UTILIZATION=0.9
 EVAL_BENCHMARKS=(aime25 aime26 hmmt25)
 
@@ -93,9 +93,9 @@ export OVERWRITE_EVAL=0
 
 if [[ -z "${existing_run}" ]]; then
     export SEED=42
-    export NUM_PROCESSES=4
+    export NUM_PROCESSES=2
     export PER_DEVICE_BATCH_4B=8
-    export GRADIENT_ACCUMULATION_4B=1
+    export GRADIENT_ACCUMULATION_4B=2
     export FAI_LOG_STATS="${FAI_LOG_STATS:-1}"
     RUN_STAMP="$(date +%Y%m%d_%H%M%S)_$$"
     method_tag=fai
@@ -104,7 +104,7 @@ if [[ -z "${existing_run}" ]]; then
     if [[ "${CAT_LAST4}" == 1 ]]; then method_tag=cat_v2_last4; default_lambda=5.0; fi
     if [[ "${FAI_LAST4}" == 1 ]]; then method_tag=fai_last4; fi
     export FAI_LAMBDA="${FAI_LAMBDA:-${default_lambda}}"
-    export OUTPUT_ROOT="${BASE_DIR}/outputs/${method_tag}_opsd_qwen3_${model_size}_4gpu_train_seed${SEED}_lambda${FAI_LAMBDA}_${RUN_STAMP}"
+    export OUTPUT_ROOT="${BASE_DIR}/outputs/${method_tag}_opsd_qwen3_${model_size}_2gpu_train_seed${SEED}_lambda${FAI_LAMBDA}_${RUN_STAMP}"
     if [[ ! -d "${PREPARED_DATA_ROOT}/train" ]]; then
         python "${PROJECT_ROOT}/data/prepare_data.py" \
             --raw_root "${BASE_DIR}/data/raw" \
