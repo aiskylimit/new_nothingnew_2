@@ -1,6 +1,6 @@
-#3
+#2 -1 +a
 #opsd
-#v11
+#v12
 
 # sleep 15
 nvidia-smi
