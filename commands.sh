@@ -1,6 +1,6 @@
-#i VLM_Embed_Gvendi.txt
-#cat-last4
-#v13
+#1 +120
+#VLM_Embed_Gvendi
+#v1
 
 # sleep 15
 nvidia-smi
@@ -24,11 +24,11 @@ export NCCL_DEBUG=WARN
 # cd ./unified-ie
 # bash ./project_commands.sh
 
-# cd ./VLM_Embed_Gvendi
-# bash ./project_commands.sh
-
-cd ./MRL-text
+cd ./VLM_Embed_Gvendi
 bash ./project_commands.sh
+
+# cd ./MRL-text
+# bash ./project_commands.sh
 
 # cd ./opsd
 # bash ./project_commands.sh
