@@ -1,10 +1,12 @@
 import argparse
 import json
 import os
+import re
 import sys
 from pathlib import Path
 from datasets import DatasetDict, load_from_disk
 from math_verify import parse, verify
+from sympy import FiniteSet
 from transformers import AutoTokenizer
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
@@ -23,43 +25,49 @@ for name, value in {
     os.environ[name] = value
 
 
-def extract_boxed_answer(text: str) -> str:
-    """
-    Extract answer from \\boxed{} command in the text.
-    Returns the last boxed answer found.
-    """
-    # Find all \boxed{...} patterns
-    idx = text.rfind("\\boxed")
-    if idx < 0:
-        return None
+_BOX_START = re.compile(r"\\boxed\s*\{")
+_BRACE = re.compile(r"\\[{}]|[{}]")
+_BOX_SEPARATOR = re.compile(
+    r"(?:[^\S\n]|[,;\n$&]|\\(?:quad\b|qquad\b|[,;:! ]|[\[\]()]|\\)|"
+    r"(?:and|or)\b|\\text\s*\{\s*(?:and|or)\s*\})*"
+)
 
-    # Find the matching closing brace
-    i = idx
-    num_left_braces = 0
-    right_brace_idx = None
 
-    while i < len(text):
-        if text[i] == "{":
-            num_left_braces += 1
-        if text[i] == "}":
-            num_left_braces -= 1
-            if num_left_braces == 0:
-                right_brace_idx = i
+def _parse_answer(answer):
+    return parse(answer if "$" in answer else f"${answer}$", fallback_mode="no_fallback")
+
+
+def extract_boxed_answer(text: str, ground_truth: str | None = None) -> str | None:
+    """Extract the final box, or the final adjacent box group for a set answer."""
+    boxes = []
+    for match in _BOX_START.finditer(text):
+        if boxes and match.start() < boxes[-1][1]:
+            continue
+        depth = 1
+        for brace in _BRACE.finditer(text, match.end()):
+            if brace[0] == "{":
+                depth += 1
+            elif brace[0] == "}":
+                depth -= 1
+            if depth == 0:
+                boxes.append((match.start(), brace.end(), text[match.end():brace.start()].strip()))
                 break
-        i += 1
-
-    if right_brace_idx is None:
+    if not boxes:
         return None
-
-    # Extract content inside \boxed{...}
-    boxed_str = text[idx : right_brace_idx + 1]
-
-    # Remove the \boxed{ and } wrapper
-    if boxed_str.startswith("\\boxed{") and boxed_str.endswith("}"):
-        answer = boxed_str[7:-1]  # Remove "\boxed{" and "}"
-        return answer.strip()
-
-    return None
+    group = [boxes[-1][2]]
+    for previous, current in zip(reversed(boxes[:-1]), reversed(boxes[1:])):
+        if not _BOX_SEPARATOR.fullmatch(text[previous[1]:current[0]]):
+            break
+        group.append(previous[2])
+    if len(group) > 1 and ground_truth is not None:
+        try:
+            parsed = _parse_answer(ground_truth)
+        except Exception:
+            parsed = []
+        if len(parsed) == 1 and isinstance(parsed[0], FiniteSet) and len(parsed[0]) > 1:
+            # Keep the entire group, not just a subset that matches the expected answer.
+            return ", ".join(reversed(group))
+    return group[0]
 
 
 def grade_answer(predicted: str, ground_truth: str) -> bool:
@@ -371,7 +379,7 @@ def evaluate_math500(
             generated_text = output.outputs[i].text
 
             # Extract answer from generated text
-            predicted_answer = extract_boxed_answer(generated_text)
+            predicted_answer = extract_boxed_answer(generated_text, gt_answer)
 
             # Check if answer was properly formatted
             is_formatted = predicted_answer is not None
