@@ -154,7 +154,7 @@ echo "============================================================"
 # 3. EVAL
 # ============================================================
 
-SUBSETS=(
+EVAL_SUBSETS=(
     "OK-VQA"
     "A-OKVQA"
     "DocVQA"
@@ -166,26 +166,48 @@ SUBSETS=(
     "GQA"
     "TextVQA"
 )
-EVAL_OUTPUT="./MMEB-eval_outputs/${TEA_STU}_${EXP_NAME}/"
 
-python eval_mmeb.py \
-    --model_name "$MODEL" \
-    --encode_output_path "$EVAL_OUTPUT" \
-    --lora True \
-    --lora_r 64 \
-    --lora_alpha 64 \
-    --pooling eos \
-    --model_backbone llava_qwen2 \
-    --normalize True \
-    --bf16 \
-    --dataset_name vlm2vec_eval/MMEB-eval \
-    --subset_name "${SUBSETS[@]}" \
-    --dataset_split test \
-    --per_device_eval_batch_size 8 \
-    --image_dir eval_images/ \
-    --tgt_prefix_mod \
-    --load_pretrained_lora True \
-    --report_to none
+EVAL_BATCH_SIZE=16
+OUTPUT_BASE="./MMEB-eval_outputs/${TEA_STU}_${EXP_NAME}"
+
+for BATCH_SIZE in \
+    "$EVAL_BATCH_SIZE" \
+    "$((EVAL_BATCH_SIZE - 1))" \
+    "$((EVAL_BATCH_SIZE - 2))"
+do
+    if [ "$BATCH_SIZE" -lt 1 ]; then
+        continue
+    fi
+
+    OUTPUT_PATH="${OUTPUT_BASE}_b${BATCH_SIZE}"
+
+    echo "======================================"
+    echo "Evaluating with batch size: $BATCH_SIZE"
+    echo "Output: $OUTPUT_PATH"
+    echo "======================================"
+
+    rm -rf "$OUTPUT_PATH"
+
+    python eval_mmeb.py \
+        --model_name "$MODEL" \
+        --encode_output_path "$OUTPUT_PATH" \
+        --lora True \
+        --lora_r 64 \
+        --lora_alpha 64 \
+        --pooling eos \
+        --model_backbone llava_qwen2 \
+        --normalize True \
+        --bf16 \
+        --dataset_name vlm2vec_eval/MMEB-eval \
+        --subset_name "${EVAL_SUBSETS[@]}" \
+        --dataset_split test \
+        --per_device_eval_batch_size "$BATCH_SIZE" \
+        --image_dir eval_images/ \
+        --tgt_prefix_mod \
+        --load_pretrained_lora True \
+        --report_to none
+
+done
 
 echo ""
 echo "============================================================"
@@ -197,5 +219,5 @@ echo "Train:"
 echo "  $OUTPUT_DIR"
 echo ""
 echo "Eval:"
-echo "  $EVAL_OUTPUT"
+echo "  ${OUTPUT_BASE}_b*"
 echo "============================================================"
