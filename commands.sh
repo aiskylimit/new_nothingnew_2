@@ -1,6 +1,6 @@
-#2
-#Gvendi
-#v2
+#2 -f-/mnt/local/aiskylimit_new_nothingnew_2/_run_log_/_run-2026-12-05_03-57-54-cat-last4.log +a
+#cat-last4
+#v3
 
 # kill -9 114605 114607 114609 114611
 # sleep 15
@@ -25,8 +25,8 @@ export NCCL_DEBUG=WARN
 # cd ./unified-ie
 # bash ./project_commands.sh
 
-cd ./VLM_Embed_Gvendi
-bash ./project_commands.sh
+# cd ./VLM_Embed_Gvendi
+# bash ./project_commands.sh
 
 # cd ./MRL-text
 # bash ./project_commands.sh
