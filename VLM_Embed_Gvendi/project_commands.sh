@@ -1,12 +1,12 @@
 #!/usr/bin/env bash
 set -e
 
-source /mnt/local/uvenvs/cred/bin/activate
+source /mnt/local/uvenvs/VLM_Embed_Gvendi/bin/activate
 
 
 bash set_base_model_path.sh
-# # python -c "import zipfile; zipfile.ZipFile('en_core_web_sm.zip/en_core_web_sm.zip').extractall('.')"
-# python fix_lib.py
+python -c "import zipfile; zipfile.ZipFile('en_core_web_sm.zip/en_core_web_sm.zip').extractall('.')"
+python fix_lib.py
 
 # # #
 # # 3. Unzip the dataset
