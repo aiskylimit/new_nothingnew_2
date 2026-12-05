@@ -1,4 +1,5 @@
 import unittest
+from types import SimpleNamespace
 
 import torch
 from transformers import Qwen3Config, Qwen3ForCausalLM
@@ -6,9 +7,31 @@ from transformers import Qwen3Config, Qwen3ForCausalLM
 from cat_attention import transport_reference
 import cat_stats as cs
 from fai_attention import teacher_fai
+from fai_attention import _attention
 
 
 class CATAttentionTest(unittest.TestCase):
+    @torch.no_grad()
+    def test_cat_last4_transports_only_in_final_four_layers(self):
+        config = SimpleNamespace(_attn_implementation="eager", num_hidden_layers=7)
+        reference = torch.tensor([[False, True, True, False]])
+        question = torch.tensor([[True, False, False, False]])
+        visible = torch.ones(1, 5, dtype=torch.long)
+        valid = torch.tensor([[True]])
+        mask = torch.zeros(1, 1, 5, 5).masked_fill(torch.ones(5, 5, dtype=torch.bool).triu(1), -torch.inf)
+        qk = torch.zeros(1, 1, 5, 1)
+        values = torch.arange(5, dtype=torch.float32).reshape_as(qk)
+        with teacher_fai(config, reference, visible, 4, valid, 0.1, collect_stats=True,
+                         question_mask=question, cat_last4=True) as stats:
+            for index in range(7):
+                layer = SimpleNamespace(layer_idx=index, num_key_value_groups=1, training=False)
+                _attention(layer, qk, qk, values, mask, scaling=1.0)
+        record = cs.serialize_cat_stats(stats, 2, 0.1, cat_last4=True)
+        self.assertEqual(record["transport_layers_1based"], [4, 5, 6, 7])
+        for row in record["layers"]:
+            self.assertGreater(row["reference_attention_mass_before"], 0)
+            self.assertEqual(row["transported_attention_mass"] > 0, row["cat_enabled_here"])
+
     def test_transport_matches_dense_equation_and_preserves_mass(self):
         probs = torch.tensor([[[[0.05, 0.12, 0.20, 0.18, 0.15, 0.15, 0.15],
                                 [0.2, 0.3, 0.1, 0.2, 0.0, 0.0, 0.2],

@@ -131,9 +131,11 @@ class OPSDTrainer(SFTTrainer):
         fai_log_stats: bool = False,
         cat: bool = False,
         fai_last4: bool = False,
+        cat_last4: bool = False,
     ):
+        cat = cat or cat_last4
         if fai_lambda is None:
-            fai_lambda = 1.0 if cat else 5.0
+            fai_lambda = 1.0 if cat and not cat_last4 else 5.0
         if reason_first or not math.isfinite(fai_lambda) or fai_lambda <= 0:
             raise ValueError("FAI requires reason_first=False and a finite, positive fai_lambda.")
         self.fai_lambda = fai_lambda
@@ -142,6 +144,7 @@ class OPSDTrainer(SFTTrainer):
         if cat and fai_last4:
             raise ValueError("--cat and --fai_last4 cannot be used together.")
         self.cat = cat
+        self.cat_last4 = cat_last4
         self.fai_last4 = fai_last4
         self.fai_log_stats = fai_log_stats
         self._fai_stats = None
@@ -187,9 +190,10 @@ class OPSDTrainer(SFTTrainer):
             raise ValueError("FAI teacher attention currently supports Qwen3 only.")
         if self.is_world_process_zero():
             layer_count = self.model.config.num_hidden_layers
-            mask_start = max(1, layer_count - 4) if self.fai_last4 else 1
-            print(f"Teacher FAI: fai_last4={self.fai_last4}, lambda={self.fai_lambda}, "
-                  f"mask_layers_1based={list(range(mask_start + 1, layer_count + 1))}", flush=True)
+            start = max(1, layer_count - 4) if self.fai_last4 or self.cat_last4 else 1
+            method = "CAT" if self.cat else "FAI"
+            print(f"Teacher {method}: lambda={self.fai_lambda}, "
+                  f"active_layers_1based={list(range(start + 1, layer_count + 1))}", flush=True)
 
         if args.disable_dropout:
             disable_dropout_in_model(self.model)
@@ -690,6 +694,7 @@ class OPSDTrainer(SFTTrainer):
                 answer_mask=inputs.get("teacher_answer_mask"),
                 question_mask=inputs["teacher_question_mask"] if self.cat else None,
                 fai_last4=self.fai_last4,
+                cat_last4=self.cat_last4,
             ) as fai_stats:
                 outputs_teacher = model(
                     input_ids=inputs["teacher_input_ids"],
@@ -1486,7 +1491,7 @@ class OPSDTrainer(SFTTrainer):
 
         serializer = serialize_cat_stats if self.cat else serialize_stats
         if self.cat:
-            record = serializer(stats, self.state.global_step, self.fai_lambda)
+            record = serializer(stats, self.state.global_step, self.fai_lambda, cat_last4=self.cat_last4)
         else:
             record = serializer(stats, self.state.global_step, self.fai_lambda,
                                 fai_last4=self.fai_last4)
@@ -1506,6 +1511,10 @@ class OPSDTrainer(SFTTrainer):
             values = [row[key] for row in record["layers"] if row[key] is not None]
             if values:
                 logs[f"{prefix}/mean_{key.removeprefix('mean_')}"] = sum(values) / len(values)
+            if self.cat_last4:
+                active = [row[key] for row in record["layers"] if row["cat_enabled_here"] and row[key] is not None]
+                if active:
+                    logs[f"cat/mean_{key.removeprefix('mean_')}_last4"] = sum(active) / len(active)
 
     def log(self, logs: dict[str, float], start_time: float | None = None) -> None:
         mode = "train" if self.model.training else "eval"

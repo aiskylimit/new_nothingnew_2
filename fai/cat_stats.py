@@ -12,7 +12,7 @@ def empty_cat_stats(layers, device):
     return torch.zeros((layers, 15), dtype=torch.float32, device=device)
 
 
-def serialize_cat_stats(stats, step, strength):
+def serialize_cat_stats(stats, step, strength, cat_last4=False):
     rows = stats.tolist()
     if not rows or not rows[0][EXAMPLES]:
         return None
@@ -21,9 +21,11 @@ def serialize_cat_stats(stats, step, strength):
         return a / b if b else None
 
     layers = []
+    start = max(1, len(rows) - 4) if cat_last4 else 1
     for layer, r in enumerate(rows, 1):
         layers.append({
             "layer": layer,
+            "cat_enabled_here": layer > start,
             "valid_query_heads": int(r[ROWS]),
             "transported_query_heads": int(r[ACTIVE]),
             "transported_query_head_fraction": ratio(r[ACTIVE], r[ROWS]),
@@ -47,6 +49,8 @@ def serialize_cat_stats(stats, step, strength):
     return {
         "schema_version": 1, "method": "cat_v2", "step": step,
         "lambda": strength, "beta": 1.0, "rho": 0.3,
+        "cat_last4": cat_last4,
+        "transport_layers_1based": list(range(start + 1, len(rows) + 1)),
         "examples": int(first[EXAMPLES]),
         "reference_length": first[REFERENCE_TOKENS] / first[EXAMPLES],
         "rollout_length": first[ROLLOUT_TOKENS] / first[EXAMPLES],

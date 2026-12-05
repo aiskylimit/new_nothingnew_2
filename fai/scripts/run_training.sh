@@ -174,7 +174,9 @@ case "${METHOD}" in
             --save_steps "${OPSD_SAVE_STEPS}"
             --logging_steps 2
         )
-        if [[ "${CAT:-0}" == "1" ]]; then
+        if [[ "${CAT_LAST4:-0}" == "1" ]]; then
+            METHOD_ARGS+=(--cat_last4)
+        elif [[ "${CAT:-0}" == "1" ]]; then
             METHOD_ARGS+=(--cat)
         fi
         if [[ "${FAI_LAST4:-0}" == "1" ]]; then

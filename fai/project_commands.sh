@@ -2,15 +2,17 @@
 set -e
 
 usage() {
-    echo "Usage: bash $0 [--cat|--fai_last4] [--model 1.7b|4b] [training-output-dir]"
+    echo "Usage: bash $0 [--cat|--cat_last4|--fai_last4] [--model 1.7b|4b] [training-output-dir]"
     echo "No argument: train FAI-OPSD Qwen3-4B (seed 42, lambda 5 by default), then evaluate."
     echo "Use --cat for CAT v2 transport (lambda 1 by default, training only)."
+    echo "Use --cat_last4 to apply CAT v2 only in the teacher's final four layers (lambda 5 by default)."
     echo "Use --fai_last4 to apply FAI only in the teacher's final four layers (lambda 5 by default, training only)."
     echo "Pass the directory printed as 'Training output:' to evaluate an existing run only."
     echo "Training and each evaluation use GPUs 0,1,2,3."
 }
 
 export CAT=0
+export CAT_LAST4=0
 export FAI_LAST4="${FAI_LAST4:-0}"
 model_size=""
 existing_run=""
@@ -18,6 +20,7 @@ while (( $# )); do
     case "$1" in
         -h|--help) usage; exit 0 ;;
         --cat) export CAT=1 ;;
+        --cat_last4) export CAT=1 CAT_LAST4=1 ;;
         --fai_last4) export FAI_LAST4=1 ;;
         --model)
             case "${2:-}" in
@@ -34,7 +37,7 @@ while (( $# )); do
     shift
 done
 if [[ "${CAT}" == 1 && "${FAI_LAST4}" == 1 ]]; then
-    echo "--cat and --fai_last4 (or FAI_LAST4=1) cannot be used together." >&2
+    echo "CAT and --fai_last4 (or FAI_LAST4=1) cannot be used together." >&2
     exit 2
 fi
 if [[ -n "${existing_run}" ]]; then
@@ -98,6 +101,7 @@ if [[ -z "${existing_run}" ]]; then
     method_tag=fai
     default_lambda=5.0
     if [[ "${CAT}" == 1 ]]; then method_tag=cat_v2; default_lambda=1.0; fi
+    if [[ "${CAT_LAST4}" == 1 ]]; then method_tag=cat_v2_last4; default_lambda=5.0; fi
     if [[ "${FAI_LAST4}" == 1 ]]; then method_tag=fai_last4; fi
     export FAI_LAMBDA="${FAI_LAMBDA:-${default_lambda}}"
     export OUTPUT_ROOT="${BASE_DIR}/outputs/${method_tag}_opsd_qwen3_${model_size}_4gpu_train_seed${SEED}_lambda${FAI_LAMBDA}_${RUN_STAMP}"
