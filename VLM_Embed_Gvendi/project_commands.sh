@@ -41,9 +41,12 @@ tar -xzf ./datasets/Qwen3VL_8B_vqa.tar.gz -C .
 tar -xzf ./datasets/Qwen3VL_8B_grounding.tar.gz -C .
 
 
-CUDA_VISIBLE_DEVICES=0 bash ./scripts/gvendi/train_distill_gvendi_B3-Qwen2-2B_FastVLM-0.5B_cls.sh 1 1 1.0 0.5 1 12340 & 
-CUDA_VISIBLE_DEVICES=1 bash ./scripts/gvendi/train_distill_gvendi_B3-Qwen2-2B_FastVLM-0.5B_vqa.sh 1 1 1.0 0.5 1 12341 &
-CUDA_VISIBLE_DEVICES=2 bash ./scripts/gvendi/train_distill_gvendi_B3-Qwen2-2B_FastVLM-0.5B_grounding.sh 1 1 1.0 0.5 1 12342 &
+CUDA_VISIBLE_DEVICES=4 bash ./scripts/gvendi/train_distill_gvendi_B3-Qwen2-2B_FastVLM-0.5B_cls.sh 1 1 1.0 0.5 1 12340 & 
+CUDA_VISIBLE_DEVICES=5 bash ./scripts/gvendi/train_distill_gvendi_B3-Qwen2-2B_FastVLM-0.5B_vqa.sh 1 1 1.0 0.5 1 12341 &
+
+wait
+
+CUDA_VISIBLE_DEVICES=4 bash ./scripts/gvendi/train_distill_gvendi_B3-Qwen2-2B_FastVLM-0.5B_grounding.sh 1 1 1.0 0.5 1 12342 &
 
 
 wait
