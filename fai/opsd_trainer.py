@@ -26,6 +26,7 @@ import torch
 import torch.distributed as dist
 import torch.nn as nn
 import torch.nn.functional as F
+from torch.utils.checkpoint import checkpoint
 from accelerate.utils import DistributedType, broadcast_object_list, gather_object, is_peft_model
 from datasets import Dataset
 from torch.distributed.fsdp import FullyShardedDataParallel as FSDP
@@ -389,6 +390,7 @@ class OPSDTrainer(SFTTrainer):
         logits_are_probs=False,
         top_k=None,
         token_clip=None,
+        chunk_size=0,
     ):
         """
         Compute the generalized Jensen-Shannon Divergence loss for knowledge distillation using F.kl_div. See Eq. (1)
@@ -418,6 +420,34 @@ class OPSDTrainer(SFTTrainer):
         Returns:
             loss: Scalar tensor with the generalized JSD loss
         """
+
+        if 0 < chunk_size < student_logits.size(1) and reduction in ("batchmean", "sum", "mean"):
+            def chunk_sum(student, teacher, targets):
+                return OPSDTrainer.generalized_jsd_loss(
+                    student, teacher, labels=targets, beta=beta, temperature=temperature,
+                    reduction="sum", logits_are_probs=logits_are_probs, top_k=top_k, token_clip=token_clip,
+                )
+
+            total = 0
+            student_chunks = student_logits.split(chunk_size, dim=1)
+            teacher_chunks = teacher_logits.split(chunk_size, dim=1)
+            label_chunks = labels.split(chunk_size, dim=1) if labels is not None else (None,) * len(student_chunks)
+            for args in zip(student_chunks, teacher_chunks, label_chunks):
+                if torch.is_grad_enabled() and (student_logits.requires_grad or teacher_logits.requires_grad):
+                    # Recompute softmax/KL in backward rather than saving intermediates for all chunks.
+                    part = checkpoint(chunk_sum, *args, use_reentrant=False, preserve_rng_state=False)
+                else:
+                    part = chunk_sum(*args)
+                total = total + part
+            if reduction == "sum":
+                return total
+            valid_count = (labels != -100).sum() if labels is not None else student_logits.size(0) * student_logits.size(1)
+            if reduction == "batchmean":
+                return total / (valid_count if labels is not None else student_logits.size(0))
+            vocab_size = student_logits.size(-1)
+            if not logits_are_probs and top_k is not None and top_k > 0:
+                vocab_size = top_k
+            return total / (valid_count * vocab_size)
 
         if logits_are_probs:
             student_log_probs = torch.log(student_logits.clamp_min(1e-8))
@@ -762,6 +792,7 @@ class OPSDTrainer(SFTTrainer):
                 temperature=self.temperature,  # Let the function handle temperature
                 top_k=self.top_k_loss,
                 token_clip=self.jsd_token_clip,
+                chunk_size=128,
             )
             del student_logits_for_loss, teacher_logits_for_loss
 
