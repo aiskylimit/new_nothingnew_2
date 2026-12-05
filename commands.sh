@@ -1,8 +1,7 @@
-#1 +10
-#vlm
+#1 +120
+#MRL
 #v11
 
-kill -9 173169 171455
 # sleep 15
 nvidia-smi
 
@@ -28,8 +27,8 @@ export NCCL_DEBUG=WARN
 # cd ./VLM_Embed_Gvendi
 # bash ./project_commands.sh
 
-# cd ./MRL-text
-# bash ./project_commands.sh
+cd ./MRL-text
+bash ./project_commands.sh
 
 # cd ./opsd
 # bash ./project_commands.sh
