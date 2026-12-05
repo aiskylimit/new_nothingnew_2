@@ -1,8 +1,8 @@
-#2
+#1 +10
 #vlm
 #v11
 
-# kill -9 114605 114607 114609 114611
+kill -9 173169 171455
 # sleep 15
 nvidia-smi
 
@@ -25,8 +25,8 @@ export NCCL_DEBUG=WARN
 # cd ./unified-ie
 # bash ./project_commands.sh
 
-cd ./VLM_Embed_Gvendi
-bash ./project_commands.sh
+# cd ./VLM_Embed_Gvendi
+# bash ./project_commands.sh
 
 # cd ./MRL-text
 # bash ./project_commands.sh
