@@ -1,6 +1,6 @@
-#2 -0-5 +a
+#3
 #cat-p50l4L5
-#v1
+#v2
 
 # sleep 15
 nvidia-smi
