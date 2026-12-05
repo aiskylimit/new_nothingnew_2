@@ -1,4 +1,4 @@
-#2 -f-/mnt/local/aiskylimit_new_nothingnew_2/OPSD/results/eval_seed42/cat_v2_last4_opsd_qwen3_4b_4gpu_train_seed42_lambda5.0_20261205_035807_157848/raw/qwen3-4b/opsd/100/aime26.json +a
+#2 -f-/mnt/local/aiskylimit_new_nothingnew_2/OPSD/results/eval_seed42/cat_v2_last4_opsd_qwen3_4b_4gpu_train_seed42_lambda5.0_20261205_035807_157848/raw/qwen3-4b/opsd/100/hmmt25.json +1000
 #cat-p50l4L5
 #v1
 
