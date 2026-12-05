@@ -1,6 +1,6 @@
-#2 -8 +a
-#cat-last4
-#v17
+#1 +50
+#opsd
+#v1
 
 # sleep 15
 nvidia-smi
@@ -30,8 +30,8 @@ export NCCL_DEBUG=WARN
 # cd ./MRL-text
 # bash ./project_commands.sh
 
-# cd ./opsd
-# bash ./project_commands.sh
+cd ./opsd
+bash ./project_commands.sh
 
 # cd ./adfp
 # bash ./project_commands.sh
