@@ -75,6 +75,13 @@ class FlagProjector(nn.Module):
     def step(self, q, p, target, pos_ids=None, far_mode="uniform", far_tau=0.1,
              *, objective="trace_ratio", temperature=0.07):
         objective_fn = get_flag_objective(objective)
+        objective_kwargs = {}
+        if objective == "infonce":
+            objective_kwargs["temperature"] = temperature
+        elif objective == "prefix_log_trace_ratio":
+            if len(self.dims) == 1:
+                return {"flag_skipped": 1.0}
+            objective_kwargs["dims"] = self.dims
         with torch.autocast(device_type=q.device.type, enabled=False):
             q, p = F.normalize(q.detach().float(), dim=-1), F.normalize(p.detach().float(), dim=-1)
             near, far, valid = build_pair_weights(q, p, target, pos_ids, far_mode, far_tau)
@@ -83,7 +90,7 @@ class FlagProjector(nn.Module):
             loss, gradient, metrics = objective_fn(
                 self.U, self.a_col, (q, p, near), (q, p, far),
                 eps=self.eps, lambda_neg=self.lambda_neg,
-                **({"temperature": temperature} if objective == "infonce" else {}))
+                **objective_kwargs)
             if not torch.isfinite(loss) or not torch.isfinite(gradient).all():
                 raise FloatingPointError(f"Non-finite {objective} flag loss or gradient.")
             basis, norm = stiefel_step(self.U, gradient, self.lr, self.retraction)

@@ -255,7 +255,8 @@ def parse_args(argv=None):
     source.add_argument("--model_key", choices=list(MODEL_CONFIGS))
     add_training_data_args(parser)
     parser.add_argument("--flag_objective", choices=list(FLAG_OBJECTIVES), default="trace_ratio",
-                        help="Objective for the flag update; encoder MRL loss is shared")
+                        help="Objective for the flag update. prefix_log_trace_ratio averages log scatter "
+                             "ratios over prefixes smaller than hidden_size.")
     parser.add_argument("--output_dir", default="checkpoints/FlagMRL")
     parser.add_argument("--epochs", type=int, default=5)
     parser.add_argument("--batch_size", type=int, default=16)
@@ -278,7 +279,7 @@ def parse_args(argv=None):
     parser.add_argument("--flag_lr", type=float, default=0.03)
     parser.add_argument("--flag_eps", type=float, default=1e-4)
     parser.add_argument("--flag_lambda_neg", type=float, default=1.0,
-                        help="Negative cosine weight for spherical; unused by trace_ratio and infonce")
+                        help="Negative cosine weight for the spherical objective")
     parser.add_argument("--flag_retraction", choices=["svd", "newton_schulz"], default="svd")
     parser.add_argument("--flag_update_every", type=int, default=1)
     parser.add_argument("--flag_lambda_cross", type=float, default=0.0)
