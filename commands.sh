@@ -1,6 +1,6 @@
-#1 +120
-#MRL
-#v11
+#3
+#cat-last4
+#v12
 
 # sleep 15
 nvidia-smi
