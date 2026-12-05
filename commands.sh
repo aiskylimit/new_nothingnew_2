@@ -1,6 +1,6 @@
-#3
+#2 -7 +a
 #cat-last4
-#v12
+#v13
 
 # sleep 15
 nvidia-smi
