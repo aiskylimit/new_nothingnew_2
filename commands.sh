@@ -1,6 +1,6 @@
-#2 -17 +a
-#OS_VDKL
-#v1
+#2 -6 +a
+#opsd2048-chunked
+#v9
 
 # sleep 15
 nvidia-smi
