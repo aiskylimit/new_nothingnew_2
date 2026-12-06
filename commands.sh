@@ -1,10 +1,11 @@
-#i os-vdkl.txt
-#cat-p80l4L5
-#v8
+#1 +120
+#OS_VDKL
+#v1
 
 # sleep 15
 nvidia-smi
 
+#2 -f-/mnt/local/aiskylimit_new_nothingnew_2/OS_VDKL/results/ +a
 #2 -f-/mnt/local/aiskylimit_new_nothingnew_2/talas_vlm_embed/MMEB-evaloutputs-json-v2/ +a
 #2 -f-/mnt/local/aiskylimit_new_nothingnew_2/unified-ie/logs/ +a
 
@@ -24,8 +25,12 @@ export NCCL_DEBUG=WARN
 # cd ./unified-ie
 # bash ./project_commands.sh
 
-cd ./VLM_Embed_Gvendi
-bash ./project_commands.sh
+# cd ./VLM_Embed_Gvendi
+# bash ./project_commands.sh
+
+cd ./OS_VDKL
+OS_VDKL_GPU_IDS=6,7 bash ./project_commands.sh
+# bash ./project_commands_qwen_coder.sh
 
 # cd ./MRL-text
 # bash ./project_commands.sh
