@@ -47,12 +47,12 @@ source /mnt/local/uvenvs/VLM_Embed_Gvendi/bin/activate
 
 
 (
-    CUDA_VISIBLE_DEVICES=5 bash ./scripts/gvendi/train_distill_gvendi_B3-Qwen2-2B_Llava-OV-0.5B_cls.sh 1 1 1.0 0.5 1 2340
-    CUDA_VISIBLE_DEVICES=5 bash ./scripts/gvendi/train_distill_gvendi_B3-Qwen2-2B_Llava-OV-0.5B_vqa.sh 1 1 1.0 0.5 1 2341
+    CUDA_VISIBLE_DEVICES=5 bash ./scripts/gvendi/train_distill_gvendi_B3-Qwen2-2B_Llava-OV-0.5B_cls.sh 1 1 1.0 0.5 1
+    CUDA_VISIBLE_DEVICES=5 bash ./scripts/gvendi/train_distill_gvendi_B3-Qwen2-2B_Llava-OV-0.5B_vqa.sh 1 1 1.0 0.5 1
 ) &
 (
-    CUDA_VISIBLE_DEVICES=4 bash ./scripts/gvendi/train_distill_gvendi_B3-Qwen2-7B_FastVLM-0.5B_cls.sh 1 1 1.0 0.5 1 2343
-    CUDA_VISIBLE_DEVICES=4 bash ./scripts/gvendi/train_distill_gvendi_B3-Qwen2-2B_Llava-OV-0.5B_grounding.sh 1 1 1.0 0.5 1 2342
+    CUDA_VISIBLE_DEVICES=4 bash ./scripts/gvendi/train_distill_gvendi_B3-Qwen2-7B_FastVLM-0.5B_cls.sh 1 1 1.0 0.5 1
+    CUDA_VISIBLE_DEVICES=4 bash ./scripts/gvendi/train_distill_gvendi_B3-Qwen2-2B_Llava-OV-0.5B_grounding.sh 1 1 1.0 0.5 1
 ) &
 
 wait
