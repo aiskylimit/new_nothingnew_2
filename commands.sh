@@ -1,4 +1,4 @@
-#3
+#2 -17 +a
 #OS_VDKL
 #v1
 
@@ -28,8 +28,8 @@ export NCCL_DEBUG=WARN
 # cd ./VLM_Embed_Gvendi
 # bash ./project_commands.sh
 
-cd ./OS_VDKL
-OS_VDKL_GPU_IDS=6,7 bash ./project_commands.sh
+# cd ./OS_VDKL
+# OS_VDKL_GPU_IDS=6,7 bash ./project_commands.sh
 # bash ./project_commands_qwen_coder.sh
 
 # cd ./MRL-text
