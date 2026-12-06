@@ -1,5 +1,5 @@
-#1 +10
-#log
+#1 +120
+#VLM_Embed_Gvendi
 #v1
 
 # sleep 15
@@ -24,8 +24,8 @@ export NCCL_DEBUG=WARN
 # cd ./unified-ie
 # bash ./project_commands.sh
 
-# cd ./VLM_Embed_Gvendi
-# bash ./project_commands.sh
+cd ./VLM_Embed_Gvendi
+bash ./project_commands.sh
 
 # cd ./MRL-text
 # bash ./project_commands.sh
