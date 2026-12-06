@@ -1,4 +1,4 @@
-#1 +120
+#2 -f-/mnt/local/aiskylimit_new_nothingnew_2/VLM_Embed_Gvendi/MMEB-evaloutputs-json/ +a
 #OS_VDKL
 #v1
 
@@ -6,7 +6,7 @@
 nvidia-smi
 
 #2 -f-/mnt/local/aiskylimit_new_nothingnew_2/OS_VDKL/results/ +a
-#2 -f-/mnt/local/aiskylimit_new_nothingnew_2/talas_vlm_embed/MMEB-evaloutputs-json-v2/ +a
+#2 -f-/mnt/local/aiskylimit_new_nothingnew_2/VLM_Embed_Gvendi/MMEB-evaloutputs-json/ +a
 #2 -f-/mnt/local/aiskylimit_new_nothingnew_2/unified-ie/logs/ +a
 
 export PATH=/usr/local/cuda/bin:$PATH
