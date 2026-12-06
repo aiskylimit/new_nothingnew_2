@@ -1,6 +1,6 @@
-#1 +50
+#3
 #opsd2048
-#v18
+#v19
 
 # sleep 15
 nvidia-smi
