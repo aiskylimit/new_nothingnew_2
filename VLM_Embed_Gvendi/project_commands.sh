@@ -4,9 +4,9 @@ set -e
 source /mnt/local/uvenvs/VLM_Embed_Gvendi/bin/activate
 
 
-bash set_base_model_path.sh
+# bash set_base_model_path.sh
 # python -c "import zipfile; zipfile.ZipFile('en_core_web_sm.zip/en_core_web_sm.zip').extractall('.')"
-python fix_lib.py
+# python fix_lib.py
 
 # # #
 # # 3. Unzip the dataset
@@ -46,10 +46,14 @@ python fix_lib.py
 # CUDA_VISIBLE_DEVICES=4 bash ./scripts/gvendi/train_distill_gvendi_B3-Qwen2-2B_FastVLM-0.5B_grounding.sh 1 1 1.0 0.5 1 12342 &
 
 
-CUDA_VISIBLE_DEVICES=0 bash ./scripts/gvendi/train_distill_gvendi_B3-Qwen2-2B_Llava-OV-0.5B_cls.sh 1 1 1.0 0.5 1 12340 &
-CUDA_VISIBLE_DEVICES=1 bash ./scripts/gvendi/train_distill_gvendi_B3-Qwen2-2B_Llava-OV-0.5B_vqa.sh 1 1 1.0 0.5 1 12341 &
-CUDA_VISIBLE_DEVICES=2 bash ./scripts/gvendi/train_distill_gvendi_B3-Qwen2-2B_Llava-OV-0.5B_grounding.sh 1 1 1.0 0.5 1 12342 &
-CUDA_VISIBLE_DEVICES=3 bash ./scripts/gvendi/train_distill_gvendi_B3-Qwen2-7B_FastVLM-0.5B_cls.sh 1 1 1.0 0.5 1 12343 &
+(
+    CUDA_VISIBLE_DEVICES=5 bash ./scripts/gvendi/train_distill_gvendi_B3-Qwen2-2B_Llava-OV-0.5B_cls.sh 1 1 1.0 0.5 1 12340
+    CUDA_VISIBLE_DEVICES=5 bash ./scripts/gvendi/train_distill_gvendi_B3-Qwen2-2B_Llava-OV-0.5B_vqa.sh 1 1 1.0 0.5 1 12341
+) &
+(
+    CUDA_VISIBLE_DEVICES=4 bash ./scripts/gvendi/train_distill_gvendi_B3-Qwen2-7B_FastVLM-0.5B_cls.sh 1 1 1.0 0.5 1 12343
+    CUDA_VISIBLE_DEVICES=4 bash ./scripts/gvendi/train_distill_gvendi_B3-Qwen2-2B_Llava-OV-0.5B_grounding.sh 1 1 1.0 0.5 1 12342
+) &
 
 wait
 
