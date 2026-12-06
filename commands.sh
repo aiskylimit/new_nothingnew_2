@@ -1,6 +1,6 @@
-#3
+#2 -3 +a
 #opsd2048-chunked
-#v6
+#v7
 
 # sleep 15
 nvidia-smi
