@@ -1,6 +1,6 @@
-#1 +120
-#VLM_Embed_Gvendi
-#v3
+#2 -2 +a
+#opsd2048-chunked
+#v5
 
 # sleep 15
 nvidia-smi
