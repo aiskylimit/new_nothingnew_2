@@ -1,6 +1,6 @@
-#1 +10
+#3
 #log
-#v3
+#v4
 
 # sleep 15
 nvidia-smi
