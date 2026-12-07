@@ -3,7 +3,7 @@
 #v2
 
 # sleep 15
-kill -9 257614
+kill -9 287564
 nvidia-smi
 
 #2 -f-/mnt/local/aiskylimit_new_nothingnew_2/OS_VDKL/results/ +a
