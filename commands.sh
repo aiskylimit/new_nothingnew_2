@@ -1,6 +1,6 @@
 #2
 #OS_VDKL
-#v2
+#v1
 
 # sleep 15
 nvidia-smi
