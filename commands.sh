@@ -31,7 +31,7 @@ export NCCL_DEBUG=WARN
 # python json_filter.py ./MMEB-eval_outputs "${JSON_FILTER_DESTINATION}" --overwrite
 
 cd ./OS_VDKL
-OS_VDKL_GPU_IDS=6,7 bash ./project_commands.sh
+VLLM_WORKER_MULTIPROC_METHOD=spawn OS_VDKL_GPU_IDS=6,7 bash ./project_commands.sh
 # bash ./project_commands_qwen_coder.sh
 
 # cd ./MRL-text
