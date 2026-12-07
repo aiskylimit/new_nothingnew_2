@@ -56,11 +56,13 @@ else
     fi
 fi
 
-# Pick a python binary that has vllm + rouge_score when EVAL_BACKEND is auto/vllm.
+# Pick a python binary that has vllm + transformers + safetensors when EVAL_BACKEND is auto/vllm.
+# ROUGE-L scoring falls back automatically to the active os-vdkl python (--score-python) if the
+# vLLM venv does not include rouge_score (e.g. /mnt/local/uvenvs/opsd or grit).
 pick_eval_python() {
     local cand
     if [ "${EVAL_BACKEND}" != "hf" ]; then
-        if python -c "import vllm, rouge_score, transformers, safetensors" >/dev/null 2>&1; then
+        if python -c "import vllm, transformers, safetensors" >/dev/null 2>&1; then
             echo "python"
             return 0
         fi
@@ -73,9 +75,15 @@ pick_eval_python() {
             "/mnt/local/uvenvs/opsd/bin/python"
             "/mnt/local/uvenvs/grit/bin/python"
             "/mnt/local/uvenvs/fai/bin/python"
+            "/mnt/local/uvenvs/tropic/bin/python"
+            "/mnt/local/uvenvs/cored/bin/python"
+            "/mnt/local/uvenvs/palign/bin/python"
         )
+        for cand in /mnt/local/uvenvs/*/bin/python; do
+            [ -x "${cand}" ] && candidates+=("${cand}")
+        done
         for cand in "${candidates[@]}"; do
-            if [ -x "${cand}" ] && "${cand}" -c "import vllm, rouge_score, transformers, safetensors" >/dev/null 2>&1; then
+            if [ -x "${cand}" ] && "${cand}" -c "import vllm, transformers, safetensors" >/dev/null 2>&1; then
                 echo "${cand}"
                 return 0
             fi
@@ -85,8 +93,9 @@ pick_eval_python() {
 }
 
 if [ "${EVAL_LEGACY}" != "1" ]; then
+    SCORE_PY="$(command -v python)"
     EVAL_PY=$(pick_eval_python)
-    echo "Evaluating ${model_dir} (tag=${ckpt}, backend=${EVAL_BACKEND}, python=${EVAL_PY}, gpus=${CUDA_VISIBLE_DEVICES:-auto}, uinst_dev_num=${UINST_DEV_NUM}) -> ${EVAL_SAVE_ROOT}"
+    echo "Evaluating ${model_dir} (tag=${ckpt}, backend=${EVAL_BACKEND}, python=${EVAL_PY}, score_py=${SCORE_PY}, gpus=${CUDA_VISIBLE_DEVICES:-auto}, uinst_dev_num=${UINST_DEV_NUM}) -> ${EVAL_SAVE_ROOT}"
 
     "${EVAL_PY}" ./tools/eval_gpt2_vllm.py \
         --model-path "${model_dir}" \
@@ -106,7 +115,8 @@ if [ "${EVAL_LEGACY}" != "1" ]; then
         --gpu-memory-utilization "${EVAL_GPU_MEM_UTIL}" \
         --max-num-seqs "${EVAL_MAX_NUM_SEQS}" \
         --hf-batch-size "${EVAL_BATCH_SIZE}" \
-        --rouge-workers "${EVAL_ROUGE_WORKERS}"
+        --rouge-workers "${EVAL_ROUGE_WORKERS}" \
+        --score-python "${SCORE_PY}"
 
     # Mean / std of ROUGE-L over the seeds -> ${EVAL_SAVE_ROOT}/_summary/
     python parse_result.py --model gpt2 --method "${ckpt}" --eval-dir "${EVAL_SAVE_ROOT}"

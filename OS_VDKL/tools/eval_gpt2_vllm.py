@@ -68,7 +68,10 @@ def parse_gpu_ids(gpu_ids_arg: Optional[str]) -> List[str]:
 
 
 def _prepare_model_for_vllm(model_dir: str, tmp_dir: str) -> str:
-    """Ensure checkpoint has tied transformer.wte.weight and tokenizer files for vLLM."""
+    """Ensure checkpoint has tied transformer.wte.weight and tokenizer files for vLLM.
+
+    Uses safetensors.torch.load_file directly on CPU (avoiding HF meta-tensor issues).
+    """
     model_dir = os.path.abspath(model_dir)
     sf_path = os.path.join(model_dir, "model.safetensors")
     needs_wte_fix = False
@@ -91,25 +94,25 @@ def _prepare_model_for_vllm(model_dir: str, tmp_dir: str) -> str:
     if os.path.isfile(ready_flag):
         return out_dir
 
+    if os.path.isdir(out_dir):
+        shutil.rmtree(out_dir, ignore_errors=True)
     os.makedirs(out_dir, exist_ok=True)
     print(f"[prepare] repairing missing tied transformer.wte.weight for vLLM -> {out_dir}", flush=True)
-    import torch
-    from safetensors import safe_open
-    from transformers import AutoModelForCausalLM, AutoTokenizer
 
-    with safe_open(sf_path, framework="pt", device="cpu") as sf:
-        recovered_wte = sf.get_tensor("lm_head.weight").clone()
+    from safetensors.torch import load_file, save_file
 
-    model = AutoModelForCausalLM.from_pretrained(model_dir, low_cpu_mem_usage=False)
-    if hasattr(model, "transformer") and hasattr(model.transformer, "wte"):
-        with torch.no_grad():
-            model.transformer.wte.weight.copy_(recovered_wte.to(dtype=model.transformer.wte.weight.dtype))
-        model.tie_weights()
-    model.save_pretrained(out_dir, safe_serialization=True)
+    tensors = load_file(sf_path, device="cpu")
+    tensors["transformer.wte.weight"] = tensors["lm_head.weight"].clone().contiguous()
+    save_file(tensors, os.path.join(out_dir, "model.safetensors"), metadata={"format": "pt"})
 
-    # Copy tokenizer files from source dir
-    tokenizer = AutoTokenizer.from_pretrained(model_dir)
-    tokenizer.save_pretrained(out_dir)
+    # Copy config & tokenizer metadata files (skip weight binaries we just rewrote)
+    for fname in os.listdir(model_dir):
+        if fname in ("model.safetensors", "pytorch_model.bin") or fname.endswith(".safetensors"):
+            continue
+        src = os.path.join(model_dir, fname)
+        dst = os.path.join(out_dir, fname)
+        if os.path.isfile(src):
+            shutil.copy2(src, dst)
 
     with open(ready_flag, "w", encoding="utf-8") as f:
         f.write(model_dir + "\n")
@@ -167,12 +170,44 @@ def compute_metrics_parallel(
     predictions: List[str],
     references: List[List[str]],
     workers: int = 8,
+    score_python: Optional[str] = None,
 ) -> Dict[str, float]:
     n = min(len(predictions), len(references))
     if n == 0:
         return {"exact_match": 0.0, "rougeL": 0.0}
     predictions = predictions[:n]
     references = references[:n]
+
+    has_local_rouge = True
+    try:
+        import rouge_score  # noqa: F401
+    except ImportError:
+        has_local_rouge = False
+
+    if not has_local_rouge:
+        if not score_python:
+            raise ImportError(
+                "rouge_score is not installed in the vLLM python; pass --score-python <os-vdkl python>"
+            )
+        import subprocess
+        import tempfile
+
+        with tempfile.NamedTemporaryFile("w", suffix=".json", delete=False, encoding="utf-8") as tf:
+            json.dump({"predictions": predictions, "references": references, "workers": workers}, tf)
+            tmp_in = tf.name
+        try:
+            proc = subprocess.run(
+                [score_python, os.path.abspath(__file__), "--score-only", tmp_in],
+                check=True,
+                capture_output=True,
+                text=True,
+            )
+            return json.loads(proc.stdout.strip().splitlines()[-1])
+        finally:
+            try:
+                os.remove(tmp_in)
+            except OSError:
+                pass
 
     if workers <= 1 or n < 256:
         em_sum, rouge_sum, count = _score_chunk((predictions, references))
@@ -482,6 +517,15 @@ def _gpu_worker(
 
 
 def main() -> None:
+    if len(sys.argv) >= 3 and sys.argv[1] == "--score-only":
+        with open(sys.argv[2], "r", encoding="utf-8") as f:
+            payload = json.load(f)
+        res = compute_metrics_parallel(
+            payload["predictions"], payload["references"], workers=int(payload.get("workers", 8))
+        )
+        print(json.dumps(res))
+        return
+
     parser = argparse.ArgumentParser(description="Fast multi-GPU vLLM evaluator for GPT-2 5 benchmarks x 5 seeds.")
     parser.add_argument("--model-path", required=True, help="Path to HF GPT-2 checkpoint directory")
     parser.add_argument("--eval-tag", required=True, help="Evaluation tag (same as run_eval.sh ckpt/tag arg)")
@@ -502,6 +546,7 @@ def main() -> None:
     parser.add_argument("--max-num-seqs", type=int, default=512)
     parser.add_argument("--hf-batch-size", type=int, default=256)
     parser.add_argument("--rouge-workers", type=int, default=8)
+    parser.add_argument("--score-python", default=None, help="Fallback Python with rouge_score if vLLM venv lacks it")
     parser.add_argument("--tmp-dir", default=None)
     args = parser.parse_args()
 
@@ -660,7 +705,9 @@ def main() -> None:
                     for text in cleaned:
                         f.write(json.dumps({"text": text}) + "\n")
 
-                gen_res = compute_metrics_parallel(cleaned, answers, workers=args.rouge_workers)
+                gen_res = compute_metrics_parallel(
+                    cleaned, answers, workers=args.rouge_workers, score_python=args.score_python
+                )
                 mean_gen_length = float(np.mean(resp_lens)) if resp_lens else 0.0
 
                 with open(os.path.join(save_dir, "args.json"), "w", encoding="utf-8") as f:
