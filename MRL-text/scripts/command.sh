@@ -24,7 +24,7 @@ declare -A TRAIN_DIRS=(
 export CUDA_DEVICE_ORDER=PCI_BUS_ID
 export CUDA_VISIBLE_DEVICES="$CUDA_DEVICE"
 
-for METHOD in flag_mrl spec_mrl; do
+for METHOD in spec_mrl; do
     EXTRA_ARGS=()
     CHECKPOINT_ROOT="checkpoints/$METHOD"
     POOLING="mean"

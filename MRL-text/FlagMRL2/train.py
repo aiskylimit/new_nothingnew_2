@@ -8,6 +8,7 @@ import math
 from pathlib import Path
 import random
 import sys
+from time import perf_counter
 
 if __package__ in {None, ""}:
     sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
@@ -23,7 +24,7 @@ from utils.data_preparation import (
     DATASET_NAME, add_training_data_args, batch_inputs, build_train_loader, validate_training_data_args,
 )
 from utils.model_paths import resolve_local_model
-from utils.mteb_eval import add_eval_args, validate_eval_args
+from utils.mteb_eval import add_eval_args, format_duration, log_eval_summary, validate_eval_args
 from utils.scheduling import add_scheduler_args, build_scheduler, validate_scheduler_args
 
 
@@ -195,6 +196,7 @@ def train(args):
 
     global_step = 0
     optimizer_steps = 0
+    train_start = perf_counter()
     with (output_dir / "training_metrics.jsonl").open("w") as log:
         for epoch in range(args.epochs):
             model.train()
@@ -251,11 +253,12 @@ def train(args):
                 if batches % args.log_every == 0:
                     log.flush()
                     logger.info(
-                        "epoch=%d batch=%d loss=%.6f hsd_loss=%.6f eta_u=%.4f u_delta=%.5f u_from_eye=%.4f lr=%.3g optimizer_steps=%d skipped=%d",
+                        "epoch=%d batch=%d loss=%.6f log_ausd=%.4f dist=%.5f eta_u=%.4f u_delta=%.5f u_from_eye=%.4f lr=%.3g optimizer_steps=%d skipped=%d",
                         epoch + 1,
                         batches,
                         values["loss"],
                         values.get("hsd/loss_total", 0.0),
+                        values.get("hsd/dist_total", 0.0),
                         values.get("hsd/eta_u", 0.0),
                         values.get("hsd/u_delta", 0.0),
                         values.get("hsd/u_from_eye", 0.0),
@@ -285,17 +288,22 @@ def train(args):
             logger.info("Epoch %d complete | mean_loss=%.6f | skipped optimizer steps=%d | saved %s",
                         epoch + 1, loss_sum / max(batches, 1), skipped_steps, output_dir)
 
-            if args.run_eval and epoch + 1 == args.epochs:
-                from FlagMRL2.eval import evaluate_model
-                optimizer.zero_grad(set_to_none=True)
-                logger.info("Evaluating final epoch %d", epoch + 1)
-                evaluate_model(
-                    model, tokenizer, basis.m_dims, output_dir, epoch=epoch + 1,
-                    eval_tasks=args.eval_tasks, eval_splits=args.eval_splits,
-                    eval_languages=args.eval_languages, batch_size=args.eval_batch_size,
-                    max_length=args.eval_max_length, seed=args.seed, eval_data_dir=args.eval_data_dir,
-                    eval_precision=args.eval_precision,
-                )
+    train_seconds = perf_counter() - train_start
+    logger.info("Total training time: %s", format_duration(train_seconds))
+
+    if args.run_eval:
+        from FlagMRL2.eval import evaluate_model
+        optimizer.zero_grad(set_to_none=True)
+        logger.info("Evaluating final epoch %d", args.epochs)
+        eval_start = perf_counter()
+        eval_results = evaluate_model(
+            model, tokenizer, basis.m_dims, output_dir, epoch=args.epochs,
+            eval_tasks=args.eval_tasks, eval_splits=args.eval_splits,
+            eval_languages=args.eval_languages, batch_size=args.eval_batch_size,
+            max_length=args.eval_max_length, seed=args.seed, eval_data_dir=args.eval_data_dir,
+            eval_precision=args.eval_precision,
+        )
+        log_eval_summary(logger, eval_results, perf_counter() - eval_start)
     return model
 
 
@@ -322,8 +330,8 @@ def parse_args(argv=None):
                         help="Ascending dimensions; hidden_size is always included")
     parser.add_argument("--temperature", type=float, default=0.05,
                         help="Shared temperature tau for both HSD hardness weights and encoder InfoNCE")
-    parser.add_argument("--lr_u", type=float, default=0.5,
-                        help="Constant Riemannian SGD learning rate for orthogonal basis U")
+    parser.add_argument("--lr_u", type=float, default=0.01,
+                        help="Peak Riemannian SGD learning rate for orthogonal basis U (scaled by encoder lr schedule)")
     parser.add_argument("--basis_eps", type=float, default=1e-8,
                         help="Epsilon for L2 normalization inside FlagMRL2Basis")
     parser.add_argument("--seed", type=int, default=42)

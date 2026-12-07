@@ -5,6 +5,7 @@ import math
 from pathlib import Path
 import random
 import sys
+from time import perf_counter
 
 if __package__ in {None, ""}:
     sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
@@ -12,7 +13,7 @@ if __package__ in {None, ""}:
 import numpy as np
 import torch
 
-from utils.mteb_eval import add_eval_args, validate_eval_args
+from utils.mteb_eval import add_eval_args, format_duration, log_eval_summary, validate_eval_args
 from utils.model_paths import resolve_local_model
 from utils.scheduling import add_scheduler_args, build_scheduler, validate_scheduler_args
 from transformers import AutoModel
@@ -232,6 +233,7 @@ def train(args):
     logger.info("Examples: %d | updates/epoch: %d | dims: %s | alignment layers: %s | pipeline: %s",
                 len(loader.dataset), steps_per_epoch, dims, layers, pipes)
     optimizer_steps = 0
+    train_start = perf_counter()
     with (output_dir / "training_metrics.jsonl").open("w") as metrics_log:
         for epoch in range(args.epochs):
             encoder.train()
@@ -281,14 +283,19 @@ def train(args):
             torch.save(alignment.state_dict(), output_dir / "alignment_loss.pt")
             logger.info("Epoch %d complete | mean_loss=%.6f | skipped updates=%d | saved %s",
                         epoch + 1, loss_sum / max(batches, 1), skipped_steps, output_dir)
-            if args.run_eval and epoch + 1 == args.epochs:
-                from MIPIC.eval import evaluate_model
-                optimizer.zero_grad(set_to_none=True)
-                logger.info("Evaluating final epoch %d", epoch + 1)
-                evaluate_model(encoder, tokenizer, dims, output_dir, epoch=epoch + 1,
-                               eval_tasks=args.eval_tasks, eval_splits=args.eval_splits,
-                               eval_languages=args.eval_languages, batch_size=args.eval_batch_size,
-                               max_length=args.eval_max_length, seed=args.seed, eval_data_dir=args.eval_data_dir)
+    train_seconds = perf_counter() - train_start
+    logger.info("Total training time: %s", format_duration(train_seconds))
+    if args.run_eval:
+        from MIPIC.eval import evaluate_model
+        optimizer.zero_grad(set_to_none=True)
+        logger.info("Evaluating final epoch %d", args.epochs)
+        eval_start = perf_counter()
+        eval_results = evaluate_model(encoder, tokenizer, dims, output_dir, epoch=args.epochs,
+                                      eval_tasks=args.eval_tasks, eval_splits=args.eval_splits,
+                                      eval_languages=args.eval_languages, batch_size=args.eval_batch_size,
+                                      max_length=args.eval_max_length, seed=args.seed, eval_data_dir=args.eval_data_dir,
+                                      eval_precision=args.eval_precision)
+        log_eval_summary(logger, eval_results, perf_counter() - eval_start)
     return encoder
 
 
