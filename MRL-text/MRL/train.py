@@ -110,18 +110,31 @@ def train(args):
     logger.info("Training pairs: %s", loader.dataset.metadata)
     # Mode changes after training must not load Hub kernels in offline evaluation.
     encoder = AutoModel.from_pretrained(
-        model_name, local_files_only=True, trust_remote_code=True, use_kernels=False).to(device)
+        model_name, local_files_only=True, trust_remote_code=True, use_kernels=False,
+        torch_dtype=torch.float32).to(device)
     if args.gradient_checkpointing:
         encoder.gradient_checkpointing_enable(gradient_checkpointing_kwargs={"use_reentrant": False})
-        if hasattr(encoder.config, "use_cache"):
-            encoder.config.use_cache = False
+    if hasattr(encoder.config, "use_cache"):
+        encoder.config.use_cache = False
     model = encoder
     model.embedding_pooling = args.pooling
     dims = resolve_dims(encoder.config.hidden_size, args.matryoshka_dims)
     weights = [1.0] * len(dims) if args.level_weights is None else args.level_weights
     if len(weights) != len(dims) or any(not math.isfinite(w) or w <= 0 for w in weights):
         raise ValueError(f"level_weights must contain {len(dims)} positive finite weights.")
-    optimizer = torch.optim.AdamW(encoder.parameters(), lr=args.lr, weight_decay=args.weight_decay)
+    # Exclude biases and LayerNorm/1D weights from weight decay (matching SpecMRL / HF Trainer).
+    decay, no_decay = [], []
+    for name, parameter in encoder.named_parameters():
+        if not parameter.requires_grad:
+            continue
+        if parameter.ndim < 2 or name.endswith(".bias"):
+            no_decay.append(parameter)
+        else:
+            decay.append(parameter)
+    optimizer = torch.optim.AdamW([
+        {"params": decay, "weight_decay": args.weight_decay},
+        {"params": no_decay, "weight_decay": 0.0},
+    ], lr=args.lr)
     steps_per_epoch = len(loader)
     total_steps = steps_per_epoch * args.epochs
     scheduler, warmup_steps = build_scheduler(optimizer, total_steps, args)
@@ -145,7 +158,7 @@ def train(args):
                      "warmup_steps": warmup_steps, "scheduler": "cosine",
                      "loss_reduction": "sum", "singleton_batches": "keep",
                      "resolved_device": str(device), "resolved_precision": precision,
-                     "torch_version": str(torch.__version__)}
+                     "parameter_dtype": "float32", "torch_version": str(torch.__version__)}
     (output_dir / "training_config.json").write_text(json.dumps(configuration, indent=2) + "\n")
     optimizer_steps = 0
     with (output_dir / "training_metrics.jsonl").open("w") as log:
@@ -226,6 +239,7 @@ def parse_args(argv=None):
     parser.add_argument("--lr", type=float, default=2e-5)
     parser.add_argument("--weight_decay", type=float, default=0.01)
     add_scheduler_args(parser)
+    parser.set_defaults(warmup_ratio=0.1)
     parser.add_argument("--max_length", type=int, default=256)
     parser.add_argument("--max_grad_norm", type=float, default=0.0, help="Notebook disables clipping")
     parser.add_argument("--matryoshka_dims", type=int, nargs="+", default=None,

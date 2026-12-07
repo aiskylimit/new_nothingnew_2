@@ -46,7 +46,7 @@ class FlagMRL2Basis(nn.Module):
         dim: int,
         m_dims: List[int],
         tau: float = 0.05,
-        lr_u: float = 0.05,
+        lr_u: float = 0.5,
         eps: float = 1e-8,
     ) -> None:
         super().__init__()
@@ -95,6 +95,7 @@ class FlagMRL2Basis(nn.Module):
                     W = P_ref.clone()
                     row_idx = torch.arange(B, device=q_hat.device)
                     W[row_idx, pos_idx] = 1.0 - P_ref[row_idx, pos_idx]
+                    W_norm = W / W.sum().clamp_min(self.eps)
 
                 U_var = self.U.detach().clone().requires_grad_(True)
                 Y_q = q_hat @ U_var
@@ -105,7 +106,7 @@ class FlagMRL2Basis(nn.Module):
                     q_k = F.normalize(Y_q[:, :m_k], p=2, dim=-1, eps=self.eps)
                     p_k = F.normalize(Y_p[:, :m_k], p=2, dim=-1, eps=self.eps)
                     S_k = q_k @ p_k.T
-                    loss_k = (W * (S_k - S_full).pow(2)).sum(dim=-1).mean()
+                    loss_k = (W_norm * (S_k - S_full).pow(2)).sum()
                     loss_sum = loss_sum + loss_k
                     logs[f"hsd/loss_dim_{m_k}"] = float(loss_k.detach().item())
 
@@ -129,6 +130,8 @@ class FlagMRL2Basis(nn.Module):
                 logs["hsd/grad_norm_u"] = float(G.norm(p="fro").item())
                 logs["hsd/u_step_delta"] = float((U_new - self.U).norm(p="fro").item())
                 self.U.copy_(U_new)
+                eye = torch.eye(self.dim, device=self.U.device, dtype=torch.float32)
+                logs["hsd/u_from_eye"] = float((self.U - eye).norm(p="fro").item())
 
         return logs
 

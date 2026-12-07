@@ -13,8 +13,8 @@ export CUDA_VISIBLE_DEVICES="$CUDA_DEVICE"
 
 # Examples:
 #   bash scripts/run_flagmrl2.sh
-#   LR_U_VALUES="0.05 0.2 0.5" bash scripts/run_flagmrl2.sh
-#   MODEL_NAME="$PWD/models/bge-m3" LR_U_VALUES="0.05" bash scripts/run_flagmrl2.sh
+#   LR_U_VALUES="0.5 1.0" bash scripts/run_flagmrl2.sh
+#   MODEL_NAME="$PWD/models/bge-m3" LR_U_VALUES="0.5 1.0" bash scripts/run_flagmrl2.sh
 
 PYTHON_BIN="${PYTHON_BIN:-python}"
 DEVICE="${DEVICE:-cuda}"
@@ -25,7 +25,7 @@ LR="${LR:-2e-5}"
 LR_SCHEDULER_TYPE="${LR_SCHEDULER_TYPE:-cosine}"
 MIN_LR="${MIN_LR:-0.0}"
 WEIGHT_DECAY="${WEIGHT_DECAY:-0.01}"
-WARMUP_RATIO="${WARMUP_RATIO:-0.01}"
+WARMUP_RATIO="${WARMUP_RATIO:-0.1}"
 MAX_LENGTH="${MAX_LENGTH:-256}"
 MAX_GRAD_NORM="${MAX_GRAD_NORM:-1.0}"
 TEMPERATURE="${TEMPERATURE:-0.05}"
@@ -42,12 +42,12 @@ EVAL_BATCH_SIZE="${EVAL_BATCH_SIZE:-512}"
 EVAL_MAX_LENGTH="${EVAL_MAX_LENGTH:-256}"
 RUN_EVAL="${RUN_EVAL:-1}"
 
-# Default starts with lr_u=0.05; override e.g. LR_U_VALUES="0.05 0.2 0.5" to sweep.
-LR_U_VALUES="${LR_U_VALUES:-0.05}"
+# Default starts with lr_u=0.5; override e.g. LR_U_VALUES="0.5 1.0" to sweep.
+LR_U_VALUES="${LR_U_VALUES:-0.5}"
 
 TRAIN_ARGS=(
     --model_name "$MODEL_NAME"
-    --pooling "$POOLING"
+    --pooling "$POOLING" 
     --data_path "$DATA_PATH"
     --max_train_samples "$MAX_TRAIN_SAMPLES"
     --device "$DEVICE"
@@ -81,7 +81,7 @@ fi
 
 for LR_U in $LR_U_VALUES; do
     LRU_TAG="${LR_U//./p}"
-    OUTPUT_DIR="checkpoints/flag_mrl_2/${MODEL_NAME##*/}/bs${BATCH_SIZE}_lr${LR}_t${TEMPERATURE}_ep${EPOCHS}_s${SEED}_lru${LRU_TAG}_pool${POOLING}_${SCHEDULER_TAG}"
+    OUTPUT_DIR="checkpoints/flag_mrl_2/${MODEL_NAME##*/}/bs${BATCH_SIZE}_lr${LR}_t${TEMPERATURE}_ep${EPOCHS}_s${SEED}_lru${LRU_TAG}_pool${POOLING}_wr${WARMUP_RATIO}_${SCHEDULER_TAG}"
 
     echo "================================================"
     echo "FlagMRL-2 | model=$MODEL_NAME | lr_u=$LR_U"
