@@ -207,7 +207,9 @@ def train(args):
                 e_q, e_p = encode(batch)
 
                 # Step 1: Update orthogonal basis U on detached embeddings in float32.
-                u_logs = basis.update_basis(e_q, e_p)
+                current_lr = scheduler.get_last_lr()[0]
+                lr_scale = current_lr / args.lr  # 0 -> 1 (warmup) -> 0 (cosine decay)
+                u_logs = basis.update_basis(e_q, e_p, lr_scale=lr_scale)
 
                 # Step 2: Compute multilevel InfoNCE encoder loss using updated U as constant.
                 loss_enc, enc_logs = basis.compute_encoder_loss(e_q, e_p)
@@ -249,12 +251,13 @@ def train(args):
                 if batches % args.log_every == 0:
                     log.flush()
                     logger.info(
-                        "epoch=%d batch=%d loss=%.6f hsd_loss=%.6f u_delta=%.5f u_from_eye=%.4f lr=%.3g optimizer_steps=%d skipped=%d",
+                        "epoch=%d batch=%d loss=%.6f hsd_loss=%.6f eta_u=%.4f u_delta=%.5f u_from_eye=%.4f lr=%.3g optimizer_steps=%d skipped=%d",
                         epoch + 1,
                         batches,
                         values["loss"],
                         values.get("hsd/loss_total", 0.0),
-                        values.get("hsd/u_step_delta", 0.0),
+                        values.get("hsd/eta_u", 0.0),
+                        values.get("hsd/u_delta", 0.0),
                         values.get("hsd/u_from_eye", 0.0),
                         values["lr"],
                         optimizer_steps,
@@ -264,10 +267,11 @@ def train(args):
                     diag_dims = [d for d in (16, 32, 64, 128) if f"hsd/loss_dim_{d}" in values]
                     dim_str = " ".join(f"hsd_d{d}={values[f'hsd/loss_dim_{d}']:.5f}" for d in diag_dims)
                     logger.info(
-                        "step=%d | u_from_eye=%.4f | u_delta=%.5f | %s",
+                        "step=%d | eta_u=%.4f | u_from_eye=%.4f | u_delta=%.5f | %s",
                         global_step,
+                        values.get("hsd/eta_u", 0.0),
                         values.get("hsd/u_from_eye", 0.0),
-                        values.get("hsd/u_step_delta", 0.0),
+                        values.get("hsd/u_delta", 0.0),
                         dim_str,
                     )
 

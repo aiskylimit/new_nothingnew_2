@@ -70,20 +70,22 @@ class FlagMRL2Basis(nn.Module):
         self,
         e_q: torch.Tensor,
         e_p: torch.Tensor,
+        lr_scale: float = 1.0,
         pos_idx: Optional[torch.Tensor] = None,
     ) -> Dict[str, float]:
         """
-        One step of Riemannian SGD + Polar Retraction on L_HSD(U) in float32.
+        One step of Riemannian SGD + Polar Retraction on per-query normalized L_HSD(U) in float32.
         Uses detached embeddings; never touches encoder gradients.
         """
-        if not self.hsd_dims or self.lr_u <= 0.0 or e_q.shape[0] < 2:
-            return {}
+        eta_u = float(self.lr_u * lr_scale)
+        if not self.hsd_dims or eta_u <= 0.0 or e_q.shape[0] < 2 or e_p.shape[0] < 2:
+            return {"hsd/eta_u": eta_u}
 
         B = e_q.shape[0]
         if pos_idx is None:
             pos_idx = torch.arange(B, device=e_q.device, dtype=torch.long)
 
-        logs: Dict[str, float] = {}
+        logs: Dict[str, float] = {"hsd/eta_u": eta_u}
         with torch.amp.autocast(device_type=e_q.device.type, enabled=False):
             with torch.enable_grad():
                 q_hat = F.normalize(e_q.detach().float(), p=2, dim=-1, eps=self.eps)  # (B, d)
@@ -91,11 +93,16 @@ class FlagMRL2Basis(nn.Module):
 
                 with torch.no_grad():
                     S_full = q_hat @ p_hat.T  # (B, N)
-                    P_ref = F.softmax(S_full / self.tau, dim=-1)
-                    W = P_ref.clone()
                     row_idx = torch.arange(B, device=q_hat.device)
-                    W[row_idx, pos_idx] = 1.0 - P_ref[row_idx, pos_idx]
-                    W_norm = W / W.sum().clamp_min(self.eps)
+
+                    # Per-query hardness distribution over negatives only
+                    S_neg = S_full.clone()
+                    S_neg[row_idx, pos_idx] = float("-inf")
+                    P_neg = F.softmax(S_neg / self.tau, dim=-1)
+
+                    # Each row sums to 1.0: 0.5 on positive, 0.5 distributed across hard negatives
+                    W_row = 0.5 * P_neg
+                    W_row[row_idx, pos_idx] = 0.5
 
                 U_var = self.U.detach().clone().requires_grad_(True)
                 Y_q = q_hat @ U_var
@@ -106,7 +113,7 @@ class FlagMRL2Basis(nn.Module):
                     q_k = F.normalize(Y_q[:, :m_k], p=2, dim=-1, eps=self.eps)
                     p_k = F.normalize(Y_p[:, :m_k], p=2, dim=-1, eps=self.eps)
                     S_k = q_k @ p_k.T
-                    loss_k = (W_norm * (S_k - S_full).pow(2)).sum()
+                    loss_k = (W_row * (S_k - S_full).pow(2)).sum(dim=-1).mean()
                     loss_sum = loss_sum + loss_k
                     logs[f"hsd/loss_dim_{m_k}"] = float(loss_k.detach().item())
 
@@ -123,15 +130,15 @@ class FlagMRL2Basis(nn.Module):
                 G = H - self.U @ (0.5 * (ut_h + ut_h.T))
 
                 # Polar retraction onto O(d): Y (Y^T Y)^{-1/2} == L R^T
-                Y = self.U - self.lr_u * G
+                Y = self.U - eta_u * G
                 U_new = _polar_retraction(Y)
 
+                eye = torch.eye(self.dim, device=self.U.device, dtype=self.U.dtype)
                 logs["hsd/loss_total"] = float(loss_hsd.item())
                 logs["hsd/grad_norm_u"] = float(G.norm(p="fro").item())
-                logs["hsd/u_step_delta"] = float((U_new - self.U).norm(p="fro").item())
+                logs["hsd/u_delta"] = float((U_new - self.U).norm(p="fro").item())
+                logs["hsd/u_from_eye"] = float((U_new - eye).norm(p="fro").item())
                 self.U.copy_(U_new)
-                eye = torch.eye(self.dim, device=self.U.device, dtype=torch.float32)
-                logs["hsd/u_from_eye"] = float((self.U - eye).norm(p="fro").item())
 
         return logs
 
