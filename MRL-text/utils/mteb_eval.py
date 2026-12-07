@@ -94,8 +94,12 @@ class MatryoshkaEncoder:
                 for text, embedding in zip(unseen, embeddings.cpu().numpy()):
                     self._embedding_cache[text] = embedding.copy()
             # Restore duplicates and the exact input order expected by the task evaluator.
-            prefix = np.stack([self._embedding_cache[text][:self.dim] for text in texts])
-            chunks.append(F.normalize(torch.from_numpy(prefix), dim=-1).numpy())
+            if hasattr(self.model, "project_embeddings"):
+                raw = torch.from_numpy(np.stack([self._embedding_cache[text] for text in texts])).to(device)
+                chunks.append(self.model.project_embeddings(raw, target_dim=self.dim).cpu().numpy())
+            else:
+                prefix = np.stack([self._embedding_cache[text][:self.dim] for text in texts])
+                chunks.append(F.normalize(torch.from_numpy(prefix), dim=-1).numpy())
         return np.concatenate(chunks) if chunks else np.empty((0, self.dim), dtype=np.float32)
 
     @staticmethod
@@ -287,6 +291,16 @@ def evaluate(checkpoint_dir=None, *, method="mrl", model_name=None, model_key=No
         pooling = model.embedding_pooling
     elif method == "spec_mrl" or configuration.get("loss_type") == "spec_mrl":
         raise ValueError("SpecMRL evaluation requires a checkpoint with spec_config.json and projection state.")
+    elif checkpoint and (checkpoint / "flagmrl2_config.json").is_file():
+        from FlagMRL2.model import FlagMRL2TextModel
+
+        model = FlagMRL2TextModel.from_pretrained(checkpoint, local_files_only=True)
+        source = str(checkpoint)
+        pooling = pooling or model.embedding_pooling
+        if matryoshka_dims is None:
+            matryoshka_dims = model.basis.m_dims
+    elif (checkpoint and method == "flag_mrl_2") or configuration.get("method") == "flag_mrl_2":
+        raise ValueError("FlagMRL-2 evaluation requires a checkpoint with flagmrl2_config.json and flagmrl2_basis.pt.")
     elif checkpoint and (checkpoint / "flag_config.json").is_file():
         from FlagMRL.model import FlagTextModel
 
