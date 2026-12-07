@@ -3,9 +3,13 @@ from copy import deepcopy
 from importlib.metadata import version
 import json
 import math
+import os
 from pathlib import Path
 import random
 from time import perf_counter
+
+# Limit OpenBLAS thread contention during MTEB Classification (sklearn LogisticRegression).
+os.environ.setdefault("OPENBLAS_NUM_THREADS", "8")
 
 import numpy as np
 import torch
@@ -32,6 +36,8 @@ def add_eval_args(parser, *, training=False):
     parser.add_argument(*(["--eval_batch_size"] if training else ["--eval_batch_size", "--batch_size"]),
                         dest="eval_batch_size", type=int, default=64)
     parser.add_argument("--eval_max_length", type=int, default=256)
+    parser.add_argument("--eval_precision", choices=["auto", "fp32", "fp16", "bf16"], default="auto",
+                        help="AMP precision for evaluation encoding; auto uses BF16/FP16 on CUDA and FP32 on CPU")
 
 
 def validate_eval_args(args):
@@ -50,69 +56,221 @@ def evaluation_dims(full_dim, dims=None):
     return sorted(set(dims))
 
 
+def _resolve_eval_precision(device, precision="auto"):
+    if precision == "auto":
+        if device.type == "cuda":
+            return "bf16" if torch.cuda.is_bf16_supported() else "fp16"
+        return "fp32"
+    if precision not in {"fp32", "fp16", "bf16"}:
+        raise ValueError("eval_precision must be auto, fp32, fp16, or bf16.")
+    if device.type == "cpu" and precision != "fp32":
+        raise ValueError("CPU evaluation uses fp32. Select --eval_precision fp32 or auto.")
+    if device.type == "cuda" and precision == "bf16" and not torch.cuda.is_bf16_supported():
+        raise ValueError("This GPU does not support BF16. Use --eval_precision fp16 or auto.")
+    return precision
+
+
 class MatryoshkaEncoder:
-    def __init__(self, model, tokenizer, dim, *, pooling="mean", max_length=256, batch_size=64):
+    def __init__(self, model, tokenizer, dim, *, pooling="mean", max_length=256, batch_size=64, precision="auto"):
         self.model, self.tokenizer, self.dim = model, tokenizer, dim
         self.pooling, self.max_length, self.batch_size = pooling, max_length, batch_size
-        self._embedding_cache = {}
-        evaluation_dims(model.config.hidden_size, [dim])
+        self.precision = precision
+        self._full_dim = model.config.hidden_size
+        self._use_basis_cache = (
+            hasattr(model, "project_embeddings")
+            and hasattr(model, "basis")
+            and hasattr(model.basis, "U")
+        )
+        self._text_to_id = {}
+        self._raw_blocks = []
+        self._raw_cache = None
+        self._proj_blocks = []
+        self._proj_cache = None
+        evaluation_dims(self._full_dim, [dim])
         if pooling not in {"cls", "mean"}:
             raise ValueError("pooling must be cls or mean.")
         self.mteb_model_meta = None  # Assigned by evaluate_model; keeps the adapter importable without MTEB.
 
     def set_dim(self, dim):
-        evaluation_dims(self.model.config.hidden_size, [dim])
+        evaluation_dims(self._full_dim, [dim])
         self.dim = dim
 
     def clear_cache(self):
-        self._embedding_cache.clear()
+        self._text_to_id.clear()
+        self._raw_blocks.clear()
+        self._raw_cache = None
+        self._proj_blocks.clear()
+        self._proj_cache = None
+
+    def _encode_unseen(self, unseen, device):
+        # Sort unseen texts by length to minimize padding waste, then restore order.
+        order = sorted(range(len(unseen)), key=lambda i: len(unseen[i]))
+        resolved = _resolve_eval_precision(device, self.precision)
+        amp_enabled = resolved != "fp32"
+        amp_dtype = torch.bfloat16 if resolved == "bf16" else torch.float16
+        non_blocking = device.type == "cuda"
+
+        pooled_chunks = []
+        for start in range(0, len(order), self.batch_size):
+            batch_texts = [unseen[i] for i in order[start:start + self.batch_size]]
+            features = self.tokenizer(batch_texts, padding=True,
+                                      truncation=True, max_length=self.max_length, return_tensors="pt")
+            features = {key: value.to(device, non_blocking=non_blocking) for key, value in features.items()}
+            with torch.autocast(device_type=device.type, dtype=amp_dtype, enabled=amp_enabled):
+                hidden = self.model(**features, return_dict=True).last_hidden_state
+            hidden = hidden.float()
+            if self.pooling == "cls":
+                embeddings = hidden[:, 0]
+            else:
+                embeddings = mean_pooling(hidden, features["attention_mask"])
+            if hasattr(self.model, "project_sentence_embeddings"):
+                # SpecMRL projects pooled vectors before prefix selection.
+                embeddings = self.model.project_sentence_embeddings(embeddings)
+            pooled_chunks.append(embeddings.detach().cpu())
+
+        sorted_pooled = torch.cat(pooled_chunks, dim=0)
+        inv = torch.empty(len(order), dtype=torch.long)
+        inv[torch.tensor(order, dtype=torch.long)] = torch.arange(len(order), dtype=torch.long)
+        raw_new = sorted_pooled[inv]
+        self._raw_blocks.append(raw_new)
+        self._raw_cache = None
+
+        if self._use_basis_cache:
+            # FlagMRL-2: precompute e @ U once in FP32 GPU chunks; dim < d slices prefix, dim == d uses raw e.
+            U_mat = self.model.basis.U.detach().to(device=device, dtype=torch.float32)
+            proj_chunks = []
+            with torch.autocast(device_type=device.type, enabled=False):
+                for start in range(0, raw_new.size(0), 8192):
+                    chunk = raw_new[start:start + 8192].to(device=device, dtype=torch.float32,
+                                                           non_blocking=non_blocking)
+                    proj_chunks.append((chunk @ U_mat).cpu())
+            self._proj_blocks.append(torch.cat(proj_chunks, dim=0))
+            self._proj_cache = None
+
+    def _consolidate_cache(self):
+        if self._raw_cache is None:
+            self._raw_cache = (
+                self._raw_blocks[0] if len(self._raw_blocks) == 1
+                else torch.cat(self._raw_blocks, dim=0)
+            )
+            self._raw_blocks = [self._raw_cache]
+        if self._use_basis_cache and self._proj_cache is None:
+            self._proj_cache = (
+                self._proj_blocks[0] if len(self._proj_blocks) == 1
+                else torch.cat(self._proj_blocks, dim=0)
+            )
+            self._proj_blocks = [self._proj_cache]
+
+    def _materialize(self, row_ids, device):
+        self._consolidate_cache()
+        n = len(row_ids)
+        is_identity = (
+            n == self._raw_cache.size(0)
+            and row_ids[0] == 0
+            and row_ids[-1] == n - 1
+            and (n <= 1 or bool(np.all(row_ids[1:] == row_ids[:-1] + 1)))
+        )
+        if self._use_basis_cache:
+            source = self._raw_cache if self.dim == self._full_dim else self._proj_cache[:, :self.dim]
+            eps = getattr(self.model.basis, "eps", 1e-12)
+            generic_project = False
+        elif hasattr(self.model, "project_embeddings"):
+            source = self._raw_cache
+            eps = 1e-12
+            generic_project = True
+        else:
+            source = self._raw_cache[:, :self.dim]
+            eps = 1e-12
+            generic_project = False
+
+        out = np.empty((n, self.dim), dtype=np.float32)
+        chunk_rows = min(65536, max(1, (256 * 1024 * 1024) // max(1, self.dim * 4)))
+        non_blocking = device.type == "cuda"
+        with torch.autocast(device_type=device.type, enabled=False):
+            for start in range(0, n, chunk_rows):
+                end = min(start + chunk_rows, n)
+                if is_identity:
+                    chunk = source[start:end]
+                else:
+                    chunk = source.index_select(0, torch.from_numpy(row_ids[start:end]))
+                chunk = chunk.to(device=device, dtype=torch.float32, non_blocking=non_blocking)
+                if generic_project:
+                    chunk = self.model.project_embeddings(chunk, target_dim=self.dim)
+                else:
+                    chunk = F.normalize(chunk, p=2, dim=-1, eps=eps)
+                out[start:end] = chunk.cpu().numpy()
+        return out
 
     @torch.inference_mode()
     def encode(self, inputs, *, task_metadata=None, hf_split=None, hf_subset=None, prompt_type=None, **kwargs):
-        chunks = []
-        device = next(self.model.parameters()).device
         # Keep the unprompted training protocol for both queries and passages.
+        texts = []
         for batch in inputs:
-            texts = list(batch["text"])
-            if not texts:
-                continue
-            missing = list(dict.fromkeys(text for text in texts if text not in self._embedding_cache))
-            for start in range(0, len(missing), self.batch_size):
-                unseen = missing[start:start + self.batch_size]
-                features = self.tokenizer(unseen, padding=True,
-                                          truncation=True, max_length=self.max_length, return_tensors="pt")
-                features = {key: value.to(device) for key, value in features.items()}
-                hidden = self.model(**features, return_dict=True).last_hidden_state.float()
-                if self.pooling == "cls":
-                    embeddings = hidden[:, 0]
-                else:
-                    embeddings = mean_pooling(hidden, features["attention_mask"])
-                if hasattr(self.model, "project_sentence_embeddings"):
-                    # SpecMRL projects pooled vectors before prefix selection.
-                    embeddings = self.model.project_sentence_embeddings(embeddings)
-                # Cache unnormalized full coordinates; every dimension uses its own prefix norm.
-                for text, embedding in zip(unseen, embeddings.cpu().numpy()):
-                    self._embedding_cache[text] = embedding.copy()
-            # Restore duplicates and the exact input order expected by the task evaluator.
-            if hasattr(self.model, "project_embeddings"):
-                raw = torch.from_numpy(np.stack([self._embedding_cache[text] for text in texts])).to(device)
-                chunks.append(self.model.project_embeddings(raw, target_dim=self.dim).cpu().numpy())
-            else:
-                prefix = np.stack([self._embedding_cache[text][:self.dim] for text in texts])
-                chunks.append(F.normalize(torch.from_numpy(prefix), dim=-1).numpy())
-        return np.concatenate(chunks) if chunks else np.empty((0, self.dim), dtype=np.float32)
+            batch_texts = batch["text"]
+            if batch_texts:
+                texts.extend(batch_texts)
+        if not texts:
+            return np.empty((0, self.dim), dtype=np.float32)
 
-    @staticmethod
-    def similarity(embeddings1, embeddings2):
-        first = F.normalize(torch.as_tensor(embeddings1).float(), dim=-1)
-        second = F.normalize(torch.as_tensor(embeddings2).float(), dim=-1)
-        return first @ second.T
+        text_to_id = self._text_to_id
+        unseen = []
+        row_ids = np.empty(len(texts), dtype=np.int64)
+        next_id = len(text_to_id)
+        for i, text in enumerate(texts):
+            idx = text_to_id.get(text)
+            if idx is None:
+                idx = next_id
+                text_to_id[text] = idx
+                unseen.append(text)
+                next_id += 1
+            row_ids[i] = idx
 
-    @staticmethod
-    def similarity_pairwise(embeddings1, embeddings2):
-        first = F.normalize(torch.as_tensor(embeddings1).float(), dim=-1)
-        second = F.normalize(torch.as_tensor(embeddings2).float(), dim=-1)
-        return (first * second).sum(-1)
+        device = next(self.model.parameters()).device
+        if unseen:
+            self._encode_unseen(unseen, device)
+        return self._materialize(row_ids, device)
+
+    @torch.inference_mode()
+    def similarity(self, embeddings1, embeddings2):
+        device = next(self.model.parameters()).device
+        first = torch.as_tensor(embeddings1, dtype=torch.float32)
+        second = torch.as_tensor(embeddings2, dtype=torch.float32)
+        if first.ndim == 1:
+            first = first.unsqueeze(0)
+        if second.ndim == 1:
+            second = second.unsqueeze(0)
+        n1, n2 = first.size(0), second.size(0)
+        if device.type != "cuda" or n1 == 0 or n2 == 0:
+            return F.normalize(first, dim=-1) @ F.normalize(second, dim=-1).T
+        max_tile_elems = 32_000_000  # ~128 MB float32 tile on GPU
+        with torch.autocast(device_type="cuda", enabled=False):
+            if n1 * n2 <= max_tile_elems:
+                f_gpu = F.normalize(first.to(device, non_blocking=True), dim=-1)
+                s_gpu = F.normalize(second.to(device, non_blocking=True), dim=-1)
+                return (f_gpu @ s_gpu.T).cpu()
+            out = torch.empty((n1, n2), dtype=torch.float32)
+            row_chunk = min(n1, 4096)
+            col_chunk = max(1, min(n2, max_tile_elems // row_chunk))
+            for i0 in range(0, n1, row_chunk):
+                i1 = min(i0 + row_chunk, n1)
+                f_gpu = F.normalize(first[i0:i1].to(device, non_blocking=True), dim=-1)
+                for j0 in range(0, n2, col_chunk):
+                    j1 = min(j0 + col_chunk, n2)
+                    s_gpu = F.normalize(second[j0:j1].to(device, non_blocking=True), dim=-1)
+                    out[i0:i1, j0:j1] = (f_gpu @ s_gpu.T).cpu()
+            return out
+
+    @torch.inference_mode()
+    def similarity_pairwise(self, embeddings1, embeddings2):
+        device = next(self.model.parameters()).device
+        first = torch.as_tensor(embeddings1, dtype=torch.float32)
+        second = torch.as_tensor(embeddings2, dtype=torch.float32)
+        if device.type != "cuda" or first.numel() == 0:
+            return (F.normalize(first, dim=-1) * F.normalize(second, dim=-1)).sum(-1)
+        with torch.autocast(device_type="cuda", enabled=False):
+            f_gpu = F.normalize(first.to(device, non_blocking=True), dim=-1)
+            s_gpu = F.normalize(second.to(device, non_blocking=True), dim=-1)
+            return (f_gpu * s_gpu).sum(-1).cpu()
 
 
 def json_safe(value):
@@ -160,7 +318,7 @@ def write_eval_progress(directory, results):
 @offline_evaluation
 def evaluate_model(model, tokenizer, dims, output_dir, *, eval_tasks=None, epoch=None,
                    eval_splits=None, eval_languages=None, batch_size=64, max_length=256,
-                   pooling=None, seed=42, eval_data_dir=None):
+                   pooling=None, seed=42, eval_data_dir=None, eval_precision="auto"):
     eval_data_dir = eval_data_dir or DEFAULT_EVAL_DATA_DIR
     if eval_tasks is None:
         eval_tasks = DEFAULT_EVAL_TASKS
@@ -195,7 +353,8 @@ def evaluate_model(model, tokenizer, dims, output_dir, *, eval_tasks=None, epoch
             raw_by_dim = {}
             for name in names:
                 adapter = MatryoshkaEncoder(model, tokenizer, dims[0], pooling=pooling,
-                                            max_length=max_length, batch_size=batch_size)
+                                            max_length=max_length, batch_size=batch_size,
+                                            precision=eval_precision)
                 prepared_task = task = None
                 try:
                     random.seed(seed)
@@ -271,7 +430,8 @@ def evaluate_model(model, tokenizer, dims, output_dir, *, eval_tasks=None, epoch
 def evaluate(checkpoint_dir=None, *, method="mrl", model_name=None, model_key=None,
              matryoshka_dims=None, device=None, output_dir=None, pooling=None,
              eval_tasks=None, eval_splits=None, eval_languages=None,
-             eval_batch_size=64, eval_max_length=256, seed=42, eval_data_dir=None):
+             eval_batch_size=64, eval_max_length=256, seed=42, eval_data_dir=None,
+             eval_precision="auto"):
     eval_data_dir = eval_data_dir or DEFAULT_EVAL_DATA_DIR
     if eval_tasks is None:
         eval_tasks = DEFAULT_EVAL_TASKS
@@ -334,7 +494,7 @@ def evaluate(checkpoint_dir=None, *, method="mrl", model_name=None, model_key=No
     return evaluate_model(model, tokenizer, dims, output_dir, eval_tasks=eval_tasks,
                           eval_splits=eval_splits, eval_languages=eval_languages,
                           batch_size=eval_batch_size, max_length=eval_max_length, pooling=pooling, seed=seed,
-                          eval_data_dir=eval_data_dir)
+                          eval_data_dir=eval_data_dir, eval_precision=eval_precision)
 
 
 def main(method="mrl", argv=None):

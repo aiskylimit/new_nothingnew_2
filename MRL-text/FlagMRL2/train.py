@@ -272,6 +272,7 @@ def train(args):
                     eval_tasks=args.eval_tasks, eval_splits=args.eval_splits,
                     eval_languages=args.eval_languages, batch_size=args.eval_batch_size,
                     max_length=args.eval_max_length, seed=args.seed, eval_data_dir=args.eval_data_dir,
+                    eval_precision=args.eval_precision,
                 )
     return model
 
