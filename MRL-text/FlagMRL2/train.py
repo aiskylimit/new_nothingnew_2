@@ -1,0 +1,318 @@
+"""Single-GPU text embedding training with FlagMRL-2 (Hardness-Weighted Spherical Distortion)."""
+
+import argparse
+import faulthandler
+import json
+import logging
+import math
+from pathlib import Path
+import random
+import sys
+
+if __package__ in {None, ""}:
+    sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+
+import numpy as np
+import torch
+from tqdm import tqdm
+from transformers import AutoModel
+
+from FlagMRL2.config import MODEL_CONFIGS
+from FlagMRL2.flagmrl_2 import FlagMRL2Basis, resolve_dims
+from FlagMRL2.model import FlagMRL2TextModel, pool_hidden
+from utils.data_preparation import (
+    DATASET_NAME, add_training_data_args, batch_inputs, build_train_loader, validate_training_data_args,
+)
+from utils.model_paths import resolve_local_model
+from utils.mteb_eval import add_eval_args, validate_eval_args
+from utils.scheduling import add_scheduler_args, build_scheduler, validate_scheduler_args
+
+
+def validate_args(args):
+    if args.epochs < 1 or args.batch_size < 2 or args.max_length < 1:
+        raise ValueError("epochs/max_length must be positive and batch_size must be at least two.")
+    if not math.isfinite(args.lr) or args.lr <= 0:
+        raise ValueError("lr must be positive and finite.")
+    if not math.isfinite(args.lr_u) or args.lr_u < 0:
+        raise ValueError("lr_u must be nonnegative and finite.")
+    if not math.isfinite(args.temperature) or args.temperature <= 0:
+        raise ValueError("temperature must be positive and finite.")
+    if not math.isfinite(args.basis_eps) or args.basis_eps <= 0:
+        raise ValueError("basis_eps must be positive and finite.")
+    if args.lr_scheduler_type == "cosine_with_min_lr" and (
+            not math.isfinite(args.min_lr) or not 0 <= args.min_lr <= args.lr):
+        raise ValueError("min_lr must be finite and between zero and lr.")
+    if not math.isfinite(args.weight_decay) or args.weight_decay < 0:
+        raise ValueError("weight_decay must be nonnegative and finite.")
+    if not math.isfinite(args.max_grad_norm) or args.max_grad_norm <= 0:
+        raise ValueError("max_grad_norm must be positive and finite.")
+    if args.log_every < 1:
+        raise ValueError("log_every must be positive.")
+    if args.num_workers < 0 or args.eval_batch_size < 1:
+        raise ValueError("num_workers must be nonnegative; eval_batch_size must be positive.")
+    if args.no_amp and args.precision not in {"auto", "fp32"}:
+        raise ValueError("--no_amp cannot be combined with --precision fp16/bf16.")
+    validate_scheduler_args(args)
+    validate_training_data_args(args)
+    validate_eval_args(args)
+    args.output_dir = str(Path(args.output_dir).expanduser().resolve())
+
+
+def resolve_device_precision(device_name=None, precision="auto", no_amp=False):
+    device = torch.device(device_name or ("cuda" if torch.cuda.is_available() else "cpu"))
+    if device.type not in {"cpu", "cuda"}:
+        raise ValueError("Supported training devices: cpu, cuda, or cuda:N.")
+    if device.type == "cuda":
+        if not torch.cuda.is_available():
+            raise RuntimeError("CUDA was requested but is unavailable. Check your GPU/PyTorch CUDA installation.")
+        index = torch.cuda.current_device() if device.index is None else device.index
+        if not 0 <= index < torch.cuda.device_count():
+            raise ValueError(f"Invalid CUDA index {index}; visible GPUs: {torch.cuda.device_count()}.")
+        torch.cuda.set_device(index)
+        device = torch.device("cuda", index)
+    if no_amp:
+        precision = "fp32"
+    if precision == "auto":
+        precision = ("bf16" if torch.cuda.is_bf16_supported() else "fp16") if device.type == "cuda" else "fp32"
+    if precision not in {"fp32", "fp16", "bf16"}:
+        raise ValueError("precision must be auto, fp32, fp16, or bf16.")
+    if device.type == "cpu" and precision != "fp32":
+        raise ValueError("CPU training uses fp32. Select --precision fp32 or auto.")
+    if device.type == "cuda" and precision == "bf16" and not torch.cuda.is_bf16_supported():
+        raise ValueError("This GPU does not support BF16. Use --precision fp16 or auto.")
+    return device, precision
+
+
+def configure_logging(output_dir):
+    logger = logging.getLogger("FlagMRL2.train")
+    logger.setLevel(logging.INFO)
+    logger.propagate = False
+    for handler in logger.handlers[:]:
+        handler.close()
+        logger.removeHandler(handler)
+    for handler in (logging.StreamHandler(sys.stdout), logging.FileHandler(output_dir / "train.log", mode="w")):
+        handler.setFormatter(logging.Formatter("%(asctime)s | %(levelname)s | %(message)s"))
+        logger.addHandler(handler)
+    return logger
+
+
+def train(args):
+    validate_args(args)
+    device, precision = resolve_device_precision(args.device, args.precision, args.no_amp)
+    output_dir = Path(args.output_dir)
+    output_dir.mkdir(parents=True, exist_ok=True)
+    logger = configure_logging(output_dir)
+
+    random.seed(args.seed)
+    np.random.seed(args.seed)
+    torch.manual_seed(args.seed)
+    if device.type == "cuda":
+        torch.cuda.manual_seed_all(args.seed)
+        logger.info("GPU: %s | device=%s | precision=%s", torch.cuda.get_device_name(device), device, precision)
+    else:
+        logger.info("Device: CPU | precision=%s", precision)
+
+    model_name = resolve_local_model(args.model_name or MODEL_CONFIGS[args.model_key]["model_name"])
+    logger.info("Model: %s | method: flag_mrl_2 | lr_u: %s | data: %s | output: %s",
+                model_name, args.lr_u, args.data_path or DATASET_NAME, output_dir)
+
+    loader, tokenizer = build_train_loader(
+        args.data_path, model_name, args.max_length, args.batch_size, args.num_workers,
+        seed=args.seed, max_train_samples=args.max_train_samples)
+    logger.info("Training pairs: %s", loader.dataset.metadata)
+
+    encoder = AutoModel.from_pretrained(
+        model_name, local_files_only=True, trust_remote_code=True, use_kernels=False).to(device)
+    if args.gradient_checkpointing:
+        encoder.gradient_checkpointing_enable(gradient_checkpointing_kwargs={"use_reentrant": False})
+        if hasattr(encoder.config, "use_cache"):
+            encoder.config.use_cache = False
+
+    m_dims = resolve_dims(encoder.config.hidden_size, args.matryoshka_dims)
+    basis = FlagMRL2Basis(
+        dim=encoder.config.hidden_size,
+        m_dims=m_dims,
+        tau=args.temperature,
+        lr_u=args.lr_u,
+        eps=args.basis_eps,
+    ).to(device)
+    model = FlagMRL2TextModel(encoder, basis, pooling=args.pooling)
+
+    # Optimizer strictly tracks encoder parameters; U is a persistent buffer managed via Riemannian SGD.
+    optimizer = torch.optim.AdamW(encoder.parameters(), lr=args.lr, weight_decay=args.weight_decay)
+    steps_per_epoch = len(loader) - int(len(loader.dataset) % args.batch_size == 1)
+    total_steps = steps_per_epoch * args.epochs
+    scheduler, warmup_steps = build_scheduler(
+        optimizer, total_steps, args, scheduler_type=args.lr_scheduler_type, min_lr=args.min_lr)
+
+    amp_enabled = precision != "fp32"
+    amp_dtype = torch.bfloat16 if precision == "bf16" else torch.float16
+    scaler = torch.amp.GradScaler("cuda", enabled=precision == "fp16")
+
+    logger.info("Examples: %d | batches/epoch: %d | optimizer steps planned: %d",
+                len(loader.dataset), steps_per_epoch, total_steps)
+    logger.info("Dims: %s | hsd_dims: %s | batch_size: %d | max_length: %d | gradient_checkpointing: %s",
+                basis.m_dims, basis.hsd_dims, args.batch_size, args.max_length, args.gradient_checkpointing)
+
+    def encode(batch):
+        first, second = batch_inputs(batch, 1, device), batch_inputs(batch, 2, device)
+        with torch.autocast(device_type=device.type, dtype=amp_dtype, enabled=amp_enabled):
+            e_q = pool_hidden(encoder(**first, return_dict=True).last_hidden_state, first["attention_mask"], args.pooling)
+            e_p = pool_hidden(encoder(**second, return_dict=True).last_hidden_state, second["attention_mask"], args.pooling)
+        return e_q, e_p
+
+    configuration = {
+        **vars(args),
+        "method": "flag_mrl_2",
+        "loss_type": "flag_mrl_2",
+        "training_data": loader.dataset.metadata,
+        "model_name": model_name,
+        "matryoshka_dims": basis.m_dims,
+        "hsd_dims": basis.hsd_dims,
+        "pooling": model.embedding_pooling,
+        "scheduler": args.lr_scheduler_type,
+        "warmup_steps": warmup_steps,
+        "min_lr": args.min_lr if args.lr_scheduler_type == "cosine_with_min_lr" else 0.0,
+        "loss_reduction": "sum",
+        "resolved_device": str(device),
+        "resolved_precision": precision,
+        "torch_version": str(torch.__version__),
+    }
+    (output_dir / "training_config.json").write_text(json.dumps(configuration, indent=2) + "\n")
+
+    global_step = 0
+    optimizer_steps = 0
+    with (output_dir / "training_metrics.jsonl").open("w") as log:
+        for epoch in range(args.epochs):
+            model.train()
+            progress = tqdm(loader, desc=f"Epoch {epoch + 1}/{args.epochs}")
+            loss_sum, batches, skipped_steps = 0.0, 0, 0
+            for batch in progress:
+                if batch["anchor"]["input_ids"].size(0) < 2:
+                    continue
+                global_step += 1
+
+                e_q, e_p = encode(batch)
+
+                # Step 1: Update orthogonal basis U on detached embeddings in float32.
+                u_logs = basis.update_basis(e_q, e_p)
+
+                # Step 2: Compute multilevel InfoNCE encoder loss using updated U as constant.
+                loss_enc, enc_logs = basis.compute_encoder_loss(e_q, e_p)
+                if not torch.isfinite(loss_enc):
+                    raise FloatingPointError("Non-finite encoder loss.")
+
+                # Step 3: Backprop & step encoder only.
+                optimizer.zero_grad(set_to_none=True)
+                scaler.scale(loss_enc).backward()
+                scaler.unscale_(optimizer)
+                grad_norm = torch.nn.utils.clip_grad_norm_(encoder.parameters(), args.max_grad_norm)
+                if not scaler.is_enabled() and not torch.isfinite(grad_norm):
+                    raise FloatingPointError("Non-finite encoder gradients; try --precision fp32 or a lower learning rate.")
+                previous_scale = scaler.get_scale()
+                scaler.step(optimizer)
+                scaler.update()
+                optimizer_skipped = scaler.get_scale() < previous_scale
+                if not optimizer_skipped:
+                    scheduler.step()
+                    optimizer_steps += 1
+                else:
+                    skipped_steps += 1
+
+                values = {**u_logs, **enc_logs}
+                values.update(
+                    loss=float(loss_enc.detach().item()),
+                    epoch=epoch + 1,
+                    step=global_step,
+                    batch_size=e_q.size(0),
+                    optimizer_step=optimizer_steps,
+                    optimizer_skipped=optimizer_skipped,
+                    lr=optimizer.param_groups[0]["lr"],
+                    grad_scale=scaler.get_scale(),
+                    grad_norm=float(grad_norm) if torch.isfinite(grad_norm) else None,
+                )
+                log.write(json.dumps(values) + "\n")
+                loss_sum += values["loss"]
+                batches += 1
+                if batches % args.log_every == 0:
+                    log.flush()
+                    logger.info(
+                        "epoch=%d batch=%d loss=%.6f hsd_loss=%.6f u_delta=%.5f lr=%.3g optimizer_steps=%d skipped=%d",
+                        epoch + 1,
+                        batches,
+                        values["loss"],
+                        values.get("hsd/loss_total", 0.0),
+                        values.get("hsd/u_step_delta", 0.0),
+                        values["lr"],
+                        optimizer_steps,
+                        skipped_steps,
+                    )
+                progress.set_postfix({
+                    "loss": f"{values['loss']:.4f}",
+                    "hsd": f"{values.get('hsd/loss_total', 0.0):.4f}",
+                    "u_delta": f"{values.get('hsd/u_step_delta', 0.0):.4f}",
+                })
+
+            log.flush()
+            logger.info("Saving checkpoint for epoch %d; stack traces every 120s if saving stalls", epoch + 1)
+            faulthandler.dump_traceback_later(120, repeat=True)
+            try:
+                model.save_pretrained(output_dir, tokenizer, logger=logger)
+            finally:
+                faulthandler.cancel_dump_traceback_later()
+            logger.info("Epoch %d complete | mean_loss=%.6f | skipped optimizer steps=%d | saved %s",
+                        epoch + 1, loss_sum / max(batches, 1), skipped_steps, output_dir)
+
+            if args.run_eval and epoch + 1 == args.epochs:
+                from FlagMRL2.eval import evaluate_model
+                optimizer.zero_grad(set_to_none=True)
+                logger.info("Evaluating final epoch %d", epoch + 1)
+                evaluate_model(
+                    model, tokenizer, basis.m_dims, output_dir, epoch=epoch + 1,
+                    eval_tasks=args.eval_tasks, eval_splits=args.eval_splits,
+                    eval_languages=args.eval_languages, batch_size=args.eval_batch_size,
+                    max_length=args.eval_max_length, seed=args.seed, eval_data_dir=args.eval_data_dir,
+                )
+    return model
+
+
+def parse_args(argv=None):
+    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.ArgumentDefaultsHelpFormatter)
+    source = parser.add_mutually_exclusive_group(required=True)
+    source.add_argument("--model_name", help="Downloaded encoder directory or supported repo ID (offline only)")
+    source.add_argument("--model_key", choices=list(MODEL_CONFIGS))
+    add_training_data_args(parser)
+    parser.add_argument("--output_dir", default="checkpoints/FlagMRL2")
+    parser.add_argument("--epochs", type=int, default=2)
+    parser.add_argument("--batch_size", type=int, default=64)
+    parser.add_argument("--lr", type=float, default=2e-5)
+    parser.add_argument("--weight_decay", type=float, default=0.01)
+    add_scheduler_args(parser)
+    parser.add_argument("--lr_scheduler_type", choices=["cosine", "cosine_with_min_lr"], default="cosine")
+    parser.add_argument("--min_lr", type=float, default=0.0,
+                        help="Learning-rate floor used by cosine_with_min_lr")
+    parser.add_argument("--max_length", type=int, default=256)
+    parser.add_argument("--pooling", choices=["mean", "cls"], default="mean")
+    parser.add_argument("--max_grad_norm", type=float, default=1.0)
+    parser.add_argument("--matryoshka_dims", type=int, nargs="+", default=None,
+                        help="Ascending dimensions; hidden_size is always included")
+    parser.add_argument("--temperature", type=float, default=0.05,
+                        help="Shared temperature tau for both HSD hardness weights and encoder InfoNCE")
+    parser.add_argument("--lr_u", type=float, default=0.05,
+                        help="Constant Riemannian SGD learning rate for orthogonal basis U")
+    parser.add_argument("--basis_eps", type=float, default=1e-8,
+                        help="Epsilon for L2 normalization inside FlagMRL2Basis")
+    parser.add_argument("--seed", type=int, default=42)
+    parser.add_argument("--device", default=None, help="cuda, cuda:N, or cpu; default selects CUDA when available")
+    parser.add_argument("--precision", choices=["auto", "fp32", "fp16", "bf16"], default="auto",
+                        help="auto selects BF16 on supported GPUs, otherwise FP16; CPU uses FP32")
+    parser.add_argument("--no_amp", action="store_true", help="Compatibility alias for --precision fp32")
+    parser.add_argument("--gradient_checkpointing", action="store_true", help="Reduce encoder activation memory")
+    parser.add_argument("--num_workers", type=int, default=2)
+    parser.add_argument("--log_every", type=int, default=10, help="Flush metrics and log progress every N batches")
+    add_eval_args(parser, training=True)
+    return parser.parse_args(argv)
+
+
+if __name__ == "__main__":
+    train(parse_args())
