@@ -3,6 +3,8 @@ set -e
 
 source /mnt/local/uvenvs/VLM_Embed_Gvendi/bin/activate
 
+unset PET_RDZV_BACKEND PET_RDZV_ENDPOINT PET_RDZV_ID PET_MASTER_ADDR PET_MASTER_PORT MASTER_ADDR MASTER_PORT RANK WORLD_SIZE LOCAL_RANK
+
 
 # bash set_base_model_path.sh
 # python -c "import zipfile; zipfile.ZipFile('en_core_web_sm.zip/en_core_web_sm.zip').extractall('.')"
@@ -50,10 +52,10 @@ source /mnt/local/uvenvs/VLM_Embed_Gvendi/bin/activate
     CUDA_VISIBLE_DEVICES=5 bash ./scripts/gvendi/train_distill_gvendi_B3-Qwen2-2B_Llava-OV-0.5B_cls.sh 1 1 1.0 0.5 1
     CUDA_VISIBLE_DEVICES=5 bash ./scripts/gvendi/train_distill_gvendi_B3-Qwen2-2B_Llava-OV-0.5B_vqa.sh 1 1 1.0 0.5 1
 ) &
-(
-    CUDA_VISIBLE_DEVICES=4 bash ./scripts/gvendi/train_distill_gvendi_B3-Qwen2-7B_FastVLM-0.5B_cls.sh 1 1 1.0 0.5 1
-    CUDA_VISIBLE_DEVICES=4 bash ./scripts/gvendi/train_distill_gvendi_B3-Qwen2-2B_Llava-OV-0.5B_grounding.sh 1 1 1.0 0.5 1
-) &
+# (
+#     CUDA_VISIBLE_DEVICES=4 bash ./scripts/gvendi/train_distill_gvendi_B3-Qwen2-7B_FastVLM-0.5B_cls.sh 1 1 1.0 0.5 1
+#     CUDA_VISIBLE_DEVICES=4 bash ./scripts/gvendi/train_distill_gvendi_B3-Qwen2-2B_Llava-OV-0.5B_grounding.sh 1 1 1.0 0.5 1
+# ) &
 
 wait
 
