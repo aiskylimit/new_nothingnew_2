@@ -7,7 +7,6 @@ import numpy as np
 import torch
 from torch.nn import functional as F
 from torch.utils.data import DataLoader
-from tqdm import tqdm
 from scipy.stats import spearmanr
 from sklearn.linear_model import LogisticRegression
 from sklearn.metrics import (
@@ -30,7 +29,7 @@ def extract_embeddings(model, loader, pair=False, pooling="mean"):
     dtype = torch.float16
     try:
         with torch.no_grad(), torch.autocast(device_type=device.type, dtype=dtype, enabled=device.type == "cuda"):
-            for batch in tqdm(loader, desc="Extract embeddings"):
+            for batch in loader:
                 for side, target in ((1, first), (2, second)) if pair else ((1, first),):
                     inputs = {key: batch[f"{key}{side}"].to(device)
                               for key in ("input_ids", "attention_mask", "token_type_ids")

@@ -11,7 +11,6 @@ if __package__ in {None, ""}:
 
 import numpy as np
 import torch
-from tqdm import tqdm
 
 from utils.mteb_eval import add_eval_args, validate_eval_args
 from utils.model_paths import resolve_local_model
@@ -143,9 +142,8 @@ def train(args):
     with (output_dir / "training_metrics.jsonl").open("w") as log:
         for epoch in range(args.epochs):
             model.train()
-            progress = tqdm(loader, desc=f"Epoch {epoch + 1}/{args.epochs}")
             loss_sum, batches, skipped_steps = 0.0, 0, 0
-            for batch in progress:
+            for batch in loader:
                 optimizer.zero_grad(set_to_none=True)
                 first_inputs = batch_inputs(batch, 1, device)
                 second_inputs = batch_inputs(batch, 2, device)
@@ -192,7 +190,6 @@ def train(args):
                     log.flush()
                     logger.info("epoch=%d batch=%d loss=%.6f lr=%.3g optimizer_steps=%d skipped=%d",
                                 epoch + 1, batches, values["loss"], values["lr"], optimizer_steps, skipped_steps)
-                progress.set_postfix({"loss": f"{values['loss']:.4f}"})
             log.flush()
             model.save_pretrained(output_dir)
             tokenizer.save_pretrained(output_dir)

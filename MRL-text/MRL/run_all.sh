@@ -57,5 +57,5 @@ fi
     --max_grad_norm "${MAX_GRAD_NORM:-0.0}" \
     --num_workers "${NUM_WORKERS:-2}" --log_every "${LOG_EVERY:-10}" \
     --run_eval "$RUN_EVAL" "${EVAL_ARGS[@]}" \
-    --warmup_ratio "${WARMUP_RATIO:-0.01}" \
+    --warmup_ratio "${WARMUP_RATIO:-0.1}" \
     "${EXTRA_ARGS[@]}"

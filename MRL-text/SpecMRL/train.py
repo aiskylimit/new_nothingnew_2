@@ -19,7 +19,6 @@ if __package__ in {None, ""}:
 
 import numpy as np
 import torch
-from tqdm import tqdm
 from transformers import AutoModel
 
 from SpecMRL.config import (
@@ -153,9 +152,8 @@ def train(args):
     with (output_dir / "training_metrics.jsonl").open("w") as log:
         for epoch in range(args.epochs):
             model.train()
-            progress = tqdm(loader, desc=f"Epoch {epoch + 1}/{args.epochs}")
             loss_sum = 0.0
-            for batch_index, batch in enumerate(progress, 1):
+            for batch_index, batch in enumerate(loader, 1):
                 optimizer.zero_grad(set_to_none=True)
                 first, second = batch_inputs(batch, 1, device), batch_inputs(batch, 2, device)
                 with torch.autocast(device_type=device.type, dtype=amp_dtype, enabled=precision != "fp32"):
@@ -190,7 +188,6 @@ def train(args):
                     log.flush()
                     logger.info("epoch=%d batch=%d loss=%.6f lr=%.3g updates=%d skipped=%d",
                                 epoch + 1, batch_index, values["loss"], values["lr"], optimizer_steps, skipped_steps)
-                progress.set_postfix(loss=f"{values['loss']:.4f}")
             log.flush()
             model.save_pretrained(output_dir, tokenizer)
             logger.info("Epoch %d | mean_loss=%.6f | saved %s", epoch + 1, loss_sum / len(loader), output_dir)

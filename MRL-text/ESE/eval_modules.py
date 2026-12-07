@@ -9,7 +9,6 @@ import numpy as np
 import torch
 import torch.nn.functional as F
 from torch.utils.data import DataLoader
-from tqdm import tqdm
 from scipy.stats import spearmanr
 from sklearn.metrics import (accuracy_score, f1_score, precision_score,
                               recall_score, average_precision_score)
@@ -52,7 +51,7 @@ def eval_sts(model, eval_loader, matryoshka_dims):
 
         with torch.autocast(device_type=device.type, dtype=torch.float16, enabled=device.type == "cuda"):
             with torch.no_grad():
-                for batch in tqdm(eval_loader, desc=f"Eval dim={dim}"):
+                for batch in eval_loader:
                     input_ids1 = batch["input_ids1"].to(device)
                     attn1 = batch["attention_mask1"].to(device)
                     input_ids2 = batch["input_ids2"].to(device)
@@ -106,7 +105,7 @@ def eval_cls(model, eval_loader, dim):
 
     with torch.autocast(device_type=device.type, dtype=torch.float16, enabled=device.type == "cuda"):
         with torch.no_grad():
-            for batch in tqdm(eval_loader, desc=f"Extract dim={dim}"):
+            for batch in eval_loader:
                 input_ids1 = batch["input_ids1"].to(device)
                 attn1 = batch["attention_mask1"].to(device)
                 label = batch["labels"]
@@ -195,7 +194,7 @@ def eval_pair(model, eval_loader, matryoshka_dims):
 
         with torch.autocast(device_type=device.type, dtype=torch.float16, enabled=device.type == "cuda"):
             with torch.no_grad():
-                for batch in tqdm(eval_loader, desc=f"Eval dim={dim}"):
+                for batch in eval_loader:
                     input_ids1 = batch["input_ids1"].to(device)
                     attn1 = batch["attention_mask1"].to(device)
                     input_ids2 = batch["input_ids2"].to(device)

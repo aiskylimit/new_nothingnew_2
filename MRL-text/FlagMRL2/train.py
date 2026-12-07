@@ -14,7 +14,6 @@ if __package__ in {None, ""}:
 
 import numpy as np
 import torch
-from tqdm import tqdm
 from transformers import AutoModel
 
 from FlagMRL2.config import MODEL_CONFIGS
@@ -122,11 +121,12 @@ def train(args):
     logger.info("Training pairs: %s", loader.dataset.metadata)
 
     encoder = AutoModel.from_pretrained(
-        model_name, local_files_only=True, trust_remote_code=True, use_kernels=False).to(device)
+        model_name, local_files_only=True, trust_remote_code=True, use_kernels=False,
+        torch_dtype=torch.float32).to(device)
     if args.gradient_checkpointing:
         encoder.gradient_checkpointing_enable(gradient_checkpointing_kwargs={"use_reentrant": False})
-        if hasattr(encoder.config, "use_cache"):
-            encoder.config.use_cache = False
+    if hasattr(encoder.config, "use_cache"):
+        encoder.config.use_cache = False
 
     m_dims = resolve_dims(encoder.config.hidden_size, args.matryoshka_dims)
     basis = FlagMRL2Basis(
@@ -139,7 +139,19 @@ def train(args):
     model = FlagMRL2TextModel(encoder, basis, pooling=args.pooling)
 
     # Optimizer strictly tracks encoder parameters; U is a persistent buffer managed via Riemannian SGD.
-    optimizer = torch.optim.AdamW(encoder.parameters(), lr=args.lr, weight_decay=args.weight_decay)
+    # Exclude biases and LayerNorm/1D weights from weight decay (matching SpecMRL / HF Trainer).
+    decay, no_decay = [], []
+    for name, parameter in encoder.named_parameters():
+        if not parameter.requires_grad:
+            continue
+        if parameter.ndim < 2 or name.endswith(".bias"):
+            no_decay.append(parameter)
+        else:
+            decay.append(parameter)
+    optimizer = torch.optim.AdamW([
+        {"params": decay, "weight_decay": args.weight_decay},
+        {"params": no_decay, "weight_decay": 0.0},
+    ], lr=args.lr)
     steps_per_epoch = len(loader) - int(len(loader.dataset) % args.batch_size == 1)
     total_steps = steps_per_epoch * args.epochs
     scheduler, warmup_steps = build_scheduler(
@@ -176,6 +188,7 @@ def train(args):
         "loss_reduction": "sum",
         "resolved_device": str(device),
         "resolved_precision": precision,
+        "parameter_dtype": "float32",
         "torch_version": str(torch.__version__),
     }
     (output_dir / "training_config.json").write_text(json.dumps(configuration, indent=2) + "\n")
@@ -185,9 +198,8 @@ def train(args):
     with (output_dir / "training_metrics.jsonl").open("w") as log:
         for epoch in range(args.epochs):
             model.train()
-            progress = tqdm(loader, desc=f"Epoch {epoch + 1}/{args.epochs}")
             loss_sum, batches, skipped_steps = 0.0, 0, 0
-            for batch in progress:
+            for batch in loader:
                 if batch["anchor"]["input_ids"].size(0) < 2:
                     continue
                 global_step += 1
@@ -237,21 +249,27 @@ def train(args):
                 if batches % args.log_every == 0:
                     log.flush()
                     logger.info(
-                        "epoch=%d batch=%d loss=%.6f hsd_loss=%.6f u_delta=%.5f lr=%.3g optimizer_steps=%d skipped=%d",
+                        "epoch=%d batch=%d loss=%.6f hsd_loss=%.6f u_delta=%.5f u_from_eye=%.4f lr=%.3g optimizer_steps=%d skipped=%d",
                         epoch + 1,
                         batches,
                         values["loss"],
                         values.get("hsd/loss_total", 0.0),
                         values.get("hsd/u_step_delta", 0.0),
+                        values.get("hsd/u_from_eye", 0.0),
                         values["lr"],
                         optimizer_steps,
                         skipped_steps,
                     )
-                progress.set_postfix({
-                    "loss": f"{values['loss']:.4f}",
-                    "hsd": f"{values.get('hsd/loss_total', 0.0):.4f}",
-                    "u_delta": f"{values.get('hsd/u_step_delta', 0.0):.4f}",
-                })
+                if global_step % 100 == 0:
+                    diag_dims = [d for d in (16, 32, 64, 128) if f"hsd/loss_dim_{d}" in values]
+                    dim_str = " ".join(f"hsd_d{d}={values[f'hsd/loss_dim_{d}']:.5f}" for d in diag_dims)
+                    logger.info(
+                        "step=%d | u_from_eye=%.4f | u_delta=%.5f | %s",
+                        global_step,
+                        values.get("hsd/u_from_eye", 0.0),
+                        values.get("hsd/u_step_delta", 0.0),
+                        dim_str,
+                    )
 
             log.flush()
             logger.info("Saving checkpoint for epoch %d; stack traces every 120s if saving stalls", epoch + 1)
@@ -272,6 +290,7 @@ def train(args):
                     eval_tasks=args.eval_tasks, eval_splits=args.eval_splits,
                     eval_languages=args.eval_languages, batch_size=args.eval_batch_size,
                     max_length=args.eval_max_length, seed=args.seed, eval_data_dir=args.eval_data_dir,
+                    eval_precision=args.eval_precision,
                 )
     return model
 
@@ -288,6 +307,7 @@ def parse_args(argv=None):
     parser.add_argument("--lr", type=float, default=2e-5)
     parser.add_argument("--weight_decay", type=float, default=0.01)
     add_scheduler_args(parser)
+    parser.set_defaults(warmup_ratio=0.1)
     parser.add_argument("--lr_scheduler_type", choices=["cosine", "cosine_with_min_lr"], default="cosine")
     parser.add_argument("--min_lr", type=float, default=0.0,
                         help="Learning-rate floor used by cosine_with_min_lr")
@@ -298,7 +318,7 @@ def parse_args(argv=None):
                         help="Ascending dimensions; hidden_size is always included")
     parser.add_argument("--temperature", type=float, default=0.05,
                         help="Shared temperature tau for both HSD hardness weights and encoder InfoNCE")
-    parser.add_argument("--lr_u", type=float, default=0.05,
+    parser.add_argument("--lr_u", type=float, default=0.5,
                         help="Constant Riemannian SGD learning rate for orthogonal basis U")
     parser.add_argument("--basis_eps", type=float, default=1e-8,
                         help="Epsilon for L2 normalization inside FlagMRL2Basis")
