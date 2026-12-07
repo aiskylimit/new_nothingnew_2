@@ -511,6 +511,7 @@ elif [ "${EVAL_SUITE}" = "code_pass1" ]; then
         --workers "${CODE_WORKERS}" \
         --max-samples "${CODE_EVAL_MAX_SAMPLES}" \
         --backend "${EVAL_BACKEND:-auto}" \
+        --gpu-memory-utilization "${EVAL_GPU_MEM_UTIL:-0.60}" \
         2>&1 | tee -a "${LOG_DIR}/5_eval_code.log"
 
     cp -f "${RUN_RESULTS_DIR}/report.md" "${RUN_DIR}/report.md"

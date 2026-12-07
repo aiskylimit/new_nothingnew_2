@@ -590,7 +590,7 @@ def eval_one_model(
     workers,
     max_samples,
     backend="auto",
-    gpu_memory_utilization=0.85,
+    gpu_memory_utilization=0.60,
 ):
     metrics_file = os.path.join(out_dir, "all_metrics.json")
     if os.path.isfile(metrics_file):
@@ -714,7 +714,7 @@ def main():
     parser.add_argument("--max-samples", type=int, default=0, help="0 = full benchmarks; >0 for smoke test")
     parser.add_argument("--backend", choices=["auto", "vllm", "hf"], default="auto")
     parser.add_argument("--gpu-ids", default=None, help="Comma-separated GPU IDs (default: CUDA_VISIBLE_DEVICES)")
-    parser.add_argument("--gpu-memory-utilization", type=float, default=0.85)
+    parser.add_argument("--gpu-memory-utilization", type=float, default=0.60)
     args = parser.parse_args()
 
     os.makedirs(args.out_dir, exist_ok=True)
