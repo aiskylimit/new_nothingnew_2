@@ -1,6 +1,6 @@
-#1 +120
-#VLM_Embed_Gvendi
-#v2
+#3
+#log
+#v1
 
 # sleep 15
 nvidia-smi
