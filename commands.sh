@@ -1,4 +1,4 @@
-#1 +120
+#2 -0-20
 #VLM_Embed_Gvendi
 #v2
 
