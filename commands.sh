@@ -1,5 +1,5 @@
 #1 +120
-#VLM_Embed_Gvendi
+#MRL
 #v2
 
 # sleep 15
@@ -25,8 +25,8 @@ export NCCL_DEBUG=WARN
 # cd ./unified-ie
 # bash ./project_commands.sh
 
-cd ./VLM_Embed_Gvendi
-bash ./project_commands.sh
+# cd ./VLM_Embed_Gvendi
+# bash ./project_commands.sh
 # JSON_FILTER_DESTINATION="${JSON_FILTER_DESTINATION:-./MMEB-evaloutputs-json}"
 # python json_filter.py ./MMEB-eval_outputs "${JSON_FILTER_DESTINATION}" --overwrite
 
@@ -34,8 +34,8 @@ bash ./project_commands.sh
 # OS_VDKL_GPU_IDS=6,7 bash ./project_commands.sh
 # bash ./project_commands_qwen_coder.sh
 
-# cd ./MRL-text
-# bash ./project_commands.sh
+cd ./MRL-text
+bash ./project_commands.sh
 
 # cd ./opsd
 # bash ./project_commands.sh
