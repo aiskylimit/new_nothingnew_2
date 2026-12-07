@@ -1,5 +1,5 @@
-#2 -0-20 +a
-#opsd2048-seed43
+#1 +120
+#MRL
 #v1
 
 # sleep 15
@@ -34,8 +34,8 @@ export NCCL_DEBUG=WARN
 # OS_VDKL_GPU_IDS=6,7 bash ./project_commands.sh
 # bash ./project_commands_qwen_coder.sh
 
-# cd ./MRL-text
-# bash ./project_commands.sh
+cd ./MRL-text
+bash ./project_commands.sh
 
 # cd ./opsd
 # bash ./project_commands.sh
