@@ -429,8 +429,9 @@ else:
 ' "${tag}")
         local summary="${EVAL_SAVE_ROOT}/_summary/${summary_name}.txt"
         if [ ! -f "${summary}" ]; then
-            echo "--- evaluating [${label}] (${model_dir}) ---"
-            MODEL_PATH_OVERRIDE="${model_dir}" EVAL_GPUS=1 EVAL_BATCH_SIZE="${FINAL_EVAL_BS}" \
+            echo "--- evaluating [${label}] (${model_dir}) on ${GPUS} GPU(s) ---"
+            MODEL_PATH_OVERRIDE="${model_dir}" EVAL_GPUS="${GPUS}" EVAL_BATCH_SIZE="${FINAL_EVAL_BS}" \
+                EVAL_BACKEND="${EVAL_BACKEND:-auto}" \
                 bash "${ROOT}/scripts/gpt2/eval/run_eval.sh" "${tag}" \
                 2>&1 | tee -a "${LOG_DIR}/5_eval_${tag//\//_}.log"
         else
@@ -481,8 +482,23 @@ elif [ "${EVAL_SUITE}" = "code_pass1" ]; then
     fi
     CODE_RUN_ARGS+=(--run "Phase-2 Final (${RUN_TAG})=${BEST_MODEL_EXPORT}")
 
-    FIRST_GPU="${CUDA_VISIBLE_DEVICES%%,*}"
-    CUDA_VISIBLE_DEVICES="${FIRST_GPU}" python tools/eval_code_pass1.py \
+    CODE_EVAL_PY="python"
+    if [ "${EVAL_BACKEND:-auto}" != "hf" ]; then
+        if ! python -c "import vllm, transformers, datasets" >/dev/null 2>&1; then
+            for cand in "${OS_VDKL_EVAL_VENV:-}/bin/python" \
+                        "/mnt/local/uvenvs/contra/bin/python" \
+                        "/mnt/local/uvenvs/opsd/bin/python" \
+                        "/mnt/local/uvenvs/grit/bin/python" \
+                        "/mnt/local/uvenvs/fai/bin/python"; do
+                if [ -x "${cand}" ] && "${cand}" -c "import vllm, transformers, datasets" >/dev/null 2>&1; then
+                    CODE_EVAL_PY="${cand}"
+                    break
+                fi
+            done
+        fi
+    fi
+
+    "${CODE_EVAL_PY}" tools/eval_code_pass1.py \
         "${CODE_RUN_ARGS[@]}" \
         --data-root "${DATA_ROOT}" \
         --out-dir "${CODE_EVAL_DIR}" \
@@ -494,6 +510,7 @@ elif [ "${EVAL_SUITE}" = "code_pass1" ]; then
         --timeout "${CODE_TIMEOUT}" \
         --workers "${CODE_WORKERS}" \
         --max-samples "${CODE_EVAL_MAX_SAMPLES}" \
+        --backend "${EVAL_BACKEND:-auto}" \
         2>&1 | tee -a "${LOG_DIR}/5_eval_code.log"
 
     cp -f "${RUN_RESULTS_DIR}/report.md" "${RUN_DIR}/report.md"

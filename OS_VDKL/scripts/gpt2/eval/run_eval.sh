@@ -7,16 +7,28 @@
 #   2) Arbitrary checkpoint directory with explicit eval tag (for base / experts / merged / final):
 #        MODEL_PATH_OVERRIDE=/abs/path/to/ckpt bash ./scripts/gpt2/eval/run_eval.sh <eval_tag>
 #
-# Resumable: any (benchmark, seed) whose log.txt already contains rougeL is skipped.
-# Uses torchrun --standalone (no fixed port) and high EVAL_BATCH_SIZE (default 128 on B200).
+# Fast multi-GPU vLLM path (default, EVAL_LEGACY=0):
+#   - Uses ALL visible GPUs in CUDA_VISIBLE_DEVICES (e.g. 6,7 -> 2 DP workers).
+#   - Auto-detects vLLM in current python or pre-installed vLLM venvs (OS_VDKL_EVAL_VENV / contra / opsd / grit / fai).
+#   - Uses exact V1 NoRepeatNGramLogitsProcessor (ngram=6) & WASD official UnNI dev_num=10000.
+#   - Falls back cleanly to fast multi-GPU pure-PyTorch HF generation if vLLM is unavailable.
+#   - Resumable per (benchmark, seed) and outputs exact parse_result.py format.
 set -euo pipefail
 
 ckpt=${1:?"usage: bash ./scripts/gpt2/eval/run_eval.sh <checkpoint_or_eval_tag>"}
 TRAIN_ROOT=${TRAIN_ROOT:-"results/gpt2/train"}
 EVAL_SAVE_ROOT=${EVAL_SAVE_ROOT:-"results/gpt2/eval_main"}
+DATA_ROOT=${DATA_ROOT:-"./data"}
 EVAL_GPUS=${EVAL_GPUS:-1}
 EVAL_BATCH_SIZE=${EVAL_BATCH_SIZE:-128}
-export TRAIN_ROOT EVAL_SAVE_ROOT EVAL_BATCH_SIZE
+EVAL_BACKEND=${EVAL_BACKEND:-auto}
+EVAL_LEGACY=${EVAL_LEGACY:-0}
+UINST_DEV_NUM=${UINST_DEV_NUM:-10000}
+EVAL_DTYPE=${EVAL_DTYPE:-float16}
+EVAL_GPU_MEM_UTIL=${EVAL_GPU_MEM_UTIL:-0.80}
+EVAL_MAX_NUM_SEQS=${EVAL_MAX_NUM_SEQS:-512}
+EVAL_ROUGE_WORKERS=${EVAL_ROUGE_WORKERS:-8}
+export TRAIN_ROOT EVAL_SAVE_ROOT DATA_ROOT EVAL_BATCH_SIZE
 
 ckpt=${ckpt%/}
 
@@ -44,7 +56,65 @@ else
     fi
 fi
 
-echo "Evaluating ${model_dir} (tag=${ckpt}, bs=${EVAL_BATCH_SIZE}) -> ${EVAL_SAVE_ROOT}"
+# Pick a python binary that has vllm + rouge_score when EVAL_BACKEND is auto/vllm.
+pick_eval_python() {
+    local cand
+    if [ "${EVAL_BACKEND}" != "hf" ]; then
+        if python -c "import vllm, rouge_score, transformers, safetensors" >/dev/null 2>&1; then
+            echo "python"
+            return 0
+        fi
+        local candidates=()
+        if [ -n "${OS_VDKL_EVAL_VENV:-}" ]; then
+            candidates+=("${OS_VDKL_EVAL_VENV}/bin/python")
+        fi
+        candidates+=(
+            "/mnt/local/uvenvs/contra/bin/python"
+            "/mnt/local/uvenvs/opsd/bin/python"
+            "/mnt/local/uvenvs/grit/bin/python"
+            "/mnt/local/uvenvs/fai/bin/python"
+        )
+        for cand in "${candidates[@]}"; do
+            if [ -x "${cand}" ] && "${cand}" -c "import vllm, rouge_score, transformers, safetensors" >/dev/null 2>&1; then
+                echo "${cand}"
+                return 0
+            fi
+        done
+    fi
+    echo "python"
+}
+
+if [ "${EVAL_LEGACY}" != "1" ]; then
+    EVAL_PY=$(pick_eval_python)
+    echo "Evaluating ${model_dir} (tag=${ckpt}, backend=${EVAL_BACKEND}, python=${EVAL_PY}, gpus=${CUDA_VISIBLE_DEVICES:-auto}, uinst_dev_num=${UINST_DEV_NUM}) -> ${EVAL_SAVE_ROOT}"
+
+    "${EVAL_PY}" ./tools/eval_gpt2_vllm.py \
+        --model-path "${model_dir}" \
+        --eval-tag "${ckpt}" \
+        --data-root "${DATA_ROOT}" \
+        --eval-save-root "${EVAL_SAVE_ROOT}" \
+        --seeds "10,20,30,40,50" \
+        --max-length 512 \
+        --max-prompt-length 256 \
+        --uinst-dev-num "${UINST_DEV_NUM}" \
+        --temperature 1.0 \
+        --top-p 1.0 \
+        --top-k 0 \
+        --no-repeat-ngram-size 6 \
+        --backend "${EVAL_BACKEND}" \
+        --dtype "${EVAL_DTYPE}" \
+        --gpu-memory-utilization "${EVAL_GPU_MEM_UTIL}" \
+        --max-num-seqs "${EVAL_MAX_NUM_SEQS}" \
+        --hf-batch-size "${EVAL_BATCH_SIZE}" \
+        --rouge-workers "${EVAL_ROUGE_WORKERS}"
+
+    # Mean / std of ROUGE-L over the seeds -> ${EVAL_SAVE_ROOT}/_summary/
+    python parse_result.py --model gpt2 --method "${ckpt}" --eval-dir "${EVAL_SAVE_ROOT}"
+    exit 0
+fi
+
+# ---- Legacy DeepSpeed torchrun path (EVAL_LEGACY=1) ----
+echo "Evaluating (LEGACY) ${model_dir} (tag=${ckpt}, gpus=${EVAL_GPUS}, bs=${EVAL_BATCH_SIZE}) -> ${EVAL_SAVE_ROOT}"
 
 # Match arguments.py eval_main directory naming for resume checks
 eval_rel_name=$(python -c '

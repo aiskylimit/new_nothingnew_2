@@ -536,7 +536,62 @@ def write_comparison_report(report_base, run_entries, bridge=None, analysis_out=
     print("\n" + text, flush=True)
 
 
-def eval_one_model(model_path, label, data_root, out_dir, batch_size, max_new_tokens, timeout, workers, max_samples):
+def generate_samples_vllm(llm, tokenizer, items, samples_path, max_new_tokens=512):
+    from vllm import SamplingParams
+
+    done = {}
+    if os.path.isfile(samples_path):
+        with open(samples_path, "r", encoding="utf-8") as f:
+            for line in f:
+                line = line.strip()
+                if not line:
+                    continue
+                rec = json.loads(line)
+                done[rec["task_id"]] = rec["completion"]
+
+    todo = [item for item in items if item["task_id"] not in done]
+    t0 = time.time()
+    if not todo:
+        print(f"[eval] all {len(items)} generations cached in {samples_path}", flush=True)
+        return done, {"gen_seconds": 0.0, "generated_now": 0, "backend": "vllm"}
+
+    os.makedirs(os.path.dirname(samples_path), exist_ok=True)
+    prompts = [format_chat_prompt(tokenizer, item["user_prompt"]) for item in todo]
+    sp = SamplingParams(
+        temperature=0.0,
+        max_tokens=max_new_tokens,
+        skip_special_tokens=True,
+    )
+    outputs = llm.generate(prompts, sp, use_tqdm=True)
+    with open(samples_path, "a", encoding="utf-8") as out_f:
+        for item, out in zip(todo, outputs):
+            text = out.outputs[0].text
+            done[item["task_id"]] = text
+            out_f.write(json.dumps({"task_id": item["task_id"], "completion": text}, ensure_ascii=False) + "\n")
+        out_f.flush()
+
+    gen_sec = max(1e-6, time.time() - t0)
+    return done, {
+        "gen_seconds": round(gen_sec, 2),
+        "generated_now": len(todo),
+        "throughput_samples_per_sec": round(len(todo) / gen_sec, 2),
+        "backend": "vllm",
+    }
+
+
+def eval_one_model(
+    model_path,
+    label,
+    data_root,
+    out_dir,
+    batch_size,
+    max_new_tokens,
+    timeout,
+    workers,
+    max_samples,
+    backend="auto",
+    gpu_memory_utilization=0.85,
+):
     metrics_file = os.path.join(out_dir, "all_metrics.json")
     if os.path.isfile(metrics_file):
         cached = json.load(open(metrics_file, encoding="utf-8"))
@@ -549,13 +604,6 @@ def eval_one_model(model_path, label, data_root, out_dir, batch_size, max_new_to
             return cached
 
     t0 = time.time()
-    device = "cuda" if torch.cuda.is_available() else "cpu"
-    dtype = torch.bfloat16 if device == "cuda" and torch.cuda.is_bf16_supported() else torch.float32
-    print(f"[eval] loading {label} from {model_path} ({dtype} on {device}, bs={batch_size})", flush=True)
-    tokenizer = AutoTokenizer.from_pretrained(model_path)
-    model = AutoModelForCausalLM.from_pretrained(model_path, torch_dtype=dtype, low_cpu_mem_usage=False).to(device)
-    model.eval()
-
     benchmarks = {
         "humaneval": load_humaneval(data_root),
         "mbpp_full": load_mbpp(data_root, "full"),
@@ -564,19 +612,58 @@ def eval_one_model(model_path, label, data_root, out_dir, batch_size, max_new_to
     if max_samples and max_samples > 0:
         benchmarks = {k: v[:max_samples] for k, v in benchmarks.items()}
 
+    tokenizer = AutoTokenizer.from_pretrained(model_path)
+    llm = None
+    model = None
+    active_backend = "hf"
+    device = "cuda" if torch.cuda.is_available() else "cpu"
+
+    if backend in ("auto", "vllm") and device == "cuda":
+        try:
+            from vllm import LLM
+
+            dtype_str = "bfloat16" if torch.cuda.is_bf16_supported() else "float16"
+            print(f"[eval] loading {label} from {model_path} via vLLM ({dtype_str})", flush=True)
+            llm = LLM(
+                model=model_path,
+                tokenizer=model_path,
+                tensor_parallel_size=1,
+                dtype=dtype_str,
+                max_model_len=max(2048, 1536 + max_new_tokens),
+                gpu_memory_utilization=gpu_memory_utilization,
+                disable_log_stats=True,
+            )
+            active_backend = "vllm"
+        except Exception as exc:
+            if backend == "vllm":
+                raise
+            print(f"[eval] vLLM unavailable ({exc}); falling back to HF for {label}", flush=True)
+
+    if active_backend == "hf":
+        dtype = torch.bfloat16 if device == "cuda" and torch.cuda.is_bf16_supported() else torch.float32
+        print(f"[eval] loading {label} from {model_path} via HF ({dtype} on {device}, bs={batch_size})", flush=True)
+        model = AutoModelForCausalLM.from_pretrained(model_path, torch_dtype=dtype, low_cpu_mem_usage=False).to(device)
+        model.eval()
+
     entry = {
         "label": label,
         "role": _classify_run(label),
         "model_path": os.path.abspath(model_path),
         "eval_dir": os.path.abspath(out_dir),
+        "backend": active_backend,
     }
     for bname, items in benchmarks.items():
         bdir = os.path.join(out_dir, bname)
         os.makedirs(bdir, exist_ok=True)
-        comps, gen_stats = generate_samples(
-            model, tokenizer, items, os.path.join(bdir, "samples.jsonl"),
-            batch_size=batch_size, max_new_tokens=max_new_tokens, device=device,
-        )
+        if active_backend == "vllm":
+            comps, gen_stats = generate_samples_vllm(
+                llm, tokenizer, items, os.path.join(bdir, "samples.jsonl"), max_new_tokens=max_new_tokens
+            )
+        else:
+            comps, gen_stats = generate_samples(
+                model, tokenizer, items, os.path.join(bdir, "samples.jsonl"),
+                batch_size=batch_size, max_new_tokens=max_new_tokens, device=device,
+            )
         entry[bname] = evaluate_benchmark(bname, items, comps, bdir, gen_stats, timeout=timeout, workers=workers)
 
     entry["avg_he_mbpp_full"] = round(
@@ -587,14 +674,33 @@ def eval_one_model(model_path, label, data_root, out_dir, batch_size, max_new_to
         json.dump(entry, f, indent=2)
         f.write("\n")
 
-    del model
+    if llm is not None:
+        del llm
+    if model is not None:
+        del model
     if torch.cuda.is_available():
         torch.cuda.empty_cache()
     return entry
 
 
+def _code_gpu_worker(gpu_id, jobs, kwargs, out_q):
+    os.environ["CUDA_VISIBLE_DEVICES"] = str(gpu_id)
+    os.environ["VLLM_LOGGING_LEVEL"] = os.environ.get("VLLM_LOGGING_LEVEL", "WARNING")
+    try:
+        for idx, label, path, out_dir in jobs:
+            entry = eval_one_model(
+                model_path=path,
+                label=label,
+                out_dir=out_dir,
+                **kwargs,
+            )
+            out_q.put(("ok", idx, entry))
+    except Exception as exc:
+        out_q.put(("error", -1, f"GPU {gpu_id} worker failed: {exc}"))
+
+
 def main():
-    parser = argparse.ArgumentParser(description="Offline HumanEval + MBPP pass@1 evaluator")
+    parser = argparse.ArgumentParser(description="Offline HumanEval + MBPP pass@1 evaluator (multi-GPU + vLLM)")
     parser.add_argument("--run", action="append", required=True, help="label=model_dir (repeatable)")
     parser.add_argument("--data-root", required=True)
     parser.add_argument("--out-dir", required=True)
@@ -606,6 +712,9 @@ def main():
     parser.add_argument("--timeout", type=float, default=5.0)
     parser.add_argument("--workers", type=int, default=16)
     parser.add_argument("--max-samples", type=int, default=0, help="0 = full benchmarks; >0 for smoke test")
+    parser.add_argument("--backend", choices=["auto", "vllm", "hf"], default="auto")
+    parser.add_argument("--gpu-ids", default=None, help="Comma-separated GPU IDs (default: CUDA_VISIBLE_DEVICES)")
+    parser.add_argument("--gpu-memory-utilization", type=float, default=0.85)
     args = parser.parse_args()
 
     os.makedirs(args.out_dir, exist_ok=True)
@@ -616,22 +725,68 @@ def main():
         with open(args.bridge_diagnostics, encoding="utf-8") as bf:
             bridge = json.load(bf)
 
-    entries = []
+    raw_gpus = args.gpu_ids if args.gpu_ids is not None else os.environ.get("CUDA_VISIBLE_DEVICES", "")
+    gpu_ids = [g.strip() for g in raw_gpus.split(",") if g.strip()]
+
+    run_jobs = []
     for idx, spec in enumerate(args.run):
         label, path = spec.split("=", 1)
         safe = re.sub(r"[^A-Za-z0-9._-]+", "_", label).strip("_") or f"run_{idx}"
-        entry = eval_one_model(
-            model_path=path,
-            label=label,
-            data_root=args.data_root,
-            out_dir=os.path.join(args.out_dir, safe),
-            batch_size=args.batch_size,
-            max_new_tokens=args.max_new_tokens,
-            timeout=args.timeout,
-            workers=args.workers,
-            max_samples=args.max_samples,
+        run_jobs.append((idx, label, path, os.path.join(args.out_dir, safe)))
+
+    common_kwargs = dict(
+        data_root=args.data_root,
+        batch_size=args.batch_size,
+        max_new_tokens=args.max_new_tokens,
+        timeout=args.timeout,
+        workers=args.workers,
+        max_samples=args.max_samples,
+        backend=args.backend,
+        gpu_memory_utilization=args.gpu_memory_utilization,
+    )
+
+    if len(gpu_ids) > 1 and len(run_jobs) > 1:
+        import multiprocessing as mp
+        import queue
+
+        num_workers = min(len(gpu_ids), len(run_jobs))
+        print(
+            f"[eval] dispatching {len(run_jobs)} model(s) across {num_workers} GPUs ({','.join(gpu_ids[:num_workers])}, backend={args.backend})",
+            flush=True,
         )
-        entries.append(entry)
+        ctx = mp.get_context("spawn")
+        out_q = ctx.Queue()
+        procs = []
+        for r in range(num_workers):
+            shard = [run_jobs[i] for i in range(r, len(run_jobs), num_workers)]
+            p = ctx.Process(target=_code_gpu_worker, args=(gpu_ids[r], shard, common_kwargs, out_q))
+            p.start()
+            procs.append(p)
+
+        results_by_idx = {}
+        try:
+            while len(results_by_idx) < len(run_jobs):
+                try:
+                    status, idx, payload = out_q.get(timeout=2.0)
+                except queue.Empty:
+                    for p in procs:
+                        if p.exitcode is not None and p.exitcode != 0:
+                            raise RuntimeError(f"Code eval worker {p.pid} exited with code {p.exitcode}")
+                    continue
+                if status == "error":
+                    raise RuntimeError(payload)
+                results_by_idx[idx] = payload
+        finally:
+            for p in procs:
+                p.join(timeout=15)
+                if p.is_alive():
+                    p.terminate()
+        entries = [results_by_idx[i] for i in range(len(run_jobs))]
+    else:
+        entries = [
+            eval_one_model(model_path=path, label=label, out_dir=out_dir, **common_kwargs)
+            for _idx, label, path, out_dir in run_jobs
+        ]
 
     write_comparison_report(args.report_out, entries, bridge=bridge, analysis_out=args.analysis_out)
 
