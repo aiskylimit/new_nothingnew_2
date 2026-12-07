@@ -1,6 +1,6 @@
-#2 -0-20 +a
-#OS_VDKL
-#v1
+#2 -7 +a
+#cat-p80l4L5
+#v18
 
 # sleep 15
 nvidia-smi
