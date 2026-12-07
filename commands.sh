@@ -1,5 +1,5 @@
-#2 -f-/mnt/local/aiskylimit_new_nothingnew_2/VLM_Embed_Gvendi/MMEB-evaloutputs-json/ +a
-#OS_VDKL
+#1 +10
+#log
 #v1
 
 # sleep 15
