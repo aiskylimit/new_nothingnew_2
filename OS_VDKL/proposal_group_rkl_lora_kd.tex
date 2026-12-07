@@ -1,0 +1,688 @@
+% !TEX program = pdflatex
+% ============================================================================
+% ĐỀ XUẤT NGHIÊN CỨU (RESEARCH PROPOSAL)
+% Tương thích trực tiếp với Overleaf (mặc định pdfLaTeX).
+% Nếu dùng XeLaTeX: thay 3 dòng inputenc/fontenc/babel bên dưới bằng:
+%   \usepackage{fontspec}
+%   \setmainfont{Times New Roman}
+%   \usepackage[vietnamese]{babel}
+% ============================================================================
+\documentclass[11pt,a4paper]{article}
+
+\usepackage[utf8]{inputenc}
+\usepackage[T5]{fontenc}
+\usepackage[vietnamese]{babel}
+
+\usepackage[margin=2.3cm]{geometry}
+\usepackage{amsmath,amssymb,amsthm,mathtools}
+\usepackage{booktabs}
+\usepackage{tabularx}
+\usepackage{array}
+\usepackage{enumitem}
+\usepackage{xcolor}
+\usepackage{tcolorbox}
+\usepackage{algorithm}
+\usepackage{algpseudocode}
+\usepackage{listings}
+\usepackage{hyperref}
+
+% ---------- Màu sắc & siêu liên kết ----------
+\definecolor{navy}{RGB}{20, 52, 96}
+\definecolor{tealaccent}{RGB}{0, 110, 115}
+\definecolor{softbg}{RGB}{245, 248, 252}
+\definecolor{warmbg}{RGB}{253, 248, 240}
+\definecolor{codebg}{RGB}{247, 247, 249}
+
+\hypersetup{
+    colorlinks=true,
+    linkcolor=navy,
+    citecolor=tealaccent,
+    urlcolor=tealaccent,
+    pdftitle={Bi-Orthogonal Group Reverse-KL Multi-LoRA Knowledge Distillation},
+}
+
+% ---------- Hộp trực giác & định lý ----------
+\tcbuselibrary{skins,breakable}
+\newtcolorbox{takeawaybox}[1][Ý nghĩa trực giác]{
+    colback=softbg,
+    colframe=navy,
+    fonttitle=\bfseries,
+    title=#1,
+    breakable,
+    boxrule=0.8pt,
+    arc=3pt,
+    left=8pt, right=8pt, top=6pt, bottom=6pt
+}
+
+\newtcolorbox{warningbox}[1][Lưu ý triển khai quan trọng]{
+    colback=warmbg,
+    colframe=tealaccent,
+    fonttitle=\bfseries,
+    title=#1,
+    breakable,
+    boxrule=0.8pt,
+    arc=3pt,
+    left=8pt, right=8pt, top=6pt, bottom=6pt
+}
+
+% ---------- Môi trường toán học ----------
+\newtheorem{theorem}{Định lý}[section]
+\newtheorem{proposition}[theorem]{Mệnh đề}
+\newtheorem{corollary}[theorem]{Hệ quả}
+\newtheorem{remark}[theorem]{Nhận xét}
+
+% ---------- Định dạng code PyTorch ----------
+\lstset{
+    language=Python,
+    backgroundcolor=\color{codebg},
+    basicstyle=\ttfamily\footnotesize,
+    keywordstyle=\color{navy}\bfseries,
+    commentstyle=\color{tealaccent}\itshape,
+    stringstyle=\color{brown},
+    frame=single,
+    rulecolor=\color{black!15},
+    breaklines=true,
+    showstringspaces=false,
+    tabsize=4
+}
+
+% ---------- Macro tiện ích ----------
+\newcommand{\KL}{\operatorname{KL}}
+\newcommand{\FKL}{\operatorname{FKL}}
+\newcommand{\RKL}{\operatorname{RKL}}
+\newcommand{\JSD}{\operatorname{JSD}}
+\newcommand{\Vhead}{\mathcal{V}_{\mathrm{head}}}
+\newcommand{\Vtop}{\mathcal{V}_{M}}
+\newcommand{\Qbar}{\bar{Q}}
+\newcommand{\QbarP}{\bar{Q}_{\mathrm{P1}}}
+\newcommand{\pthead}{p_T^{\mathrm{head}}}
+\newcommand{\qtail}{q_k^{\mathrm{tail}}}
+\newcommand{\tr}{\operatorname{tr}}
+\newcommand{\rank}{\operatorname{rank}}
+\newcommand{\row}{\operatorname{row}}
+\newcommand{\col}{\operatorname{col}}
+
+% ---------- Tiêu đề ----------
+\title{%
+    \textbf{\Large Chưng cất Tri thức cho LLM bằng Nhóm Multi-LoRA Trực giao Hai phía và Reverse-KL Hỗn hợp Không Đuôi}\\[0.4em]
+    \large \textit{Bi-Orthogonal Tail-Free Group Reverse-KL Distillation (BG-RKL) --- Thiết kế 2 Pha, Chứng minh Lý thuyết và Giao thức Thực nghiệm}
+}
+\author{Đề xuất Nghiên cứu Kỹ thuật (Nâng cấp trực tiếp từ nền tảng \texttt{OS-VDKL})}
+\date{\today}
+
+\begin{document}
+\maketitle
+
+\begin{abstract}
+Chưng cất tri thức (Knowledge Distillation --- KD) từ các mô hình ngôn ngữ lớn (LLM) sang mô hình nhỏ thường gặp phải \textbf{khoảng trống năng lực (capacity gap)}: phân phối dự đoán của Teacher thường \emph{đa đỉnh (multi-modal)} và có \emph{phần đuôi dài (long tail)}, vượt quá khả năng biểu diễn tức thời của một Student đơn lẻ. Các phương pháp sử dụng Forward KL (FKL) ép Student phủ cả vùng trũng giữa các đỉnh (mode averaging), trong khi Reverse KL (RKL) đơn lẻ lại gây sụp đổ về một đỉnh (mode collapse). Phiên bản tiền nhiệm \texttt{OS-VDKL} thử chia phân phối Teacher cho $K$ chuyên gia LoRA bằng FKL hỗn hợp kết hợp Sinkhorn OT từng token, ép trực giao ma trận $B_k$ và gộp TIES, nhưng gặp ba mâu thuẫn bản chất: (i) FKL và ràng buộc biên đều $1/K$ đẩy một số chuyên gia ra học phần đuôi nhiễu; (ii) chỉ ép trực giao $B_k$ (bỏ qua $A_k$) gây nhiễu chéo khi gộp trọng số; và (iii) Pha~2 chỉ neo vào một chuyên gia đơn lẻ $p_E$, làm lãng phí $K-1$ chuyên gia còn lại.
+
+Đề xuất này xây dựng một khung chưng cất \textbf{2 pha hoàn chỉnh (BG-RKL)} với đầu ra cuối cùng là \textbf{một mô hình Student duy nhất (0\% tham số và độ trễ phát sinh lúc suy luận)}:
+\begin{enumerate}[leftmargin=*, itemsep=2pt]
+    \item \textbf{Pha 1 (Chia-để-trị bằng Mixture Reverse-KL Không Đuôi + Trực giao Hai phía):} Từ tập $M=64$ token xác suất cao nhất của Teacher $p_T$, ta lọc tập đỉnh thật $\Vhead$ bằng ngưỡng Min-$p$ và gom toàn bộ phần ngoài vào một \emph{thùng đuôi} mục tiêu $\varepsilon$. Nhóm $K$ LoRA tối ưu đồng thời $\KL(\Qbar \| \pthead) = \frac{1}{K}\sum_k \KL(q_k \| \pthead) - \gamma \JSD_{\mathrm{head}}$, kết hợp phạt \emph{trực giao hai phía} ($A_i A_j^\top = 0$ và $B_i^\top B_j = 0$) và chốt hiệu chỉnh điểm gộp $\lambda_{\mathrm{merge}}$.
+    \item \textbf{Cầu nối (Subspace Sum Merge không mất rank):} Gộp trực tiếp $W_{\mathrm{merged}}(\lambda^*) = W_0 + \lambda^* \sum_{k=1}^K \Delta W_k$ mà không cần cắt tọa độ TIES, đồng thời giữ lại sidecar $K$ LoRA đóng băng.
+    \item \textbf{Pha 2 (Chưng cất Toàn tham số neo vào Hỗn hợp Nhóm $\QbarP$):} Khởi tạo Student từ $W_{\mathrm{merged}}(\lambda^*)$ và tinh chỉnh toàn tham số với mục tiêu kết hợp Teacher $p_T$ và hỗn hợp nhóm đóng băng $\QbarP = \frac{1}{K}\sum_{k=1}^K q_k^{\mathrm{P1}}$ (chỉ cần thay đổi $\approx 5$ dòng code trên hàm loss Pha~2 hiện tại).
+\end{enumerate}
+Chúng tôi trình bày đầy đủ \textbf{5 chứng minh toán học tường minh} bảo chứng cho: phân rã chính xác Mixture-RKL, cận trên $q_k^{\mathrm{tail},*} \le \frac{\varepsilon}{1-\varepsilon}$ loại trừ hoàn toàn việc chuyên gia học đuôi, điều kiện phá vỡ đối xứng ở bước~0, tính chất không giao thoa khi gộp trực giao hai phía, và tính trơn mượt/giảm phương sai của mỏ neo nhóm $\QbarP$ ở Pha~2.
+\end{abstract}
+
+\tableofcontents
+\newpage
+
+% ============================================================================
+\section{Bảng Ký hiệu và Giải thích Đầy đủ}
+\label{sec:notation}
+% ============================================================================
+
+Để toàn bộ các công thức và chứng minh đều tường minh, Bảng~\ref{tab:notation} liệt kê và giải thích đầy đủ mọi ký hiệu được sử dụng xuyên suốt đề xuất này.
+
+\begin{table}[h!]
+\centering
+\caption{Bảng giải thích đầy đủ các ký hiệu toán học và tham số trong đề xuất.}
+\label{tab:notation}
+\renewcommand{\arraystretch}{1.22}
+\small
+\begin{tabularx}{\textwidth}{>{\centering\arraybackslash}m{2.5cm} >{\centering\arraybackslash}m{2.8cm} X}
+\toprule
+\textbf{Ký hiệu} & \textbf{Miền / Kích thước} & \textbf{Ý nghĩa chi tiết} \\
+\midrule
+$x, y, y_{<t}$ & Chuỗi token & Prompt đầu vào $x$, chuỗi phản hồi $y = (y_1, \dots, y_L)$, và tiền tố trước bước $t$: $y_{<t} = (y_1, \dots, y_{t-1})$. \\
+$\mathcal{V}, V$ & $|\mathcal{V}| = V$ & Tập từ vựng của LLM và kích thước từ vựng (ví dụ $V = 50257$ với GPT-2, $V = 151936$ với Qwen2.5). \\
+$z_T, p_T$ & $\mathbb{R}^V,\; \Delta^V$ & Vector logit và phân phối xác suất tại bước $t$ của mô hình Teacher: $p_T(v) = \operatorname{softmax}(z_T)_v$. \\
+$M$ & $M = 64$ & Số lượng token xác suất cao nhất trích từ Teacher $p_T$ tại mỗi vị trí $t$ (\texttt{top\_m = 64}). \\
+$\Vtop(t)$ & $\Vtop \subset \mathcal{V},\; |\Vtop| = M$ & Tập $M=64$ token có xác suất $p_T(v \mid x, y_{<t})$ lớn nhất. \\
+$\rho$ & $\rho \in (0, 1)$ & Ngưỡng lọc đỉnh Min-$p$ (mặc định $\rho = 0.05$): chỉ giữ các token $v \in \Vtop$ thỏa $p_T(v) \ge \rho \max_{u \in \Vtop} p_T(u)$. \\
+$\Vhead(t)$ & $\emptyset \neq \Vhead \subseteq \Vtop$ & Tập \textbf{đỉnh thật (head support)} của Teacher sau lọc Min-$p$ (luôn chứa ít nhất token xác suất cao nhất). \\
+$\varepsilon$ & $\varepsilon \in (0, 1)$ & Khối lượng xác suất mục tiêu cho \textbf{thùng đuôi} (mặc định $\varepsilon = 10^{-4}$), dùng để phạt rò rỉ xác suất ngoài $\Vhead$. \\
+$\pthead$ & $\Delta^{|\Vhead|+1}$ & Phân phối mục tiêu đã lọc đuôi của Teacher trên $\Vhead \cup \{\mathrm{tail}\}$, thỏa $\sum_{v \in \Vhead} \pthead(v) = 1-\varepsilon$ và $p_T^{\mathrm{tail}} = \varepsilon$. \\
+$W_0$ & $\mathbb{R}^{d_{\mathrm{out}} \times d_{\mathrm{in}}}$ & Trọng số nền (backbone) ban đầu của Student (đóng băng trong Pha~1). \\
+$K$ & $K \in \mathbb{Z}_{\ge 2}$ & Số lượng chuyên gia LoRA trong nhóm ở Pha~1 (mặc định $K = 3$ hoặc $4$). \\
+$r, \alpha_{\mathrm{lora}}, s, \sigma_{\mathrm{init}}$ & $r \in \mathbb{Z}_{>0},\; s = \frac{\alpha_{\mathrm{lora}}}{r}$ & Hạng (rank), hệ số tỷ lệ, hệ số nhân LoRA và biên độ khởi tạo trực giao $\sigma_{\mathrm{init}}$ cho $B_k$ ở bước~0. \\
+$\mathcal{M}$ & Tập các lớp LoRA & Tập toàn bộ các lớp tuyến tính (Attention + MLP nửa sau backbone) được gắn $K$ adapter LoRA. \\
+$A_k, B_k, \Delta W_k$ & $\mathbb{R}^{r \times d_{\mathrm{in}}},\, \mathbb{R}^{d_{\mathrm{out}} \times r}$ & Hai ma trận hạng thấp của chuyên gia thứ $k$ và phần cập nhật trọng số $\Delta W_k = s B_k A_k$. \\
+$\hat{A}_k, \hat{B}_k$ & Cùng kích thước $A_k, B_k$ & Phiên bản chuẩn hóa $\ell_2$: chuẩn hóa hàng của $A_k$ (theo $d_{\mathrm{in}}$) và chuẩn hóa cột của $B_k$ (theo $d_{\mathrm{out}}$). \\
+$\tau,\; q_k,\; \qtail$ & $\tau > 0,\; \Delta^V,\; [0, 1]$ & Nhiệt độ softmax của Student ($\tau = 1.0$), phân phối toàn vocab của chuyên gia $k$ và khối lượng đuôi $\qtail = 1 - \sum_{v \in \Vhead} q_k(v)$. \\
+$\Qbar$ & $\Delta^V$ & Phân phối hỗn hợp đều của nhóm $K$ chuyên gia trong Pha~1: $\Qbar = \frac{1}{K}\sum_{k=1}^K q_k$. \\
+$\JSD_{\mathrm{head}}$ & $\mathbb{R}_{\ge 0}$ & Phân kỳ Jensen--Shannon của $K$ chuyên gia tính \emph{chỉ trong} tập đỉnh thật $\Vhead$. \\
+$\gamma(t)$ & $\gamma(t) \in [0, 1]$ & Trọng số tách đỉnh (warmup tuyến tính từ $0 \to \gamma_{\max} \le 1$ trong Pha~1). \\
+$\mu$ & $\mu \ge 0$ & Hệ số phạt trực giao hai phía $R_{\mathrm{bi\text{-}ortho}}(A, B)$ (khuyến nghị $\mu \in [0.01, 0.05]$). \\
+$q_{\mathrm{merged}}, \lambda_{\mathrm{merge}}$ & $\Delta^V,\; \mathbb{R}_{\ge 0}$ & Phân phối khi cộng gộp đồng thời $K$ LoRA ($W_0 + \lambda_0 \sum_k \Delta W_k$) và trọng số chốt an toàn trong Pha~1. \\
+$\lambda^*, W_{\mathrm{merged}}$ & $\lambda^* > 0$ & Hệ số gộp tối ưu chọn trên tập validation ở Cầu nối và mô hình gộp dùng khởi tạo Pha~2. \\
+$\mathcal{E}_{\mathrm{P1}},\; q_k^{\mathrm{P1}},\; \QbarP$ & Gói LoRA,\; $\Delta^V$ & Gói $K$ LoRA đóng băng sau Pha~1 (\texttt{os\_block\_lora.pt}), phân phối chuyên gia $k$ và hỗn hợp nhóm đóng băng $\QbarP = \frac{1}{K}\sum_{k=1}^K q_k^{\mathrm{P1}}$. \\
+$q_S, \beta(t)$ & $\Delta^V,\; \mathbb{R}_{\ge 0}$ & Phân phối Student toàn tham số ở Pha~2 và hệ số neo vào $\QbarP$ giảm tuyến tính $\beta_0 \to 0$. \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+% ============================================================================
+\section{Đặt vấn đề: Khoảng trống Năng lực và 3 Lỗ hổng của \texttt{OS-VDKL} cũ}
+\label{sec:problem}
+% ============================================================================
+
+Khi chưng cất từ một Teacher lớn (ví dụ \texttt{Qwen2.5-Coder-7B} hay \texttt{GPT-2 XL 1.5B}) sang Student nhỏ (\texttt{1.5B} hay \texttt{120M}), phân phối $p_T(\cdot \mid x, y_{<t})$ thường gồm hai phần rất khác nhau:
+\begin{itemize}[leftmargin=*, itemsep=2pt]
+    \item \textbf{Vùng đỉnh thật (multi-modal peaks):} một hoặc vài token/chiến lược đều hợp lệ và có xác suất cao.
+    \item \textbf{Vùng đuôi dài (long noisy tail):} hàng chục nghìn token xác suất rất nhỏ nhưng tổng khối lượng cộng dồn đáng kể.
+\end{itemize}
+Một Student đơn lẻ không đủ năng lực để mô phỏng trọn vẹn cả hai phần cùng lúc. Nếu dùng FKL ($\KL(p_T \| q_S)$), Student bị kéo phủ cả đuôi và vùng trũng giữa các đỉnh (\emph{mode averaging}); nếu dùng RKL đơn lẻ ($\KL(q_S \| p_T)$), Student co cứng về một đỉnh duy nhất (\emph{mode collapse}).
+
+Ý tưởng chia phân phối đa đỉnh của Teacher cho $K$ chuyên gia LoRA trong \texttt{OS-VDKL} là bước đi đúng hướng, nhưng thiết kế cũ tồn tại \textbf{3 lỗ hổng toán học}:
+\begin{enumerate}[leftmargin=*, itemsep=3pt]
+    \item \textbf{Bẫy đẩy chuyên gia ra phần đuôi (Tail-Exile):} Dùng $\FKL(p_T \| \Qbar)$ kết hợp Sinkhorn ép biên cột đều $1/K$ trên toàn bộ top-64 token buộc phải có chuyên gia nhận gánh phần xác suất đuôi khi Teacher thực chất chỉ có 1 hoặc 2 đỉnh thật.
+    \item \textbf{Bẫy giao thoa khi gộp (Merge Interference):} \texttt{OS-VDKL} chỉ phạt trực giao ma trận đầu ra $B_i^\top B_j = 0$, bỏ mặc ma trận đầu vào $A_k$. Khi gộp $W_0 + \sum_k B_k A_k$, mọi $A_k x$ đều khác $0$ đồng thời trên cùng vector kích hoạt $x$, gây nhiễu chéo và buộc TIES phải cắt bỏ 50--80\% tọa độ, phá vỡ cấu trúc hạng thấp.
+    \item \textbf{Lãng phí $K-1$ chuyên gia ở Pha~2:} Pha~2 cũ dùng $\FKL(p_T \| q_S) + \beta(t)\RKL(q_S \| p_E)$ với $p_E$ là \emph{duy nhất một} chuyên gia lẻ. Khi $q_S$ học đỉnh thứ hai từ $p_T$ nhưng $p_E$ đặt xác suất gần $0$ ở đỉnh đó, số hạng $\RKL(q_S \| p_E)$ phạt nổ tung, tạo ra xung đột trực tiếp với Teacher.
+\end{enumerate}
+
+% ============================================================================
+\section{Phương pháp Đề xuất: Khung 2 Pha BG-RKL}
+\label{sec:method}
+% ============================================================================
+
+Toàn bộ pipeline giữ nguyên kiến trúc gọn gàng 3 chặng quen thuộc của \texttt{OS-VDKL} (\textbf{Pha~1} $\rightarrow$ \textbf{Cầu nối Merge} $\rightarrow$ \textbf{Pha~2}), không yêu cầu chia tập dữ liệu thủ công (mọi prompt đi qua tất cả $K$ chuyên gia) và không gán loss khác nhau cho từng chuyên gia.
+
+% ----------------------------------------------------------------------------
+\subsection{Pha 1: Chia-để-trị bằng Mixture-RKL Không Đuôi và Trực giao Hai phía}
+\label{sec:phase1}
+% ----------------------------------------------------------------------------
+
+Trong Pha~1, toàn bộ trọng số nền $W_0$ của Student được \textbf{đóng băng 100\%}. Trên nửa sau các tầng Transformer (cả Attention và MLP), ta gắn $K$ adapter LoRA $\{(A_k, B_k)\}_{k=1}^K$ với phần cập nhật $\Delta W_k = s B_k A_k$ ($s = \alpha_{\mathrm{lora}}/r$).
+
+\subsubsection{Bước 1.1: Khởi tạo trực giao hai phía (Phá vỡ đối xứng ở bước 0)}
+Tại mỗi module được gắn hook, ghép nối các ma trận thành $A_{\mathrm{cat}} \in \mathbb{R}^{(Kr) \times d_{\mathrm{in}}}$ và $B_{\mathrm{cat}} \in \mathbb{R}^{d_{\mathrm{out}} \times (Kr)}$, sau đó khởi tạo:
+\begin{equation}
+    A_{\mathrm{cat}} \sim \operatorname{Orthogonal}(\text{gain}=1.0), \qquad
+    B_{\mathrm{cat}} \sim \operatorname{Orthogonal}(\text{gain}=\sigma_{\mathrm{init}}), \quad \sigma_{\mathrm{init}} \in [0.01, 0.02],
+\end{equation}
+rồi tách lại thành $A_1, \dots, A_K$ và $B_1, \dots, B_K$. Cách khởi tạo này đảm bảo ngay tại bước~0: $A_i A_j^\top = 0$, $B_i^\top B_j = 0$ ($\forall i \neq j$) và $q_1 \neq \dots \neq q_K$ (lý do bắt buộc được chứng minh ở Mệnh đề~\ref{prop:symmetry}).
+
+\subsubsection{Bước 1.2: Xây dựng mục tiêu đỉnh thật từ \texttt{top\_m = 64} token của Teacher}
+Tại mỗi vị trí token hợp lệ $t$ (có nhãn khác \texttt{-100}), gọi $p_T(\cdot) = \operatorname{softmax}(z_T)$ là phân phối của Teacher (nhiệt độ $T=1$):
+\begin{enumerate}[leftmargin=*, itemsep=2pt]
+    \item \textbf{Trích tập ứng viên \texttt{top\_m = 64}:} Lấy tập $\Vtop(t) = \operatorname{TopK}(p_T, M=64)$ gồm 64 token xác suất cao nhất từ Teacher.
+    \item \textbf{Lọc đỉnh thích ứng Min-$p$ trong $\Vtop(t)$:} Đặt $p_{\max} = \max_{v \in \Vtop(t)} p_T(v)$ và xác định tập đỉnh thật:
+    \begin{equation}
+        \Vhead(t) = \left\{ v \in \Vtop(t) \;\middle|\; p_T(v) \ge \rho \cdot p_{\max} \right\} \qquad (\rho = 0.05).
+        \label{eq:minp}
+    \end{equation}
+    Mặt nạ $m_t(v) = \mathbb{I}[v \in \Vhead(t)]$ luôn giữ ít nhất token lớn nhất ($p_{\max} \ge \rho p_{\max}$). Nếu Teacher đơn đỉnh (ví dụ $p_{\max}=0.92$, token thứ hai $=0.02 < 0.046$), $\Vhead(t)$ tự co về đúng 1 token.
+    \item \textbf{Chuẩn hóa và ghép Thùng đuôi $\varepsilon$:} Với $\varepsilon = 10^{-4}$, xây dựng phân phối mục tiêu $\pthead$ trên không gian mở rộng $\Vhead(t) \cup \{\mathrm{tail}\}$:
+    \begin{equation}
+        \pthead(v) = (1 - \varepsilon)\frac{p_T(v)}{\sum_{u \in \Vhead(t)} p_T(u)} \quad (\forall v \in \Vhead(t)), \qquad
+        p_T^{\mathrm{tail}} = \varepsilon.
+        \label{eq:pthead}
+    \end{equation}
+\end{enumerate}
+
+\subsubsection{Bước 1.3: Hàm mất mát Mixture Reverse-KL Không Đuôi}
+Mỗi chuyên gia $k \in \{1,\dots,K\}$ chạy forward sinh logit $z_k \in \mathbb{R}^V$, sau đó tính $\log q_k = \operatorname{log\_softmax}(z_k / \tau)$ trên \textbf{toàn bộ từ vựng $V$} (chia chunk 32 token như \texttt{OS-VDKL} để tiết kiệm VRAM). Trích xác suất trên $\Vhead(t)$ và tính \textbf{chính xác} khối lượng rò rỉ ra ngoài vùng đỉnh:
+\begin{equation}
+    q_k(v) = \exp(\log q_k(v)) \;\; (\forall v \in \Vhead(t)), \qquad
+    \qtail = \max\!\left(1 - \sum_{v \in \Vhead(t)} q_k(v),\; 10^{-8}\right).
+    \label{eq:qtail}
+\end{equation}
+Đặt trung bình nhóm trong vùng đỉnh là $\bar{q}(v) = \frac{1}{K}\sum_{k=1}^K q_k(v)$ với mọi $v \in \Vhead(t)$. Ta định nghĩa hai thành phần:
+\begin{align}
+    \mathcal{L}_{\mathrm{RKL}} &= \frac{1}{K}\sum_{k=1}^K \left[ \sum_{v \in \Vhead(t)} q_k(v)\log\frac{q_k(v)}{\pthead(v)} + \qtail \log\frac{\qtail}{\varepsilon} \right], \label{eq:lrkl} \\
+    \JSD_{\mathrm{head}}(q_1, \dots, q_K) &= \frac{1}{K}\sum_{k=1}^K \sum_{v \in \Vhead(t)} q_k(v)\log\frac{q_k(v)}{\bar{q}(v)}. \label{eq:jsdhead}
+\end{align}
+Hàm mất mát phân phối nhóm (với hệ số tách đỉnh $\gamma(t) \in [0, 1]$ được warmup tuyến tính từ $0 \to \gamma_{\max}$ trong 10\% bước đầu của Pha~1) là:
+\begin{equation}
+    \mathcal{L}_{\mathrm{group\text{-}RKL}} = \mathcal{L}_{\mathrm{RKL}} - \gamma(t)\,\JSD_{\mathrm{head}}(q_1, \dots, q_K).
+    \label{eq:group_rkl}
+\end{equation}
+
+\subsubsection{Bước 1.4: Phạt Trực giao Hai phía và Chốt hiệu chỉnh Điểm Gộp}
+Để các chuyên gia chiếm các không gian con hoàn toàn rời nhau (cả chiều đọc đầu vào $A_k$ lẫn chiều ghi đầu ra $B_k$) nhằm gộp không bị triệt tiêu, ta định nghĩa:
+\begin{equation}
+    R_{\mathrm{bi\text{-}ortho}}(A, B) = \frac{1}{|\mathcal{M}|} \sum_{m \in \mathcal{M}} \frac{1}{\binom{K}{2}} \sum_{1 \le i < j \le K} \left( \frac{1}{r^2}\left\| \hat{A}_i^{(m)} (\hat{A}_j^{(m)})^\top \right\|_F^2 + \frac{1}{r^2}\left\| (\hat{B}_i^{(m)})^\top \hat{B}_j^{(m)} \right\|_F^2 \right),
+    \label{eq:biortho}
+\end{equation}
+trong đó $\mathcal{M}$ là tập tất cả các lớp được gắn LoRA, $\hat{A}_k^{(m)}$ chuẩn hóa $\ell_2$ theo chiều $d_{\mathrm{in}}$ và $\hat{B}_k^{(m)}$ chuẩn hóa $\ell_2$ theo chiều $d_{\mathrm{out}}$. Nhờ chia cho $r^2$, mỗi số hạng luôn nằm trong $[0, 1]$ và bất biến theo rank $r$.
+
+Cuối cùng, để bảo đảm \textbf{chính điểm gộp} $W_0 + \lambda_0 \sum_{k=1}^K \Delta W_k$ (mặc định $\lambda_0 = 1/\sqrt{K}$ hoặc $1/K$) không bao giờ rơi vào vùng loss cao ngay khi kết thúc Pha~1, ta thêm một lượt forward hiệu chỉnh nhẹ $q_{\mathrm{merged}}$ (có thể chạy mỗi bước hoặc cách 2 bước):
+\begin{equation}
+    \mathcal{L}_{\mathrm{merged}} = \sum_{v \in \Vhead(t)} q_{\mathrm{merged}}(v)\log\frac{q_{\mathrm{merged}}(v)}{\pthead(v)} + q_{\mathrm{merged}}^{\mathrm{tail}}\log\frac{q_{\mathrm{merged}}^{\mathrm{tail}}}{\varepsilon}.
+    \label{eq:lmerged}
+\end{equation}
+
+\paragraph{Tổng hàm mất mát Pha 1:}
+\begin{equation}
+    \boxed{\mathcal{L}_{\mathrm{P1}} = \mathcal{L}_{\mathrm{RKL}} - \gamma(t)\,\JSD_{\mathrm{head}}(q_1, \dots, q_K) + \mu\, R_{\mathrm{bi\text{-}ortho}}(A, B) + \lambda_{\mathrm{merge}}\,\mathcal{L}_{\mathrm{merged}}.}
+    \label{eq:lp1}
+\end{equation}
+
+% ----------------------------------------------------------------------------
+\subsection{Cầu nối (Bridge Stage): Gộp Subspace Sum không mất rank}
+\label{sec:bridge}
+% ----------------------------------------------------------------------------
+
+Sau khi Pha~1 hội tụ, ta lưu gói LoRA đóng băng (\texttt{os\_block\_lora.pt}) để phục vụ Pha~2, đồng thời tạo ứng viên gộp bằng phép \textbf{cộng không gian con có hệ số tỷ lệ (Scaled Subspace Sum)} thay vì cắt tọa độ TIES:
+\begin{equation}
+    W_{\mathrm{merged}}(\lambda) = W_0 + \lambda \sum_{k=1}^K s B_k A_k, \qquad
+    \lambda \in \left\{\frac{1}{K},\; \frac{1}{\sqrt{K}},\; 0.8,\; 1.0\right\}.
+    \label{eq:bridge_merge}
+\end{equation}
+Đánh giá nhanh cả 4 giá trị $\lambda$ trên tập validation (chỉ mất $< 1$ phút trên GPU) và chọn $\lambda^*$ đạt validation loss thấp nhất (hoặc ROUGE-L / pass@1 dev cao nhất) làm trọng số khởi tạo $W_{\mathrm{init}}^{\mathrm{P2}} = W_{\mathrm{merged}}(\lambda^*)$ cho Pha~2.
+
+% ----------------------------------------------------------------------------
+\subsection{Pha 2 (Bản Siêu gọn): Chưng cất Toàn tham số neo vào Hỗn hợp Nhóm $\QbarP$}
+\label{sec:phase2}
+% ----------------------------------------------------------------------------
+
+Mở khóa toàn bộ tham số của Student $q_S$ (khởi tạo từ $W_{\mathrm{merged}}(\lambda^*)$) và tinh chỉnh với tốc độ học thấp kèm linear warmup + cosine decay. Để tận dụng \textbf{trọn vẹn cả $K$ chuyên gia} thay vì chỉ một chuyên gia đơn lẻ $p_E$, ta giữ bộ $K$ LoRA sau Pha~1 ở trạng thái đóng băng (\texttt{torch.no\_grad()}) để tạo phân phối \textbf{Hỗn hợp Nhóm Trợ giảng (Frozen Group Mixture)}:
+\begin{equation}
+    \QbarP(v \mid x, y_{<t}) = \frac{1}{K}\sum_{k=1}^K q_k^{\mathrm{P1}}(v \mid x, y_{<t}), \qquad
+    \log \QbarP(v) = \operatorname{logsumexp}_{k=1}^K \!\left(\log q_k^{\mathrm{P1}}(v)\right) - \log K.
+    \label{eq:qbar_p1}
+\end{equation}
+
+Hàm mất mát Pha~2 giữ nguyên khung chuẩn của \texttt{OS-VDKL}, chỉ thay mỏ neo đơn lẻ $p_E$ bằng $\QbarP$ (và tùy chọn giới hạn trên tập \texttt{top\_m = 64} hoặc toàn vocab):
+\begin{equation}
+    \boxed{\mathcal{L}_{\mathrm{P2}}(q_S) = \mathcal{L}_{\mathrm{teacher}}(p_T, q_S) + \beta(t)\,\KL\!\left(q_S \,\|\, \QbarP\right) \quad \big(+\; \lambda_{\mathrm{lm}}\mathcal{L}_{\mathrm{PT}} \text{ nếu Protocol B}\big),}
+    \label{eq:lp2}
+\end{equation}
+trong đó:
+\begin{itemize}[leftmargin=*, itemsep=2pt]
+    \item $\beta(t) = \beta_0 \left(1 - \frac{t}{T_{\mathrm{P2}}}\right)$ giảm tuyến tính về $0$ trong suốt Pha~2 (mặc định $\beta_0 = 0.5$ với GPT-2 và $\beta_0 = 0.3$ với Qwen2.5-Coder).
+    \item $\mathcal{L}_{\mathrm{teacher}}(p_T, q_S)$ là loss chuẩn đối với Teacher: trong cấu hình tối giản nhất tương thích trực tiếp với \texttt{fkl\_rkl\_expert\_loss}, ta dùng $\FKL(p_T \| q_S)$ trên toàn vocab (hoặc trên \texttt{top\_m = 64} đã chuẩn hóa $\pthead$ để nhất quán hoàn toàn với Pha~1 về việc chống đuôi).
+    \item Số hạng $\KL(q_S \| \QbarP) = \sum_{v \in \mathcal{V}} q_S(v)\big(\log q_S(v) - \log \QbarP(v)\big)$ đóng vai trò \textbf{mỏ neo vùng đỉnh có năng lực tương thích với Student}: ở giai đoạn đầu Pha~2, nó giữ Student toàn tham số không bị trôi vào vùng trũng/đuôi nhiễu của Teacher; về cuối Pha~2 khi $\beta(t) \to 0$, Student hội tụ mượt theo Teacher trên toàn bộ tham số.
+\end{itemize}
+
+\begin{warningbox}[Nâng cấp Pha 2 chỉ bằng 5 dòng code trên \texttt{os\_vdkl/block\_losses.py}]
+Trong hàm \texttt{fkl\_rkl\_expert\_loss} hiện tại, ta chỉ cần truyền tensor logit đóng băng của cả $K$ chuyên gia \texttt{expert\_logits\_k} có kích thước \texttt{[n, K, V]} thay vì 1 chuyên gia \texttt{[n, V]} (xem đoạn mã PyTorch ngay bên dưới). \\[0.3em]
+\emph{Mẹo tăng tốc suy luận \texttt{no\_grad} cho $\QbarP$:} Vì $K$ LoRA chỉ gắn ở nửa sau các tầng Transformer, ta chạy nửa đầu backbone Pha~1 đóng băng \textbf{đúng 1 lần} rồi mới nhân bản batch $K$ lần cho nửa sau $\Rightarrow$ giảm gần một nửa chi phí tính $\QbarP$.
+\end{warningbox}
+
+\begin{lstlisting}[caption={Nâng cấp 5 dòng code tính mỏ neo hỗn hợp nhóm $\QbarP$ trong \texttt{fkl\_rkl\_expert\_loss}.}]
+# Thay cho dong cu: log_p_e = torch.log_softmax(expert / e_tau, dim=-1)
+log_q_k = torch.log_softmax(expert_logits_k / e_tau, dim=-1)          # [n, K, V]
+log_qbar_p1 = torch.logsumexp(log_q_k, dim=1) - math.log(num_experts) # [n, V]
+rkl_terms = torch.masked_fill(q * (log_q - log_qbar_p1), inf_s, 0.0)
+rkl = rkl_terms.sum() / num_tokens
+loss = fkl + beta * rkl
+\end{lstlisting}
+
+% ============================================================================
+\section{Chứng minh Lý thuyết Tường minh}
+\label{sec:proofs}
+% ============================================================================
+
+Phần này cung cấp đầy đủ 5 định lý/mệnh đề cùng chứng minh từng bước đại số để bảo chứng chặt chẽ cho mọi thành phần trong thiết kế ở Mục~\ref{sec:method}.
+
+% ----------------------------------------------------------------------------
+\subsection{Phân rã chính xác Mixture Reverse-KL và Mục tiêu đơn đỉnh hiệu dụng}
+% ----------------------------------------------------------------------------
+
+\begin{theorem}[Phân rã chính xác của Mixture Reverse-KL]
+\label{thm:decomp}
+Xét một phân phối đích $p_T$ và $K$ phân phối chuyên gia $q_1, \dots, q_K$ xác định trên cùng một không gian rời rạc hữu hạn $\mathcal{S}$ với phân phối hỗn hợp đều $\Qbar(v) = \frac{1}{K}\sum_{k=1}^K q_k(v)$. Khi đó, ta có đẳng thức chính xác:
+\begin{equation}
+    \KL(\Qbar \| p_T) \;=\; \frac{1}{K}\sum_{k=1}^K \KL(q_k \| p_T) \;-\; \JSD(q_1, \dots, q_K),
+    \label{eq:thm_decomp}
+\end{equation}
+trong đó $\JSD(q_1, \dots, q_K) \triangleq \frac{1}{K}\sum_{k=1}^K \KL(q_k \| \Qbar) \ge 0$.
+\end{theorem}
+
+\begin{proof}
+Xuất phát từ định nghĩa của phân kỳ Kullback--Leibler cho hỗn hợp $\Qbar$:
+\begin{align*}
+    \KL(\Qbar \| p_T)
+    &= \sum_{v \in \mathcal{S}} \Qbar(v) \log \frac{\Qbar(v)}{p_T(v)} \\
+    &= \sum_{v \in \mathcal{S}} \left( \frac{1}{K}\sum_{k=1}^K q_k(v) \right) \log \frac{\Qbar(v)}{p_T(v)} \\
+    &= \frac{1}{K}\sum_{k=1}^K \sum_{v \in \mathcal{S}} q_k(v) \log \frac{\Qbar(v)}{p_T(v)}.
+\end{align*}
+Thêm và bớt $\log q_k(v)$ bên trong hàm logarit (với quy ước $0 \log 0 = 0$):
+\begin{align*}
+    \KL(\Qbar \| p_T)
+    &= \frac{1}{K}\sum_{k=1}^K \sum_{v \in \mathcal{S}} q_k(v) \left[ \log \frac{q_k(v)}{p_T(v)} - \log \frac{q_k(v)}{\Qbar(v)} \right] \\
+    &= \frac{1}{K}\sum_{k=1}^K \sum_{v \in \mathcal{S}} q_k(v) \log \frac{q_k(v)}{p_T(v)} \;-\; \frac{1}{K}\sum_{k=1}^K \sum_{v \in \mathcal{S}} q_k(v) \log \frac{q_k(v)}{\Qbar(v)} \\
+    &= \frac{1}{K}\sum_{k=1}^K \KL(q_k \| p_T) \;-\; \JSD(q_1, \dots, q_K).
+\end{align*}
+Vì $\KL(q_k \| \Qbar) \ge 0$ với mọi $k$, ta có $\JSD(q_1, \dots, q_K) \ge 0$ (dấu bằng xảy ra khi và chỉ khi $q_1 = \dots = q_K$). Chứng minh hoàn tất.
+\end{proof}
+
+\begin{corollary}[Phân hoạch chính xác phân phối Teacher theo trách nhiệm hậu nghiệm]
+\label{cor:partition}
+Định nghĩa trọng số trách nhiệm (posterior responsibility) của chuyên gia $k$ tại token $v$ là $r_k(v) \triangleq \frac{q_k(v)}{\sum_{j=1}^K q_j(v)} = \frac{1}{K}\frac{q_k(v)}{\Qbar(v)}$, và lát cắt mục tiêu của chuyên gia $k$ là $\tilde{p}_T^{(k)}(v) \triangleq p_T(v)\, r_k(v)$. Khi đó:
+\begin{enumerate}[leftmargin=*, itemsep=1pt]
+    \item $\sum_{k=1}^K \tilde{p}_T^{(k)}(v) = p_T(v)$ với mọi $v \in \mathcal{S}$ (chia khít 100\% khối lượng xác suất của Teacher).
+    \item $\KL(\Qbar \| p_T) = \frac{1}{K}\sum_{k=1}^K \sum_{v \in \mathcal{S}} q_k(v)\log\frac{q_k(v)}{\tilde{p}_T^{(k)}(v)} - \log K$.
+\end{enumerate}
+\end{corollary}
+
+\begin{proof}
+(1) Hiển nhiên vì $\sum_{k=1}^K r_k(v) = \frac{\sum_k q_k(v)}{\sum_j q_j(v)} = 1$. \\
+(2) Thay $\Qbar(v) = \frac{q_k(v)}{K r_k(v)}$ vào biểu thức của $\KL(\Qbar \| p_T)$:
+\[
+    \KL(\Qbar \| p_T)
+    = \frac{1}{K}\sum_{k=1}^K \sum_{v \in \mathcal{S}} q_k(v) \log\frac{q_k(v)}{K\, p_T(v)\, r_k(v)}
+    = \frac{1}{K}\sum_{k=1}^K \sum_{v \in \mathcal{S}} q_k(v) \log\frac{q_k(v)}{\tilde{p}_T^{(k)}(v)} - \log K,
+\]
+do $\frac{1}{K}\sum_{k=1}^K \sum_{v \in \mathcal{S}} q_k(v) = 1$.
+\end{proof}
+
+\begin{takeawaybox}[Ý nghĩa trực giác của Định lý~\ref{thm:decomp} và Hệ quả~\ref{cor:partition}]
+Không cần Sinkhorn OT, không cần chia dữ liệu và không cần gán loss khác nhau cho từng LoRA: chỉ từ \textbf{một} mục tiêu duy nhất $\KL(\Qbar \| p_T)$, số hạng thứ nhất ép từng chuyên gia sắc nét (bám đỉnh thật), còn số hạng $-\JSD$ tự động đẩy các chuyên gia sang những đỉnh mà đồng đội chưa bao phủ ($\tilde{p}_T^{(k)} = p_T \cdot r_k$).
+\end{takeawaybox}
+
+% ----------------------------------------------------------------------------
+\subsection{Bảo chứng Toán học Chống Chuyên gia Học Phần Đuôi (Anti-Tail Guarantee)}
+% ----------------------------------------------------------------------------
+
+\begin{theorem}[Cận trên tuyệt đối của khối lượng đuôi với mọi chuyên gia]
+\label{thm:antitail}
+Xét hàm mất mát Pha~1 trên tập đỉnh thật $\Vhead$ (thỏa $\sum_{v \in \Vhead} \pthead(v) = 1 - \varepsilon$ với $\varepsilon \in (0, 1)$) và $\gamma \in [0, 1]$:
+\[
+    \mathcal{L}_{\mathrm{group\text{-}RKL}}(q_1, \dots, q_K)
+    = \frac{1}{K}\sum_{k=1}^K \left[ \sum_{v \in \Vhead} q_k(v)\log\frac{q_k(v)}{\pthead(v)} + \qtail \log\frac{\qtail}{\varepsilon} \right]
+    - \gamma \, \JSD_{\mathrm{head}}(q_1, \dots, q_K).
+\]
+Tại mọi điểm dừng tối ưu $(q_1^*, \dots, q_K^*)$ trên đơn hình xác suất $\sum_{v \in \Vhead} q_k(v) + \qtail = 1$ ($\qtail \ge 0,\; q_k(v) \ge 0$), khối lượng xác suất rò rỉ ra ngoài vùng đỉnh của \textbf{mọi chuyên gia} đều bị chặn trên chặt bởi:
+\begin{equation}
+    q_k^{\mathrm{tail},*} \;\le\; \frac{\varepsilon}{1 - \varepsilon} \qquad \forall k \in \{1, \dots, K\}.
+    \label{eq:tail_bound}
+\end{equation}
+Đặc biệt, với $\varepsilon = 10^{-4}$, ta có $q_k^{\mathrm{tail},*} \le 1.0001 \times 10^{-4}$ ($\approx 0.01\%$) cho mọi chuyên gia $k$.
+\end{theorem}
+
+\begin{proof}
+\textbf{Bước 1 (Biến đổi về dạng tổ hợp lồi):} Với mọi $v \in \Vhead$, đặt $\bar{q}(v) = \frac{1}{K}\sum_{j=1}^K q_j(v)$. Tương tự chứng minh Định lý~\ref{thm:decomp}, ta có:
+\[
+    \frac{1}{K}\sum_{k=1}^K \sum_{v \in \Vhead} q_k(v)\log\frac{q_k(v)}{\pthead(v)} - \JSD_{\mathrm{head}}
+    = \sum_{v \in \Vhead} \bar{q}(v)\log\frac{\bar{q}(v)}{\pthead(v)}.
+\]
+Do đó, với mọi $\gamma \in [0, 1]$, ta viết lại chính xác $\mathcal{L}_{\mathrm{group\text{-}RKL}}$ thành:
+\begin{equation}
+    \mathcal{L}_{\mathrm{group\text{-}RKL}}
+    = \frac{1-\gamma}{K}\sum_{k=1}^K \sum_{v \in \Vhead} q_k(v)\log\frac{q_k(v)}{\pthead(v)}
+    + \gamma \sum_{v \in \Vhead} \bar{q}(v)\log\frac{\bar{q}(v)}{\pthead(v)}
+    + \frac{1}{K}\sum_{k=1}^K \qtail \log\frac{\qtail}{\varepsilon}.
+    \label{eq:convex_form}
+\end{equation}
+
+\textbf{Bước 2 (Điều kiện tối ưu KKT):} Cố định một chuyên gia $k$ bất kỳ. Nếu $q_k^{\mathrm{tail},*} = 0$, bất đẳng thức~\eqref{eq:tail_bound} hiển nhiên đúng. Xét trường hợp $q_k^{\mathrm{tail},*} > 0$. Tính đạo hàm riêng của~\eqref{eq:convex_form} (lưu ý $\frac{\partial \bar{q}(v)}{\partial q_k(v)} = \frac{1}{K}$):
+\begin{align*}
+    \frac{\partial \mathcal{L}_{\mathrm{group\text{-}RKL}}}{\partial \qtail}
+    &= \frac{1}{K}\left(\log\frac{\qtail}{\varepsilon} + 1\right), \\
+    \frac{\partial \mathcal{L}_{\mathrm{group\text{-}RKL}}}{\partial q_k(v)}
+    &= \frac{1-\gamma}{K}\left(\log\frac{q_k(v)}{\pthead(v)} + 1\right) + \frac{\gamma}{K}\left(\log\frac{\bar{q}(v)}{\pthead(v)} + 1\right) \\
+    &= \frac{1}{K}\left[ \log\frac{\big(q_k(v)\big)^{1-\gamma}\big(\bar{q}(v)\big)^{\gamma}}{\pthead(v)} + 1 \right] \qquad (\forall v \in \Vhead).
+\end{align*}
+Theo điều kiện KKT tại điểm cực tiểu $(q_1^*, \dots, q_K^*)$ với nhân tử Lagrange $\nu_k$ cho ràng buộc $\sum_{v \in \Vhead} q_k(v) + \qtail = 1$: vì $q_k^{\mathrm{tail},*} > 0$ nên $\frac{\partial \mathcal{L}}{\partial \qtail}\big|_{*} = \nu_k$, và với mọi $v \in \Vhead$ ta có $\frac{\partial \mathcal{L}}{\partial q_k(v)}\big|_{*} \ge \nu_k$ (dấu bằng khi $q_k^*(v) > 0$). Suy ra:
+\[
+    \log\frac{\big(q_k^*(v)\big)^{1-\gamma}\big(\bar{q}^*(v)\big)^{\gamma}}{\pthead(v)}
+    \;\ge\; \log\frac{q_k^{\mathrm{tail},*}}{\varepsilon}
+    \qquad \forall v \in \Vhead.
+\]
+Lấy hàm mũ hai vế và nhân với $\pthead(v) > 0$:
+\[
+    \frac{q_k^{\mathrm{tail},*}}{\varepsilon}\,\pthead(v) \;\le\; \big(q_k^*(v)\big)^{1-\gamma}\big(\bar{q}^*(v)\big)^{\gamma}
+    \qquad \forall v \in \Vhead.
+\]
+
+\textbf{Bước 3 (Áp dụng Bất đẳng thức Hölder):} Cộng hai vế theo mọi $v \in \Vhead$ và dùng $\sum_{v \in \Vhead} \pthead(v) = 1 - \varepsilon$:
+\begin{align*}
+    \frac{q_k^{\mathrm{tail},*}}{\varepsilon}(1 - \varepsilon)
+    &\le \sum_{v \in \Vhead} \big(q_k^*(v)\big)^{1-\gamma}\big(\bar{q}^*(v)\big)^{\gamma} \\
+    &\le \left(\sum_{v \in \Vhead} q_k^*(v)\right)^{1-\gamma} \left(\sum_{v \in \Vhead} \bar{q}^*(v)\right)^{\gamma}
+    \qquad \text{(Bất đẳng thức Hölder với cặp } \tfrac{1}{1-\gamma},\, \tfrac{1}{\gamma}\text{)} \\
+    &= \left(1 - q_k^{\mathrm{tail},*}\right)^{1-\gamma}\left(1 - \bar{q}^{\mathrm{tail},*}\right)^{\gamma} \;\le\; 1.
+\end{align*}
+(Với hai biên $\gamma = 0$ hoặc $\gamma = 1$, bước trên vẫn đúng trực tiếp vì tổng vế phải bằng $1 - q_k^{\mathrm{tail},*} \le 1$ hoặc $1 - \bar{q}^{\mathrm{tail},*} \le 1$.) Chia hai vế cho $\frac{1-\varepsilon}{\varepsilon}$ ta thu được:
+\[
+    q_k^{\mathrm{tail},*} \;\le\; \frac{\varepsilon}{1 - \varepsilon}. \qedhere
+\]
+\end{proof}
+
+\begin{remark}[Minh họa bằng số: ngay cả khi Teacher có đuôi xác suất $0.05$, Mixture-RKL vẫn từ chối đẩy chuyên gia ra đuôi]
+Giả sử $K = 3$ và Teacher có 2 đỉnh lớn ($0.70$, $0.25$) cùng phần đuôi ($0.05$). Ngay cả khi chưa cắt bằng Min-$p$:
+\begin{itemize}[leftmargin=*, itemsep=1pt]
+    \item \textbf{Phương án A (2 chuyên gia chia sẻ đỉnh $0.70$, 1 chuyên gia giữ đỉnh $0.25$, 0 chuyên gia ở đuôi):} $\Qbar = (\frac{2}{3}, \frac{1}{3}, 0) \Rightarrow \KL(\Qbar \| p_T) = \frac{2}{3}\ln\frac{2/3}{0.70} + \frac{1}{3}\ln\frac{1/3}{0.25} \approx \mathbf{0.063}$.
+    \item \textbf{Phương án B (đẩy 1 chuyên gia ra đuôi $0.05$):} $\Qbar = (\frac{1}{3}, \frac{1}{3}, \frac{1}{3}) \Rightarrow \KL(\Qbar \| p_T) = \frac{1}{3}\ln\frac{1/3}{0.70} + \frac{1}{3}\ln\frac{1/3}{0.25} + \frac{1}{3}\ln\frac{1/3}{0.05} \approx \mathbf{0.481}$ (cao gấp \textbf{7.6 lần}!).
+\end{itemize}
+Kết hợp thêm lọc Min-$p$ và Thùng đuôi $\varepsilon = 10^{-4}$ theo Định lý~\ref{thm:antitail}, \textbf{mọi chuyên gia đều bị khóa tuyệt đối vào vùng đỉnh thật}.
+\end{remark}
+
+% ----------------------------------------------------------------------------
+\subsection{Điều kiện Phá vỡ Đối xứng tại Bước 0}
+% ----------------------------------------------------------------------------
+
+\begin{proposition}[Điểm yên ngựa tại $q_1 = \dots = q_K$ và độ cong đẩy âm của $-\gamma\JSD$]
+\label{prop:symmetry}
+Xét một nhiễu động nhỏ $q_k = \bar{q} + \delta_k$ quanh trạng thái đối xứng $q_1 = \dots = q_K = \bar{q} > 0$, với $\sum_{k=1}^K \delta_k(v) = 0$ ($\forall v \in \Vhead$). Khi đó khai triển Taylor bậc hai của $-\gamma \JSD_{\mathrm{head}}$ là:
+\begin{equation}
+    -\gamma\,\JSD_{\mathrm{head}}(q_1, \dots, q_K)
+    = -\frac{\gamma}{2K}\sum_{k=1}^K \sum_{v \in \Vhead} \frac{\delta_k(v)^2}{\bar{q}(v)} + O(\|\delta\|^3).
+    \label{eq:taylor_jsd}
+\end{equation}
+Suy ra: (i) tại $B_k = 0$ ($\delta_k \equiv 0$), gradient bậc nhất $\nabla_{q_k}\JSD_{\mathrm{head}} = 0$ nên $K$ chuyên gia không thể tự tách nếu khởi tạo giống nhau; (ii) ma trận Hessian dọc theo mọi nhiễu động khác $0$ là \textbf{xác định âm chặt}, nên khởi tạo trực giao khác $0$ ($\sigma_{\mathrm{init}} > 0$) lập tức phá vỡ đối xứng và đẩy các chuyên gia tách đỉnh.
+\end{proposition}
+
+\begin{proof}
+Xét hàm khả vi $g(x) = x \log x$ với $g'(x) = 1 + \log x$ và $g''(x) = \frac{1}{x}$. Khai triển Taylor quanh $x_0 = \bar{q}(v) > 0$ tại $x = \bar{q}(v) + \delta_k(v)$:
+\[
+    q_k(v)\log q_k(v) = \bar{q}(v)\log\bar{q}(v) + \big(1 + \log\bar{q}(v)\big)\delta_k(v) + \frac{\delta_k(v)^2}{2\bar{q}(v)} + O\big(|\delta_k(v)|^3\big).
+\]
+Lấy trung bình theo $k = 1, \dots, K$. Vì $\sum_{k=1}^K \delta_k(v) = 0$, số hạng bậc nhất triệt tiêu hoàn toàn:
+\[
+    \frac{1}{K}\sum_{k=1}^K q_k(v)\log q_k(v) - \bar{q}(v)\log\bar{q}(v)
+    = \frac{1}{2K}\sum_{k=1}^K \frac{\delta_k(v)^2}{\bar{q}(v)} + O(\|\delta\|^3).
+\]
+Cộng theo mọi $v \in \Vhead$ và nhân với $-\gamma$ ta thu được~\eqref{eq:taylor_jsd}. Do số hạng bậc nhất bằng $0$, $\nabla_{\delta_k}\JSD_{\mathrm{head}}\big|_{\delta=0} = 0$; đồng thời với mọi $\delta \neq 0$ và $\gamma > 0$, dạng toàn phương bậc hai là $-\frac{\gamma}{2K}\sum_{k,v} \frac{\delta_k(v)^2}{\bar{q}(v)} < 0$ (xác định âm chặt).
+\end{proof}
+
+% ----------------------------------------------------------------------------
+\subsection{Gộp Không Giao thoa và Cổng Đầu vào Ngầm nhờ Trực giao Hai phía}
+% ----------------------------------------------------------------------------
+
+\begin{theorem}[Tính chất Bảo toàn Chuẩn, Cộng Hạng và Cổng Đầu vào Ngầm khi Gộp]
+\label{thm:biortho}
+Giả sử $K$ adapter LoRA $\Delta W_k = s B_k A_k \in \mathbb{R}^{d_{\mathrm{out}} \times d_{\mathrm{in}}}$ thỏa điều kiện \textbf{trực giao hai phía}:
+\[
+    A_i A_j^\top = 0 \quad \text{và} \quad B_i^\top B_j = 0 \qquad (\forall i \neq j).
+\]
+Xét ma trận gộp $\Delta W_{\mathrm{sum}} = \sum_{k=1}^K \Delta W_k$ và mô hình gộp $W_{\mathrm{merged}}(\lambda) = W_0 + \lambda \Delta W_{\mathrm{sum}}$. Khi đó:
+\begin{enumerate}[leftmargin=*, itemsep=2pt]
+    \item \textbf{Bảo toàn chuẩn Pythagoras (0\% tự triệt tiêu):} $\|\Delta W_{\mathrm{sum}}\|_F^2 = \sum_{k=1}^K \|\Delta W_k\|_F^2$.
+    \item \textbf{Hợp rời phổ kỳ dị và cộng hạng chính xác:} Tập giá trị kỳ dị khác $0$ thỏa $\sigma(\Delta W_{\mathrm{sum}}) = \biguplus_{k=1}^K \sigma(\Delta W_k)$ và $\rank(\Delta W_{\mathrm{sum}}) = \sum_{k=1}^K \rank(\Delta W_k)$.
+    \item \textbf{Cổng đầu vào ngầm (Implicit Input Gating):} Với mọi vector đặc trưng đầu vào $x \in \row(A_m)$, mô hình gộp tĩnh hoạt động chính xác như chuyên gia thứ $m$:
+    \[
+        W_{\mathrm{merged}}(\lambda)\,x \;=\; (W_0 + \lambda \Delta W_m)\,x.
+    \]
+\end{enumerate}
+\end{theorem}
+
+\begin{proof}
+\textbf{(1) Bảo toàn chuẩn Frobenius:}
+\begin{align*}
+    \left\|\sum_{k=1}^K \Delta W_k\right\|_F^2
+    &= \tr\!\left(\left(\sum_{i=1}^K \Delta W_i\right)^\top \left(\sum_{j=1}^K \Delta W_j\right)\right) \\
+    &= \sum_{k=1}^K \|\Delta W_k\|_F^2 + \sum_{i \neq j} s^2 \tr\!\Big(A_i^\top \underbrace{B_i^\top B_j}_{=\,0} A_j\Big)
+    = \sum_{k=1}^K \|\Delta W_k\|_F^2.
+\end{align*}
+
+\textbf{(2) Phân rã SVD chính xác của tổng:} Gọi $\Delta W_k = U_k \Sigma_k V_k^\top$ là phân rã SVD rút gọn (compact SVD) của $\Delta W_k$, với $\rank(\Delta W_k) = r_k \le r$. Theo định nghĩa ảnh và không gian hàng của tích $B_k A_k$, ta có $\col(U_k) \subseteq \col(B_k)$ và $\col(V_k) \subseteq \col(A_k^\top) = \row(A_k)^\top$. Vì $B_i^\top B_j = 0$ và $A_i A_j^\top = 0$ với mọi $i \neq j$, suy ra:
+\[
+    U_i^\top U_j = 0 \quad \text{và} \quad V_i^\top V_j = 0 \qquad (\forall i \neq j).
+\]
+Đặt $U = [U_1, \dots, U_K]$, $V = [V_1, \dots, V_K]$, và $\Sigma = \operatorname{diag}(\Sigma_1, \dots, \Sigma_K)$. Khi đó $U^\top U = I$, $V^\top V = I$, và:
+\[
+    \Delta W_{\mathrm{sum}} = \sum_{k=1}^K U_k \Sigma_k V_k^\top = U \Sigma V^\top.
+\]
+Đây chính là một phân rã SVD hợp lệ của $\Delta W_{\mathrm{sum}}$. Vì vậy, các giá trị kỳ dị khác $0$ của $\Delta W_{\mathrm{sum}}$ là hợp rời của $\sigma(\Delta W_k)$, và $\rank(\Delta W_{\mathrm{sum}}) = \sum_{k=1}^K r_k = \sum_{k=1}^K \rank(\Delta W_k)$.
+
+\textbf{(3) Cổng đầu vào ngầm:} Vì $x \in \row(A_m)$, tồn tại vector $c \in \mathbb{R}^r$ sao cho $x = A_m^\top c$. Với mọi $k \neq m$, ta có $A_k x = (A_k A_m^\top) c = 0 \cdot c = 0$. Do đó:
+\[
+    W_{\mathrm{merged}}(\lambda)\,x
+    = W_0 x + \lambda s B_m A_m x + \lambda s \sum_{k \neq m} B_k \underbrace{(A_k x)}_{=\,0}
+    = (W_0 + \lambda \Delta W_m)\,x. \qedhere
+\]
+\end{proof}
+
+\begin{takeawaybox}[Ý nghĩa trực giác của Định lý~\ref{thm:biortho}]
+Chỉ phạt $B_i^\top B_j = 0$ như \texttt{OS-VDKL} cũ thì không có tính chất (2) và (3) vì mọi $A_k x$ vẫn nổ cùng lúc. Phạt trực giao \textbf{cả $A$ lẫn $B$} biến ma trận gộp $W_0 + \lambda \sum_k B_k A_k$ thành một cấu trúc \emph{không mất rank, không xung đột dấu}, và tự kích hoạt đúng chuyên gia theo hướng đặc trưng đầu vào $x$.
+\end{takeawaybox}
+
+% ----------------------------------------------------------------------------
+\subsection{Tính chất Mỏ neo Nhóm $\QbarP$ ở Pha 2}
+% ----------------------------------------------------------------------------
+
+\begin{proposition}[Bảo toàn Không Đuôi và Giảm Xung đột Mỏ neo của $\QbarP$ ở Pha 2]
+\label{prop:phase2}
+Cho $\QbarP(v) = \frac{1}{K}\sum_{k=1}^K q_k^{\mathrm{P1}}(v)$ là hỗn hợp đều của $K$ chuyên gia đóng băng sau Pha~1. Khi đó:
+\begin{enumerate}[leftmargin=*, itemsep=2pt]
+    \item \textbf{Bảo toàn tính không đuôi:} Khối lượng xác suất ngoài $\Vhead$ của $\QbarP$ thỏa $\QbarP^{\mathrm{tail}} \le \frac{\varepsilon}{1 - \varepsilon}$.
+    \item \textbf{Chặn trên chặt hơn trung bình từng chuyên gia (Tránh nổ loss khi chuyển đỉnh):} Với mọi phân phối Student $q_S$:
+    \begin{equation}
+        \KL\!\left(q_S \,\|\, \QbarP\right) \;\le\; \frac{1}{K}\sum_{k=1}^K \KL\!\left(q_S \,\|\, q_k^{\mathrm{P1}}\right),
+        \label{eq:jensen_p2}
+    \end{equation}
+    với dấu bất đẳng thức \textbf{nghiêm ngặt} bất cứ khi nào tồn tại $v \in \operatorname{supp}(q_S)$ mà $q_1^{\mathrm{P1}}(v), \dots, q_K^{\mathrm{P1}}(v)$ không bằng nhau.
+\end{enumerate}
+\end{proposition}
+
+\begin{proof}
+\textbf{(1)} Từ Định lý~\ref{thm:antitail}, $q_k^{\mathrm{P1, tail}} \le \frac{\varepsilon}{1-\varepsilon}$ với mọi $k$. Lấy trung bình theo $k$:
+\[
+    \QbarP^{\mathrm{tail}} = 1 - \sum_{v \in \Vhead} \frac{1}{K}\sum_{k=1}^K q_k^{\mathrm{P1}}(v)
+    = \frac{1}{K}\sum_{k=1}^K q_k^{\mathrm{P1, tail}} \;\le\; \frac{\varepsilon}{1 - \varepsilon}.
+\]
+
+\textbf{(2)} Vì hàm $\varphi(u) = -\log u$ là \textbf{hàm lồi chặt} trên $(0, +\infty)$, áp dụng bất đẳng thức Jensen tại từng token $v$ với trọng số đều $\frac{1}{K}$:
+\[
+    -\log\!\left(\frac{1}{K}\sum_{k=1}^K q_k^{\mathrm{P1}}(v)\right)
+    \;\le\; \frac{1}{K}\sum_{k=1}^K \big(-\log q_k^{\mathrm{P1}}(v)\big),
+\]
+và dấu bất đẳng thức là nghiêm ngặt tại mọi $v$ mà các $q_k^{\mathrm{P1}}(v)$ không đồng nhất. Cộng thêm $\log q_S(v)$ vào hai vế, nhân với $q_S(v) \ge 0$ và lấy tổng theo $v \in \mathcal{V}$:
+\begin{align*}
+    \KL(q_S \| \QbarP)
+    &= \sum_{v \in \mathcal{V}} q_S(v)\log q_S(v) + \sum_{v \in \mathcal{V}} q_S(v)\left[-\log\left(\frac{1}{K}\sum_{k=1}^K q_k^{\mathrm{P1}}(v)\right)\right] \\
+    &\le \sum_{v \in \mathcal{V}} q_S(v)\log q_S(v) + \frac{1}{K}\sum_{k=1}^K \sum_{v \in \mathcal{V}} q_S(v)\big(-\log q_k^{\mathrm{P1}}(v)\big) \\
+    &= \frac{1}{K}\sum_{k=1}^K \KL(q_S \| q_k^{\mathrm{P1}}). \qedhere
+\end{align*}
+\end{proof}
+
+\begin{takeawaybox}[Tại sao thay $p_E$ bằng $\QbarP$ ở Pha 2 giải quyết xung đột với Teacher?]
+Nếu $p_E$ chỉ là chuyên gia~1 (chỉ giữ Đỉnh~A, đặt $p_E(\text{Đỉnh B}) \approx 10^{-7}$), thì khi Teacher kéo $q_S$ học thêm Đỉnh~B, số hạng $\RKL(q_S \| p_E)$ sẽ phạt $q_S(\text{Đỉnh B})\log(10^7)$ gây xung đột nặng. Ngược lại, $\QbarP$ chứa \textbf{hợp của mọi đỉnh thật mà nhóm đã học} ($\QbarP(\text{Đỉnh B}) \ge \frac{1}{K}q_2^{\mathrm{P1}}(\text{Đỉnh B})$) nhưng vẫn chặn đuôi ở mức $\le \frac{\varepsilon}{1-\varepsilon}$!
+\end{takeawaybox}
+
+% ============================================================================
+\section{Thuật toán Chi tiết (Pha 1, Cầu nối và Pha 2)}
+\label{sec:algo}
+% ============================================================================
+
+Thuật toán~\ref{alg:bg_rkl} tóm tắt quy trình huấn luyện hoàn chỉnh, ánh xạ 1--1 sang codebase \texttt{OS\_VDKL}.
+
+\begin{algorithm}[h!]
+\caption{Chưng cất 2 Pha BG-RKL (Bi-Orthogonal Tail-Free Group Reverse-KL)}
+\label{alg:bg_rkl}
+\begin{algorithmic}[1]
+\Require Teacher $p_T$, Student nền $W_0$, dữ liệu $\mathcal{D}$, $K$ chuyên gia, $M=64$, $\rho=0.05$, $\varepsilon=10^{-4}$, $\gamma_{\max}$, $\mu$, $\lambda_{\mathrm{merge}}$, $\beta_0$.
+\Statex \textbf{--- PHA 1: Huấn luyện $K$ LoRA trên Backbone Đóng băng ---}
+\State Đóng băng $W_0$; gắn $K$ LoRA $\{(A_k, B_k)\}_{k=1}^K$ vào nửa sau các tầng (Attn + MLP) với khởi tạo trực giao hai phía ($\sigma_{\mathrm{init}} = 0.02$).
+\For{step $t = 1, \dots, T_{\mathrm{P1}}$}
+    \State Lấy batch $(x, y) \sim \mathcal{D}$; chạy Teacher (không grad) lấy logit $z_T$.
+    \State Với mỗi token hợp lệ: trích $\Vtop = \operatorname{TopK}(p_T, M=64)$, lọc $\Vhead$ theo Min-$p$ ($\rho=0.05$) và xây dựng $\pthead$ kèm thùng đuôi $\varepsilon$ theo~\eqref{eq:minp}--\eqref{eq:pthead}.
+    \State Chạy forward song song $K$ chuyên gia (\texttt{repeat\_batch}$(K)$) $\rightarrow$ $\log q_k$ toàn vocab và $\qtail$ theo~\eqref{eq:qtail}.
+    \State Tính $\gamma(t) = \gamma_{\max} \cdot \min\!\big(1, \frac{t}{0.1 T_{\mathrm{P1}}}\big)$, $\mathcal{L}_{\mathrm{RKL}}$ theo~\eqref{eq:lrkl}, $\JSD_{\mathrm{head}}$ theo~\eqref{eq:jsdhead}, và $R_{\mathrm{bi\text{-}ortho}}$ theo~\eqref{eq:biortho}.
+    \State Chạy forward điểm gộp $W_0 + \lambda_0 \sum_{k=1}^K s B_k A_k$ $\rightarrow$ tính $\mathcal{L}_{\mathrm{merged}}$ theo~\eqref{eq:lmerged}.
+    \State Cập nhật $\{(A_k, B_k)\}$ theo tổng loss $\mathcal{L}_{\mathrm{P1}} = \mathcal{L}_{\mathrm{RKL}} - \gamma(t)\JSD_{\mathrm{head}} + \mu R_{\mathrm{bi\text{-}ortho}} + \lambda_{\mathrm{merge}}\mathcal{L}_{\mathrm{merged}}$.
+\EndFor
+\State Lưu gói LoRA đóng băng $\mathcal{E}_{\mathrm{P1}} = \{(A_k^{\mathrm{P1}}, B_k^{\mathrm{P1}})\}_{k=1}^K$ (\texttt{os\_block\_lora.pt}).
+\Statex \textbf{--- CẦU NỐI: Gộp Subspace Sum ---}
+\State Với mỗi $\lambda \in \{1/K, 1/\sqrt{K}, 0.8, 1.0\}$, tính $W_{\mathrm{merged}}(\lambda) = W_0 + \lambda \sum_{k=1}^K s B_k^{\mathrm{P1}} A_k^{\mathrm{P1}}$ và đo val loss trên tập dev $\rightarrow$ chọn $\lambda^*$.
+\Statex \textbf{--- PHA 2: Tinh chỉnh Toàn tham số neo vào Hỗn hợp Nhóm $\QbarP$ ---}
+\State Khởi tạo Student $q_S \leftarrow W_{\mathrm{merged}}(\lambda^*)$; mở khóa toàn bộ tham số của $q_S$.
+\For{step $t = 1, \dots, T_{\mathrm{P2}}$}
+    \State Lấy batch $(x, y) \sim \mathcal{D}$; chạy Teacher lấy $p_T$; chạy $\mathcal{E}_{\mathrm{P1}}$ đóng băng (\texttt{no\_grad}) tính $\log \QbarP = \operatorname{logsumexp}_k(\log q_k^{\mathrm{P1}}) - \log K$.
+    \State Tính $\beta(t) = \beta_0(1 - t/T_{\mathrm{P2}})$ và cập nhật toàn tham số $q_S$ theo $\mathcal{L}_{\mathrm{P2}} = \mathcal{L}_{\mathrm{teacher}}(p_T, q_S) + \beta(t)\KL(q_S \| \QbarP)$.
+\EndFor
+\State \Return Mô hình Student đơn lẻ $q_S$ (0\% tham số thêm, 0\% độ trễ suy luận thêm).
+\end{algorithmic}
+\end{algorithm}
+
+% ============================================================================
+\section{Kế hoạch Thực nghiệm, Siêu tham số và Ablation}
+\label{sec:exp}
+% ============================================================================
+
+\subsection{Cấu hình Siêu tham số Đề xuất (Tương thích B200 \& Giao thức WASD)}
+
+Bảng~\ref{tab:hparams} trình bày bộ siêu tham số khởi điểm trên đúng 2 benchmark chuẩn của \texttt{OS\_VDKL}: \textbf{GPT-2 XL $\to$ 120M} (WASD Table~3 / Protocol B) và \textbf{Qwen2.5-Coder 7B $\to$ 1.5B} (WASD Table~8, dùng dữ liệu prompt WizardCoder + câu trả lời sinh bởi chính Teacher 7B).
+
+\begin{table}[h!]
+\centering
+\caption{Siêu tham số đề xuất cho hai cấu hình chuẩn trong \texttt{OS\_VDKL}.}
+\label{tab:hparams}
+\renewcommand{\arraystretch}{1.18}
+\small
+\begin{tabularx}{\textwidth}{l l l X}
+\toprule
+\textbf{Giai đoạn} & \textbf{Tham số} & \textbf{GPT-2 (1.5B $\to$ 0.1B)} & \textbf{Qwen2.5-Coder (7B $\to$ 1.5B)} \\
+\midrule
+\textbf{Pha 1} & $K$, tầng, modules & $K=3$, nửa sau (6/12), Attn+MLP & $K=3$, nửa sau (14/28), Attn+MLP \\
+& Rank $r$ / $\alpha_{\mathrm{lora}}$ / $\sigma_{\mathrm{init}}$ & $r=16,\; \alpha=32,\; \sigma_{\mathrm{init}}=0.02$ & $r=16,\; \alpha=64,\; \sigma_{\mathrm{init}}=0.01$ \\
+& \texttt{top\_m} $M$ / Min-$p$ $\rho$ / $\varepsilon$ & $M=64,\; \rho=0.05,\; \varepsilon=10^{-4}$ & $M=64,\; \rho=0.05,\; \varepsilon=10^{-4}$ \\
+& $\gamma_{\max}$ (warmup 10\%) & $0.5$ & $0.5$ \\
+& $\mu$ ($R_{\mathrm{bi\text{-}ortho}}$) / $\lambda_{\mathrm{merge}}$ & $\mu=0.02,\; \lambda_{\mathrm{merge}}=0.3$ & $\mu=0.02,\; \lambda_{\mathrm{merge}}=0.3$ \\
+& LR / Epochs / Temp $\tau$ & $3\times 10^{-4}$ / 5 ep / $\tau=1.0$ & $1\times 10^{-4}$ / 1 ep / $\tau=1.0$ \\
+\midrule
+\textbf{Cầu nối} & Quét $\lambda^*$ & $\{1/3,\; 1/\sqrt{3},\; 0.8,\; 1.0\}$ & $\{1/3,\; 1/\sqrt{3},\; 0.8,\; 1.0\}$ \\
+\midrule
+\textbf{Pha 2} & Init & $W_{\mathrm{merged}}(\lambda^*)$ (unfrozen) & $W_{\mathrm{merged}}(\lambda^*)$ (unfrozen) \\
+& Neo nhóm $\QbarP$ & $\beta_0=0.5$ (linear $\to 0$) & $\beta_0=0.3$ (linear $\to 0$) \\
+& LR / Warmup / Epochs & $5\times 10^{-5}$ / 5\% / 20 ep & $5\times 10^{-6}$ / 10\% / 1 ep \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\subsection{Chỉ số Chẩn đoán Bắt buộc (Kiểm chứng từng Định lý)}
+Để khẳng định mọi định lý thực sự hoạt động trong lúc chạy, ta log định kỳ 4 nhóm chỉ số sau:
+\begin{enumerate}[leftmargin=*, itemsep=2pt]
+    \item \textbf{Kiểm chứng Định lý~\ref{thm:antitail} (Không học đuôi):} Log $\qtail$ trung bình cho \emph{từng} chuyên gia $k = 1, \dots, K$ và độ lệch $\max_k \RKL_k - \min_k \RKL_k$. Kỳ vọng: $\qtail < 0.02$ trên cả $K$ chuyên gia.
+    \item \textbf{Kiểm chứng Định lý~\ref{thm:decomp} \& Mệnh đề~\ref{prop:symmetry} (Có tách đỉnh thật):} Log $\JSD_{\mathrm{head}}$ và \emph{Expert Oracle (Union pass@1)} trên HumanEval/MBPP so với trung bình từng chuyên gia. Kỳ vọng: $\JSD_{\mathrm{head}} > 0$ có ý nghĩa tại các token đa đỉnh ($|\Vhead| \ge 2$) và $\approx 0$ tại các token đơn đỉnh ($|\Vhead| = 1$).
+    \item \textbf{Kiểm chứng Định lý~\ref{thm:biortho} (Gộp không vỡ):} Log mức trực giao $\| \hat{A}_i \hat{A}_j^\top \|_F$, $\| \hat{B}_i^\top \hat{B}_j \|_F$, và hiệu suất ngay sau gộp $\Delta_{\mathrm{merge}} = \mathrm{Score}(W_{\mathrm{merged}}(\lambda^*)) - \mathrm{Mean}(\mathrm{Experts})$. Kỳ vọng: $\Delta_{\mathrm{merge}} \ge 0$ (không có Loss Barrier).
+    \item \textbf{Kiểm chứng Mệnh đề~\ref{prop:phase2} (Hiệu quả Pha 2):} So sánh $\mathrm{Score}(\text{Phase 2 Final})$ với $W_{\mathrm{merged}}(\lambda^*)$ và với mốc đối chứng chỉ neo 1 chuyên gia $p_E$.
+\end{enumerate}
+
+\subsection{Ma trận Ablation Tối giản (Chặn đứng Phản biện Reviewer 2)}
+\begin{table}[h!]
+\centering
+\caption{Ma trận thực nghiệm bóc tách (Ablation Study) chứng minh vai trò của từng thành phần.}
+\label{tab:ablation}
+\renewcommand{\arraystretch}{1.15}
+\small
+\begin{tabularx}{\textwidth}{l X l}
+\toprule
+\textbf{Biến thể Ablation} & \textbf{Thay đổi so với BG-RKL đầy đủ} & \textbf{Giả thuyết kiểm chứng} \\
+\midrule
+(A1) Single-LoRA ($K=1$, rank $Kr$) & 1 LoRA cùng tổng số tham số ($r'=48$), rồi Pha~2 & Chứng minh lợi ích đến từ chia-để-trị nhóm, không chỉ do rank lớn. \\
+(A2) Không Min-$p$ / Không $\qtail$ & Bỏ lọc Min-$p$ và thùng đuôi $\varepsilon$ & Kiểm chứng Định lý~\ref{thm:antitail}: không có nó sẽ xuất hiện chuyên gia học đuôi. \\
+(A3) Chỉ $B$-ortho (như \texttt{OS-VDKL}) & Bỏ số hạng $\| \hat{A}_i \hat{A}_j^\top \|_F^2$ & Kiểm chứng Định lý~\ref{thm:biortho}: trực giao hai phía vượt trội khi gộp. \\
+(A4) TIES Merge vs. Subspace Sum & Dùng TIES thay cho $W_0 + \lambda^* \sum \Delta W_k$ & Chứng minh Subspace Sum trên không gian trực giao thắng TIES. \\
+(A5) Bỏ chốt $\lambda_{\mathrm{merge}}$ & Đặt $\lambda_{\mathrm{merge}} = 0$ trong Pha~1 & Đo chính xác mức giảm Loss Barrier nhờ chốt hiệu chỉnh điểm gộp. \\
+(A6) Pha~2 neo $p_E$ đơn lẻ vs. $\QbarP$ & Thay $\QbarP$ bằng 1 best expert $p_E$ & Kiểm chứng Mệnh đề~\ref{prop:phase2}: hỗn hợp nhóm giảm xung đột Pha~2. \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\end{document}

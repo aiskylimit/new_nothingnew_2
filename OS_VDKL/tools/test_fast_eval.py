@@ -119,9 +119,35 @@ def test_eval_gpt2_helpers_and_cache():
         assert _is_cached(td, expected_dev_num=10000)
 
 
+def test_prepare_model_for_vllm_safetensors_repair():
+    try:
+        from safetensors.torch import load_file, save_file
+    except ImportError:
+        return
+    from tools.eval_gpt2_vllm import _prepare_model_for_vllm
+
+    with tempfile.TemporaryDirectory() as td:
+        src = os.path.join(td, "init-gpt2-120M")
+        tmp = os.path.join(td, "tmp")
+        os.makedirs(src)
+        w = torch.randn(16, 8)
+        save_file({"lm_head.weight": w, "transformer.ln_f.weight": torch.ones(8)}, os.path.join(src, "model.safetensors"))
+        with open(os.path.join(src, "config.json"), "w") as f:
+            json.dump({"model_type": "gpt2"}, f)
+
+        fixed = _prepare_model_for_vllm(src, tmp)
+        assert fixed != src
+        assert os.path.isfile(os.path.join(fixed, ".ready"))
+        assert os.path.isfile(os.path.join(fixed, "config.json"))
+        reloaded = load_file(os.path.join(fixed, "model.safetensors"), device="cpu")
+        assert "transformer.wte.weight" in reloaded
+        assert torch.equal(reloaded["transformer.wte.weight"], w)
+
+
 if __name__ == "__main__":
     test_incremental_state_matches_reference()
     test_fast_hf_processor_bit_exact()
     test_vllm_v1_processor_batch_updates()
     test_eval_gpt2_helpers_and_cache()
+    test_prepare_model_for_vllm_safetensors_repair()
     print("ALL FAST EVAL TESTS PASSED")
