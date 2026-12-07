@@ -43,7 +43,7 @@ EVAL_MAX_LENGTH="${EVAL_MAX_LENGTH:-256}"
 RUN_EVAL="${RUN_EVAL:-1}"
 
 # Default starts with lr_u=0.5; override e.g. LR_U_VALUES="0.5 1.0" to sweep.
-LR_U_VALUES="${LR_U_VALUES:-0.5}"
+LR_U_VALUES="${LR_U_VALUES:-0.5 1.0}"
 
 TRAIN_ARGS=(
     --model_name "$MODEL_NAME"
