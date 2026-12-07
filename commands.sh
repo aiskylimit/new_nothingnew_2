@@ -1,6 +1,6 @@
 #1 +10
 #log
-#v2
+#v1
 
 # sleep 15
 kill -9 287564
@@ -38,8 +38,8 @@ export NCCL_DEBUG=WARN
 # cd ./MRL-text
 # bash ./project_commands.sh
 
-# cd ./opsd
-# bash ./project_commands.sh
+cd ./opsd
+bash ./project_commands.sh
 
 # cd ./adfp
 # bash ./project_commands.sh
