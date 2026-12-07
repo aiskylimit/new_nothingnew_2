@@ -27,7 +27,7 @@ class CATAttentionTest(unittest.TestCase):
                 layer = SimpleNamespace(layer_idx=index, num_key_value_groups=1, training=False)
                 _attention(layer, qk, qk, values, mask, scaling=1.0)
         record = cs.serialize_cat_stats(stats, 2, 0.1, cat_last4=True)
-        self.assertEqual(record["rho"], 0.8)
+        self.assertEqual(record["rho"], 0.5)
         self.assertEqual(record["transport_layers_1based"], [4, 5, 6, 7])
         for row in record["layers"]:
             self.assertGreater(row["reference_attention_mass_before"], 0)
@@ -50,7 +50,7 @@ class CATAttentionTest(unittest.TestCase):
         routing = routing / z.clamp_min(1e-12)
         d = a * donors * (z.squeeze(-1) > 1e-12) * prediction[:, None, :, None]
         total = d.sum(-1, keepdim=True)
-        cap = 0.8 * (a * ref).sum(-1, keepdim=True)
+        cap = 0.5 * (a * ref).sum(-1, keepdim=True)
         d = d * (cap / torch.where(total > 0, total, 1)).clamp_max(1)
         expected = original.clone()
         expected[..., keys[0]] = a - d + (d.unsqueeze(-1) * routing).sum(-2)
@@ -66,14 +66,14 @@ class CATAttentionTest(unittest.TestCase):
         self.assertGreater(probs[0, 0, 1, 3], original[0, 0, 1, 3])
         self.assertEqual(moved[0, 0, 2], 0)
 
-    def test_transport_respects_eighty_percent_reference_cap(self):
+    def test_transport_respects_fifty_percent_reference_cap(self):
         probs = torch.tensor([[[[0.9, 0.1]]]])
         moved = transport_reference(
             probs, torch.tensor([[0, 1]]), torch.tensor([[0.0, 1.0]]),
             torch.tensor([[True, False]]), torch.tensor([[True, True]]), torch.tensor([[True]]),
         )
-        torch.testing.assert_close(probs, torch.tensor([[[[0.1, 0.9]]]]), atol=1e-6, rtol=0)
-        torch.testing.assert_close(moved, torch.tensor([[[0.8]]]), atol=1e-6, rtol=0)
+        torch.testing.assert_close(probs, torch.tensor([[[[0.4, 0.6]]]]), atol=1e-6, rtol=0)
+        torch.testing.assert_close(moved, torch.tensor([[[0.5]]]), atol=1e-6, rtol=0)
 
     def test_donor_can_receive_and_negligible_receiver_mass_is_ignored(self):
         probs = torch.tensor([[[[0.7, 0.3], [1.0, 1e-13]]]])
@@ -82,11 +82,11 @@ class CATAttentionTest(unittest.TestCase):
             probs, torch.tensor([[0, 1]]), torch.tensor([[0.0, 1.0]]),
             torch.tensor([[True, True]]), torch.tensor([[True, True]]), torch.tensor([[True, True]]), stats=stats[0],
         )
-        torch.testing.assert_close(probs, torch.tensor([[[[0.0, 1.0], [1.0, 1e-13]]]]), atol=0, rtol=1e-6)
-        torch.testing.assert_close(moved, torch.tensor([[[0.7, 0.0]]]), atol=0, rtol=1e-6)
+        torch.testing.assert_close(probs, torch.tensor([[[[0.2, 0.8], [1.0, 1e-13]]]]), atol=0, rtol=1e-6)
+        torch.testing.assert_close(moved, torch.tensor([[[0.5, 0.0]]]), atol=0, rtol=1e-6)
         self.assertEqual(stats[0, cs.DONORS], 4)
         self.assertEqual(stats[0, cs.INFEASIBLE], 3)
-        self.assertAlmostEqual(stats[0, cs.GAIN].item(), 0.7, places=6)
+        self.assertAlmostEqual(stats[0, cs.GAIN].item(), 0.5, places=6)
         self.assertAlmostEqual(stats[0, cs.REF_ERROR].item(), 0.0, places=6)
 
     @torch.no_grad()
