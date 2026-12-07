@@ -1,4 +1,4 @@
-#2 -f-/mnt/local/aiskylimit_new_nothingnew_2/VLM_Embed_Gvendi/MMEB-evaloutputs-json/ +a
+#2 -0-20 +a
 #OS_VDKL
 #v1
 
@@ -30,8 +30,8 @@ export NCCL_DEBUG=WARN
 # JSON_FILTER_DESTINATION="${JSON_FILTER_DESTINATION:-./MMEB-evaloutputs-json}"
 # python json_filter.py ./MMEB-eval_outputs "${JSON_FILTER_DESTINATION}" --overwrite
 
-cd ./OS_VDKL
-OS_VDKL_GPU_IDS=6,7 bash ./project_commands.sh
+# cd ./OS_VDKL
+# OS_VDKL_GPU_IDS=6,7 bash ./project_commands.sh
 # bash ./project_commands_qwen_coder.sh
 
 # cd ./MRL-text
