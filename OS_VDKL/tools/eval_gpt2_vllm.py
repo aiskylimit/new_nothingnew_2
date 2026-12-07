@@ -498,7 +498,7 @@ def main() -> None:
     parser.add_argument("--backend", choices=["auto", "vllm", "hf"], default="auto")
     parser.add_argument("--gpu-ids", default=None, help="Comma-separated GPU IDs (default: CUDA_VISIBLE_DEVICES)")
     parser.add_argument("--dtype", choices=["float16", "bfloat16", "float32"], default="float16")
-    parser.add_argument("--gpu-memory-utilization", type=float, default=0.80)
+    parser.add_argument("--gpu-memory-utilization", type=float, default=0.60)
     parser.add_argument("--max-num-seqs", type=int, default=512)
     parser.add_argument("--hf-batch-size", type=int, default=256)
     parser.add_argument("--rouge-workers", type=int, default=8)
