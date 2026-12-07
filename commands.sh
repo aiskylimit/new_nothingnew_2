@@ -1,6 +1,6 @@
-#1 +10
-#log
-#v1
+#3
+#opsd2048-seed43
+#v2
 
 # sleep 15
 kill -9 287564
