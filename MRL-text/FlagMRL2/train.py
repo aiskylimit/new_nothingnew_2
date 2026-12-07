@@ -14,7 +14,6 @@ if __package__ in {None, ""}:
 
 import numpy as np
 import torch
-from tqdm import tqdm
 from transformers import AutoModel
 
 from FlagMRL2.config import MODEL_CONFIGS
@@ -199,9 +198,8 @@ def train(args):
     with (output_dir / "training_metrics.jsonl").open("w") as log:
         for epoch in range(args.epochs):
             model.train()
-            progress = tqdm(loader, desc=f"Epoch {epoch + 1}/{args.epochs}")
             loss_sum, batches, skipped_steps = 0.0, 0, 0
-            for batch in progress:
+            for batch in loader:
                 if batch["anchor"]["input_ids"].size(0) < 2:
                     continue
                 global_step += 1
@@ -272,12 +270,6 @@ def train(args):
                         values.get("hsd/u_step_delta", 0.0),
                         dim_str,
                     )
-                progress.set_postfix({
-                    "loss": f"{values['loss']:.4f}",
-                    "hsd": f"{values.get('hsd/loss_total', 0.0):.4f}",
-                    "u_delta": f"{values.get('hsd/u_step_delta', 0.0):.4f}",
-                    "u_eye": f"{values.get('hsd/u_from_eye', 0.0):.3f}",
-                })
 
             log.flush()
             logger.info("Saving checkpoint for epoch %d; stack traces every 120s if saving stalls", epoch + 1)

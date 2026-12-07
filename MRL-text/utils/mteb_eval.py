@@ -10,6 +10,7 @@ from time import perf_counter
 
 # Limit OpenBLAS thread contention during MTEB Classification (sklearn LogisticRegression).
 os.environ.setdefault("OPENBLAS_NUM_THREADS", "8")
+os.environ.setdefault("TQDM_DISABLE", "1")
 
 import numpy as np
 import torch
