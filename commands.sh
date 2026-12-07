@@ -1,9 +1,9 @@
-#1 +10
-#log
-#v2
+#1 +50
+#opsd2048-seed43
+#v1
 
 # sleep 15
-kill -9 257614
+# kill -9 257614
 nvidia-smi
 
 #2 -f-/mnt/local/aiskylimit_new_nothingnew_2/OS_VDKL/results/ +a
@@ -38,8 +38,8 @@ export NCCL_DEBUG=WARN
 # cd ./MRL-text
 # bash ./project_commands.sh
 
-# cd ./opsd
-# bash ./project_commands.sh
+cd ./opsd
+bash ./project_commands.sh
 
 # cd ./adfp
 # bash ./project_commands.sh
