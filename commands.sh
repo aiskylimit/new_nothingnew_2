@@ -1,6 +1,6 @@
-#2 -f-/mnt/local/aiskylimit_new_nothingnew_2/VLM_Embed_Gvendi/MMEB-evaloutputs-json/ +a
-#MRL
-#v1
+#3
+#log
+#v2
 
 # sleep 15
 nvidia-smi
