@@ -174,7 +174,12 @@ case "${METHOD}" in
             --save_steps "${OPSD_SAVE_STEPS}"
             --logging_steps 2
         )
-        if [[ "${CAT_LAST4:-0}" == "1" ]]; then
+        if [[ "${CAT_LAST8:-0}" == "1" && "${CAT_LAST4:-0}" == "1" ]]; then
+            echo "Choose only one of CAT_LAST4 and CAT_LAST8." >&2
+            exit 2
+        elif [[ "${CAT_LAST8:-0}" == "1" ]]; then
+            METHOD_ARGS+=(--cat_last8)
+        elif [[ "${CAT_LAST4:-0}" == "1" ]]; then
             METHOD_ARGS+=(--cat_last4)
         elif [[ "${CAT:-0}" == "1" ]]; then
             METHOD_ARGS+=(--cat)

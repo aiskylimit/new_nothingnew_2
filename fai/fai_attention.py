@@ -34,7 +34,7 @@ class _State:
     nonpadding: torch.Tensor | None = None
     cat_stats: torch.Tensor | None = None
     fai_last4: bool = False
-    cat_last4: bool = False
+    cat_last_layers: int = 0
     mask_start: int = 0
 
 
@@ -55,7 +55,7 @@ def _attention(module, query, key, value, attention_mask, scaling, dropout=0.0, 
     candidates = torch.empty_like(state.eligible)
     cat = state.grounding is not None
     apply_cat = cat and state.previous is not None and (
-        not state.cat_last4 or module.layer_idx >= state.mask_start
+        not state.cat_last_layers or module.layer_idx >= state.mask_start
     )
     apply_fai = state.previous is not None and not cat and (
         not state.fai_last4 or module.layer_idx >= state.mask_start
@@ -140,12 +140,13 @@ AttentionMaskInterface.register(_BACKEND, eager_mask)
 
 @contextmanager
 def teacher_fai(config, reference, teacher_mask, prompt_length, valid_completion, strength, collect_stats=False,
-                answer_mask=None, question_mask=None, fai_last4=False, cat_last4=False):
+                answer_mask=None, question_mask=None, fai_last4=False, cat_last4=False, cat_last_layers=0):
     """Bind fresh masks for one detached teacher call and restore the student backend."""
     if question_mask is not None and fai_last4:
         raise ValueError("CAT and fai_last4 cannot be used together.")
-    if cat_last4 and question_mask is None:
-        raise ValueError("CAT last4 requires a question mask.")
+    cat_last_layers = cat_last_layers or (4 if cat_last4 else 0)
+    if cat_last_layers and question_mask is None:
+        raise ValueError("Layer-limited CAT requires a question mask.")
     if torch.is_grad_enabled():
         raise RuntimeError("FAI must run in a detached teacher forward.")
     reference = F.pad(reference, (0, valid_completion.shape[1]), value=False)
@@ -172,7 +173,8 @@ def teacher_fai(config, reference, teacher_mask, prompt_length, valid_completion
             stats[:, index] = mask.sum()
         stats_masks = reference, answer, reasoning, eligible & active, position, position.new_tensor(fs.EDGES)
     state = _State(eligible, threshold, prediction, stats=stats, stats_masks=stats_masks,
-                   fai_last4=fai_last4, cat_last4=cat_last4, mask_start=max(0, config.num_hidden_layers - 4))
+                   fai_last4=fai_last4, cat_last_layers=cat_last_layers,
+                   mask_start=max(0, config.num_hidden_layers - (cat_last_layers or 4)))
     if question_mask is not None:
         if collect_stats:
             state.cat_stats = cs.empty_cat_stats(config.num_hidden_layers, reference.device)

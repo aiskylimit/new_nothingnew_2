@@ -66,7 +66,7 @@ The training and evaluation workflow does not access hosted models, datasets, ex
 bash project_commands.sh
 ```
 
-This prepares missing datasets, trains FAI-OPSD on Qwen3-4B with seed 42, then evaluates the saved checkpoints sequentially on AIME25, AIME26, and HMMT25. Training uses GPUs `0,1,2,3`, and each evaluation uses the same four GPUs (`TP=4`). Use `--model 1.7b` to select Qwen3-1.7B instead. Pass the `Training output:` directory as the only argument to skip training and evaluate an existing run. `math-verify==0.8.0` is pinned in `environment.yml` and used to grade all benchmarks including HMMT25.
+This prepares missing datasets, trains FAI-OPSD on Qwen3-4B with seed 42, then evaluates the saved checkpoints sequentially on AIME25, AIME26, and HMMT25. Training uses GPUs `0,1`, and each evaluation uses the same two GPUs (`TP=2`). Use `--model 1.7b` to select Qwen3-1.7B instead. Pass the `Training output:` directory as the only argument to skip training and evaluate an existing run. `math-verify==0.8.0` is pinned in `environment.yml` and used to grade all benchmarks including HMMT25.
 
 ## Experiment Settings
 
@@ -111,6 +111,8 @@ This copy trains FAI-OPSD on Qwen3 with each problem's own solution. The detache
 Use `--fai_last4` to apply that same teacher-only mask only in the final four layers. Candidates are still computed in every layer: the first active layer uses candidates from its preceding layer (`l` selects tokens for `l+1`). For a 28-layer model, indices 24–27 (layers 25–28) are active. The default remains full FAI with lambda 5.0; `FAI_LAMBDA` can still override lambda. CAT cannot be combined with `--fai_last4`. The mode is recorded in `fai_stats.jsonl` as `fai_last4` and `mask_layers_1based`.
 
 Use `bash fai/project_commands.sh --cat_last4` for CAT v2 transport only in the teacher's final four layers (33–36 on the default Qwen3-4B), with lambda 5.0 by default. Grounding and donor candidates are still computed from preceding layers; `--cat` alone keeps full CAT with lambda 1.0. `cat_stats.jsonl` records `transport_layers_1based` and `cat_enabled_here`, and the trainer prints separate `cat/mean_*_last4` averages over enabled layers.
+
+Use `bash fai/project_commands.sh --cat_last8` for the final eight layers (29–36 on Qwen3-4B), with the same lambda 5.0 default and `cat/mean_*_last8` averages. The default training rollout cap is 2048 tokens and CAT uses rho 0.5.
 
 Server commands (run after provisioning the environment, models, and datasets):
 

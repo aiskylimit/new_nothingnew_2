@@ -11,6 +11,14 @@ from fai_attention import _attention
 
 
 class CATAttentionTest(unittest.TestCase):
+    def test_cat_last8_layer_metadata(self):
+        stats = cs.empty_cat_stats(36, "cpu")
+        stats[:, cs.EXAMPLES] = 1
+        record = cs.serialize_cat_stats(stats, 2, 5.0, cat_last_layers=8)
+        self.assertEqual(record["transport_layers_1based"], list(range(29, 37)))
+        self.assertEqual(record["cat_last_layers"], 8)
+        self.assertFalse(record["cat_last4"])
+
     @torch.no_grad()
     def test_cat_last4_transports_only_in_final_four_layers(self):
         config = SimpleNamespace(_attn_implementation="eager", num_hidden_layers=7)
