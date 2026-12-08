@@ -31,7 +31,7 @@ from utils.data_preparation import (
 )
 from utils.model_paths import resolve_local_model
 from utils.scheduling import add_scheduler_args, build_scheduler, validate_scheduler_args
-from utils.mteb_eval import add_eval_args, evaluation_dims, format_duration, log_eval_summary, validate_eval_args
+from utils.mteb_eval import add_eval_args, evaluation_dims, log_eval_summary, log_train_summary, validate_eval_args
 
 
 def validate_args(args):
@@ -150,11 +150,16 @@ def train(args):
     logger.info("Projection shape: %s | precision: %s | warmup: %d/%d steps",
                 tuple(model.projector.proj_head.shape), precision, warmup_steps, total_steps)
     optimizer_steps = skipped_steps = 0
+    total_samples = total_batches = 0
+    train_step_seconds = 0.0
+    if device.type == "cuda":
+        torch.cuda.reset_peak_memory_stats(device)
     train_start = perf_counter()
     with (output_dir / "training_metrics.jsonl").open("w") as log:
         for epoch in range(args.epochs):
             model.train()
             loss_sum = 0.0
+            epoch_start = perf_counter()
             for batch_index, batch in enumerate(loader, 1):
                 optimizer.zero_grad(set_to_none=True)
                 first, second = batch_inputs(batch, 1, device), batch_inputs(batch, 2, device)
@@ -186,15 +191,23 @@ def train(args):
                               grad_norm=float(grad_norm) if torch.isfinite(grad_norm) else None)
                 log.write(json.dumps(values) + "\n")
                 loss_sum += values["loss"]
+                total_batches += 1
+                total_samples += q.size(0)
                 if batch_index % args.log_every == 0:
                     log.flush()
                     logger.info("epoch=%d batch=%d loss=%.6f lr=%.3g updates=%d skipped=%d",
                                 epoch + 1, batch_index, values["loss"], values["lr"], optimizer_steps, skipped_steps)
+            if device.type == "cuda":
+                torch.cuda.synchronize(device)
+            train_step_seconds += perf_counter() - epoch_start
             log.flush()
             model.save_pretrained(output_dir, tokenizer)
             logger.info("Epoch %d | mean_loss=%.6f | saved %s", epoch + 1, loss_sum / len(loader), output_dir)
+    if device.type == "cuda":
+        torch.cuda.synchronize(device)
     train_seconds = perf_counter() - train_start
-    logger.info("Total training time: %s", format_duration(train_seconds))
+    log_train_summary(logger, device, train_seconds, total_samples, total_batches,
+                      output_dir=output_dir, step_seconds=train_step_seconds)
     if args.run_eval:
         from SpecMRL.eval import evaluate_model
 

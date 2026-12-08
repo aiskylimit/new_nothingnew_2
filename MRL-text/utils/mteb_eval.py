@@ -297,6 +297,51 @@ def format_duration(seconds):
     return f"{seconds:.2f}s ({seconds / 60.0:.2f} min)"
 
 
+def log_train_summary(logger, device, train_seconds, total_samples, total_batches, output_dir=None, *, step_seconds=None):
+    """Log total training duration, average throughput (it/s and samples/s), and peak CUDA VRAM."""
+    if device.type == "cuda":
+        torch.cuda.synchronize(device)
+        peak_alloc_mb = torch.cuda.max_memory_allocated(device) / (1024.0 ** 2)
+        peak_reserved_mb = torch.cuda.max_memory_reserved(device) / (1024.0 ** 2)
+    else:
+        peak_alloc_mb = None
+        peak_reserved_mb = None
+
+    measure_seconds = float(train_seconds if step_seconds is None else step_seconds)
+    safe_seconds = max(measure_seconds, 1e-9)
+    iters_per_sec = float(total_batches) / safe_seconds
+    samples_per_sec = float(total_samples) / safe_seconds
+
+    logger.info("Total training time: %s (pure train steps: %s)",
+                format_duration(train_seconds), format_duration(measure_seconds))
+    logger.info(
+        "Avg training speed: %.2f it/s | Throughput: %.2f samples/s (total_iters=%d, total_samples=%d)",
+        iters_per_sec, samples_per_sec, int(total_batches), int(total_samples),
+    )
+    if peak_alloc_mb is not None:
+        logger.info(
+            "Peak training VRAM: allocated=%.2f GB (%.1f MB) | reserved=%.2f GB (%.1f MB)",
+            peak_alloc_mb / 1024.0, peak_alloc_mb,
+            peak_reserved_mb / 1024.0, peak_reserved_mb,
+        )
+    else:
+        logger.info("Peak training VRAM: N/A (CPU)")
+
+    summary = {
+        "total_train_seconds": round(float(train_seconds), 2),
+        "train_step_seconds": round(measure_seconds, 2),
+        "total_iterations": int(total_batches),
+        "total_samples": int(total_samples),
+        "iterations_per_sec": round(iters_per_sec, 2),
+        "samples_per_sec": round(samples_per_sec, 2),
+        "peak_vram_allocated_mb": round(peak_alloc_mb, 2) if peak_alloc_mb is not None else None,
+        "peak_vram_reserved_mb": round(peak_reserved_mb, 2) if peak_reserved_mb is not None else None,
+    }
+    if output_dir is not None:
+        write_json(Path(output_dir) / "training_summary.json", summary)
+    return summary
+
+
 def log_eval_summary(logger, eval_results, eval_seconds):
     """Log eval duration and overall x100 scores into a training logger."""
     logger.info("Total eval time: %s", format_duration(eval_seconds))

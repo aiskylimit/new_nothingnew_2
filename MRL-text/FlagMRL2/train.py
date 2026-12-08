@@ -24,7 +24,7 @@ from utils.data_preparation import (
     DATASET_NAME, add_training_data_args, batch_inputs, build_train_loader, validate_training_data_args,
 )
 from utils.model_paths import resolve_local_model
-from utils.mteb_eval import add_eval_args, format_duration, log_eval_summary, validate_eval_args
+from utils.mteb_eval import add_eval_args, log_eval_summary, log_train_summary, validate_eval_args
 from utils.scheduling import add_scheduler_args, build_scheduler, validate_scheduler_args
 
 
@@ -196,11 +196,16 @@ def train(args):
 
     global_step = 0
     optimizer_steps = 0
+    total_samples = 0
+    train_step_seconds = 0.0
+    if device.type == "cuda":
+        torch.cuda.reset_peak_memory_stats(device)
     train_start = perf_counter()
     with (output_dir / "training_metrics.jsonl").open("w") as log:
         for epoch in range(args.epochs):
             model.train()
             loss_sum, batches, skipped_steps = 0.0, 0, 0
+            epoch_start = perf_counter()
             for batch in loader:
                 if batch["anchor"]["input_ids"].size(0) < 2:
                     continue
@@ -250,6 +255,7 @@ def train(args):
                 log.write(json.dumps(values) + "\n")
                 loss_sum += values["loss"]
                 batches += 1
+                total_samples += e_q.size(0)
                 if batches % args.log_every == 0:
                     log.flush()
                     logger.info(
@@ -278,6 +284,9 @@ def train(args):
                         dim_str,
                     )
 
+            if device.type == "cuda":
+                torch.cuda.synchronize(device)
+            train_step_seconds += perf_counter() - epoch_start
             log.flush()
             logger.info("Saving checkpoint for epoch %d; stack traces every 120s if saving stalls", epoch + 1)
             faulthandler.dump_traceback_later(120, repeat=True)
@@ -288,8 +297,11 @@ def train(args):
             logger.info("Epoch %d complete | mean_loss=%.6f | skipped optimizer steps=%d | saved %s",
                         epoch + 1, loss_sum / max(batches, 1), skipped_steps, output_dir)
 
+    if device.type == "cuda":
+        torch.cuda.synchronize(device)
     train_seconds = perf_counter() - train_start
-    logger.info("Total training time: %s", format_duration(train_seconds))
+    log_train_summary(logger, device, train_seconds, total_samples, global_step,
+                      output_dir=output_dir, step_seconds=train_step_seconds)
 
     if args.run_eval:
         from FlagMRL2.eval import evaluate_model
