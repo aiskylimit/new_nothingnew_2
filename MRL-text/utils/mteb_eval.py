@@ -585,6 +585,16 @@ def evaluate(checkpoint_dir=None, *, method="mrl", model_name=None, model_key=No
         pooling = model.embedding_pooling
     elif method == "spec_mrl" or configuration.get("loss_type") == "spec_mrl":
         raise ValueError("SpecMRL evaluation requires a checkpoint with spec_config.json and projection state.")
+    elif checkpoint and (checkpoint / "flagmrl3_config.json").is_file():
+        from FlagMRL3.model import FlagMRL3TextModel
+
+        model = FlagMRL3TextModel.from_pretrained(checkpoint, local_files_only=True)
+        source = str(checkpoint)
+        pooling = pooling or model.embedding_pooling
+        if matryoshka_dims is None:
+            matryoshka_dims = model.basis.m_dims
+    elif (checkpoint and method == "flag_mrl_3") or configuration.get("method") == "flag_mrl_3":
+        raise ValueError("FlagMRL-3 evaluation requires a checkpoint with flagmrl3_config.json and flagmrl3_basis.pt.")
     elif checkpoint and (checkpoint / "flagmrl2_config.json").is_file():
         from FlagMRL2.model import FlagMRL2TextModel
 
