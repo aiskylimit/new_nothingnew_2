@@ -1,5 +1,5 @@
-#2 -0-20 +a
-#MRL
+#1 +120
+#BORD
 #v2
 
 # sleep 15
@@ -30,16 +30,16 @@ export NCCL_DEBUG=WARN
 # JSON_FILTER_DESTINATION="${JSON_FILTER_DESTINATION:-./MMEB-evaloutputs-json}"
 # python json_filter.py ./MMEB-eval_outputs "${JSON_FILTER_DESTINATION}" --overwrite
 
-# cd ./BORD
-# OS_VDKL_GPU_IDS=6,7 bash ./project_commands.sh
+cd ./BORD
+OS_VDKL_GPU_IDS=6,7 bash ./project_commands.sh
 # bash ./project_commands_qwen_coder.sh
 
 # cd ./OS_VDKL
 # VLLM_WORKER_MULTIPROC_METHOD=spawn OS_VDKL_GPU_IDS=6,7 bash ./project_commands.sh
 # bash ./project_commands_qwen_coder.sh
 
-cd ./MRL-text
-bash ./project_commands.sh
+# cd ./MRL-text
+# bash ./project_commands.sh
 
 # cd ./opsd
 # bash ./project_commands.sh
