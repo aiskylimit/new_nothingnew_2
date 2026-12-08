@@ -5,6 +5,7 @@ import math
 from pathlib import Path
 import random
 import sys
+from time import perf_counter
 
 if __package__ in {None, ""}:
     sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
@@ -12,7 +13,7 @@ if __package__ in {None, ""}:
 import numpy as np
 import torch
 
-from utils.mteb_eval import add_eval_args, validate_eval_args
+from utils.mteb_eval import add_eval_args, log_eval_summary, log_train_summary, validate_eval_args
 from utils.model_paths import resolve_local_model
 from utils.scheduling import add_scheduler_args, build_scheduler, validate_scheduler_args
 from transformers import AutoModel
@@ -139,10 +140,16 @@ def train(args):
                      "torch_version": str(torch.__version__)}
     (output_dir / "training_config.json").write_text(json.dumps(configuration, indent=2) + "\n")
     optimizer_steps = 0
+    total_samples = total_batches = 0
+    train_step_seconds = 0.0
+    if device.type == "cuda":
+        torch.cuda.reset_peak_memory_stats(device)
+    train_start = perf_counter()
     with (output_dir / "training_metrics.jsonl").open("w") as log:
         for epoch in range(args.epochs):
             model.train()
             loss_sum, batches, skipped_steps = 0.0, 0, 0
+            epoch_start = perf_counter()
             for batch in loader:
                 optimizer.zero_grad(set_to_none=True)
                 first_inputs = batch_inputs(batch, 1, device)
@@ -186,23 +193,36 @@ def train(args):
                 log.write(json.dumps(values) + "\n")
                 loss_sum += values["loss"]
                 batches += 1
+                total_batches += 1
+                total_samples += first_inputs["input_ids"].size(0)
                 if batches % args.log_every == 0:
                     log.flush()
                     logger.info("epoch=%d batch=%d loss=%.6f lr=%.3g optimizer_steps=%d skipped=%d",
                                 epoch + 1, batches, values["loss"], values["lr"], optimizer_steps, skipped_steps)
+            if device.type == "cuda":
+                torch.cuda.synchronize(device)
+            train_step_seconds += perf_counter() - epoch_start
             log.flush()
             model.save_pretrained(output_dir)
             tokenizer.save_pretrained(output_dir)
             logger.info("Epoch %d complete | mean_loss=%.6f | skipped optimizer steps=%d | saved %s",
                         epoch + 1, loss_sum / max(batches, 1), skipped_steps, output_dir)
-            if args.run_eval and epoch + 1 == args.epochs:
-                from ESE.eval import evaluate_model
-                optimizer.zero_grad(set_to_none=True)
-                logger.info("Evaluating final epoch %d", epoch + 1)
-                evaluate_model(encoder, tokenizer, dims, output_dir, epoch=epoch + 1,
-                               eval_tasks=args.eval_tasks, eval_splits=args.eval_splits,
-                               eval_languages=args.eval_languages, batch_size=args.eval_batch_size,
-                               max_length=args.eval_max_length, seed=args.seed, eval_data_dir=args.eval_data_dir)
+    if device.type == "cuda":
+        torch.cuda.synchronize(device)
+    train_seconds = perf_counter() - train_start
+    log_train_summary(logger, device, train_seconds, total_samples, total_batches,
+                      output_dir=output_dir, step_seconds=train_step_seconds)
+    if args.run_eval:
+        from ESE.eval import evaluate_model
+        optimizer.zero_grad(set_to_none=True)
+        logger.info("Evaluating final epoch %d", args.epochs)
+        eval_start = perf_counter()
+        eval_results = evaluate_model(encoder, tokenizer, dims, output_dir, epoch=args.epochs,
+                                      eval_tasks=args.eval_tasks, eval_splits=args.eval_splits,
+                                      eval_languages=args.eval_languages, batch_size=args.eval_batch_size,
+                                      max_length=args.eval_max_length, seed=args.seed, eval_data_dir=args.eval_data_dir,
+                                      eval_precision=args.eval_precision)
+        log_eval_summary(logger, eval_results, perf_counter() - eval_start)
     return model
 
 

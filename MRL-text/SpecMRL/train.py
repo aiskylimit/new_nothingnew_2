@@ -13,6 +13,7 @@ import math
 from pathlib import Path
 import random
 import sys
+from time import perf_counter
 
 if __package__ in {None, ""}:
     sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
@@ -30,7 +31,7 @@ from utils.data_preparation import (
 )
 from utils.model_paths import resolve_local_model
 from utils.scheduling import add_scheduler_args, build_scheduler, validate_scheduler_args
-from utils.mteb_eval import add_eval_args, evaluation_dims, validate_eval_args
+from utils.mteb_eval import add_eval_args, evaluation_dims, log_eval_summary, log_train_summary, validate_eval_args
 
 
 def validate_args(args):
@@ -149,10 +150,16 @@ def train(args):
     logger.info("Projection shape: %s | precision: %s | warmup: %d/%d steps",
                 tuple(model.projector.proj_head.shape), precision, warmup_steps, total_steps)
     optimizer_steps = skipped_steps = 0
+    total_samples = total_batches = 0
+    train_step_seconds = 0.0
+    if device.type == "cuda":
+        torch.cuda.reset_peak_memory_stats(device)
+    train_start = perf_counter()
     with (output_dir / "training_metrics.jsonl").open("w") as log:
         for epoch in range(args.epochs):
             model.train()
             loss_sum = 0.0
+            epoch_start = perf_counter()
             for batch_index, batch in enumerate(loader, 1):
                 optimizer.zero_grad(set_to_none=True)
                 first, second = batch_inputs(batch, 1, device), batch_inputs(batch, 2, device)
@@ -184,21 +191,34 @@ def train(args):
                               grad_norm=float(grad_norm) if torch.isfinite(grad_norm) else None)
                 log.write(json.dumps(values) + "\n")
                 loss_sum += values["loss"]
+                total_batches += 1
+                total_samples += q.size(0)
                 if batch_index % args.log_every == 0:
                     log.flush()
                     logger.info("epoch=%d batch=%d loss=%.6f lr=%.3g updates=%d skipped=%d",
                                 epoch + 1, batch_index, values["loss"], values["lr"], optimizer_steps, skipped_steps)
+            if device.type == "cuda":
+                torch.cuda.synchronize(device)
+            train_step_seconds += perf_counter() - epoch_start
             log.flush()
             model.save_pretrained(output_dir, tokenizer)
             logger.info("Epoch %d | mean_loss=%.6f | saved %s", epoch + 1, loss_sum / len(loader), output_dir)
-            if args.run_eval and epoch + 1 == args.epochs:
-                from SpecMRL.eval import evaluate_model
+    if device.type == "cuda":
+        torch.cuda.synchronize(device)
+    train_seconds = perf_counter() - train_start
+    log_train_summary(logger, device, train_seconds, total_samples, total_batches,
+                      output_dir=output_dir, step_seconds=train_step_seconds)
+    if args.run_eval:
+        from SpecMRL.eval import evaluate_model
 
-                optimizer.zero_grad(set_to_none=True)
-                evaluate_model(model, tokenizer, dims, output_dir, epoch=epoch + 1,
-                               eval_tasks=args.eval_tasks, eval_splits=args.eval_splits,
-                               eval_languages=args.eval_languages, batch_size=args.eval_batch_size,
-                               max_length=args.eval_max_length, seed=args.seed, eval_data_dir=args.eval_data_dir)
+        optimizer.zero_grad(set_to_none=True)
+        eval_start = perf_counter()
+        eval_results = evaluate_model(model, tokenizer, dims, output_dir, epoch=args.epochs,
+                                      eval_tasks=args.eval_tasks, eval_splits=args.eval_splits,
+                                      eval_languages=args.eval_languages, batch_size=args.eval_batch_size,
+                                      max_length=args.eval_max_length, seed=args.seed, eval_data_dir=args.eval_data_dir,
+                                      eval_precision=args.eval_precision)
+        log_eval_summary(logger, eval_results, perf_counter() - eval_start)
     return model
 
 
@@ -219,9 +239,9 @@ def parse_args(argv=None):
     parser.add_argument("--temperature", type=float, default=0.05)
     parser.add_argument("--pooling", choices=["mean"], default="mean")
     parser.add_argument("--training_dims", type=int, nargs="+", default=None,
-                        help="SpecMRL loss prefixes, default 1024 512 256 128 64; slicing caps at hidden_size")
+                        help="SpecMRL loss prefixes; default is 16 32 64 128 256 512 <hidden_size>")
     parser.add_argument("--level_weights", type=float, nargs="+", default=None,
-                        help="Weights in training_dims order, default 1 .3 .2 .1 .1")
+                        help="Weights in training_dims order; default is 1.0 for every dimension")
     parser.add_argument("--matryoshka_dims", type=int, nargs="+", default=None,
                         help="Evaluation dimensions; default is the shared 16..hidden_size grid")
     parser.add_argument("--seed", type=int, default=42)

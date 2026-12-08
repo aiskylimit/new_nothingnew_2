@@ -19,7 +19,7 @@ from transformers import AutoModel, AutoTokenizer
 from utils.pooling import mean_pooling
 
 from utils.model_paths import resolve_local_model
-from utils.mteb_tasks import DEFAULT_EVAL_TASKS
+from utils.mteb_tasks import DEFAULT_EVAL_TASKS, EVAL_TASK_GROUPS
 from utils.mteb_results import format_score, write_result_summaries
 from utils.mteb_data import DEFAULT_EVAL_DATA_DIR, load_task, offline_evaluation, require_local_tasks
 
@@ -293,9 +293,126 @@ def write_json(path, value):
     temporary.replace(path)
 
 
+def format_duration(seconds):
+    return f"{seconds:.2f}s ({seconds / 60.0:.2f} min)"
+
+
+def log_train_summary(logger, device, train_seconds, total_samples, total_batches, output_dir=None, *, step_seconds=None):
+    """Log total training duration, average throughput (it/s and samples/s), and peak CUDA VRAM."""
+    if device.type == "cuda":
+        torch.cuda.synchronize(device)
+        peak_alloc_mb = torch.cuda.max_memory_allocated(device) / (1024.0 ** 2)
+        peak_reserved_mb = torch.cuda.max_memory_reserved(device) / (1024.0 ** 2)
+    else:
+        peak_alloc_mb = None
+        peak_reserved_mb = None
+
+    measure_seconds = float(train_seconds if step_seconds is None else step_seconds)
+    safe_seconds = max(measure_seconds, 1e-9)
+    iters_per_sec = float(total_batches) / safe_seconds
+    samples_per_sec = float(total_samples) / safe_seconds
+
+    logger.info("Total training time: %s (pure train steps: %s)",
+                format_duration(train_seconds), format_duration(measure_seconds))
+    logger.info(
+        "Avg training speed: %.2f it/s | Throughput: %.2f samples/s (total_iters=%d, total_samples=%d)",
+        iters_per_sec, samples_per_sec, int(total_batches), int(total_samples),
+    )
+    if peak_alloc_mb is not None:
+        logger.info(
+            "Peak training VRAM: allocated=%.2f GB (%.1f MB) | reserved=%.2f GB (%.1f MB)",
+            peak_alloc_mb / 1024.0, peak_alloc_mb,
+            peak_reserved_mb / 1024.0, peak_reserved_mb,
+        )
+    else:
+        logger.info("Peak training VRAM: N/A (CPU)")
+
+    summary = {
+        "total_train_seconds": round(float(train_seconds), 2),
+        "train_step_seconds": round(measure_seconds, 2),
+        "total_iterations": int(total_batches),
+        "total_samples": int(total_samples),
+        "iterations_per_sec": round(iters_per_sec, 2),
+        "samples_per_sec": round(samples_per_sec, 2),
+        "peak_vram_allocated_mb": round(peak_alloc_mb, 2) if peak_alloc_mb is not None else None,
+        "peak_vram_reserved_mb": round(peak_reserved_mb, 2) if peak_reserved_mb is not None else None,
+    }
+    if output_dir is not None:
+        write_json(Path(output_dir) / "training_summary.json", summary)
+    return summary
+
+
+def log_eval_summary(logger, eval_results, eval_seconds):
+    """Log eval duration and overall x100 scores into a training logger."""
+    logger.info("Total eval time: %s", format_duration(eval_seconds))
+    if eval_results and eval_results.get("overall_x100"):
+        dims = eval_results["matryoshka_dims"]
+        overall = eval_results["overall_x100"]
+        overall_line = " | ".join(
+            f"dim_{dim}={_format_x100(overall.get(f'dim_{dim}'))}" for dim in dims
+        )
+        logger.info("Overall (%d tasks, scale x100): %s",
+                    len(eval_results.get("completed_tasks", [])), overall_line)
+
+
+def _mean_x100_by_dim(results, task_names):
+    dims = results["matryoshka_dims"]
+    means = {}
+    for dim in dims:
+        dim_scores = results["scores"].get(f"dim_{dim}", {})
+        values = [dim_scores.get(t) for t in task_names]
+        finite = [float(v) for v in values if v is not None and math.isfinite(v)]
+        means[f"dim_{dim}"] = round(sum(finite) / len(finite) * 100.0, 2) if finite else None
+    return means
+
+
+def _format_x100(value):
+    return "N/A" if value is None or not math.isfinite(value) else f"{value:.2f}"
+
+
+def compute_overall_x100(results):
+    """Compute per-group and overall averages grouped by dim on scale x100 (2 decimals)."""
+    completed = list(results.get("completed_tasks", []))
+    overall = _mean_x100_by_dim(results, completed)
+    groups = {}
+    for group_name, group_tasks in EVAL_TASK_GROUPS.items():
+        present = [t for t in completed if t in group_tasks]
+        if present:
+            groups[group_name] = {"num_tasks": len(present), "scores": _mean_x100_by_dim(results, present)}
+    return overall, groups
+
+
+def format_overall_table(results):
+    dims = results["matryoshka_dims"]
+    completed = list(results.get("completed_tasks", []))
+    if not completed:
+        return ""
+    overall, groups = compute_overall_x100(results)
+    rows = [
+        "| Group | Tasks | " + " | ".join(str(dim) for dim in dims) + " |",
+        "| --- | ---: | " + " | ".join("---:" for _ in dims) + " |",
+    ]
+    for group_name, info in groups.items():
+        rows.append(
+            f"| {group_name} | {info['num_tasks']} | "
+            + " | ".join(_format_x100(info["scores"].get(f"dim_{dim}")) for dim in dims)
+            + " |"
+        )
+    rows.append(
+        f"| **Overall** | {len(completed)} | "
+        + " | ".join(_format_x100(overall.get(f"dim_{dim}")) for dim in dims)
+        + " |"
+    )
+    return "Overall MTEB scores by dimension (scale x100, 2 decimals)\n" + "\n".join(rows) + "\n"
+
+
 def write_eval_progress(directory, results):
     """Persist completed scores before starting the next dimension or task."""
     dims, epoch = results["matryoshka_dims"], results["epoch"]
+    if results.get("completed_tasks"):
+        overall, groups = compute_overall_x100(results)
+        results["overall_x100"] = overall
+        results["group_overall_x100"] = {g: info["scores"] for g, info in groups.items()}
     rows = ["| Task | Metric | " + " | ".join(str(dim) for dim in dims) + " |",
             "| --- | --- | " + " | ".join("---:" for _ in dims) + " |"]
     for name in results["tasks"]:
@@ -304,7 +421,11 @@ def write_eval_progress(directory, results):
     label = f"epoch {epoch}" if epoch is not None else "standalone evaluation"
     progress = (f"Completed tasks: {len(results['completed_tasks'])}/{len(results['requested_tasks'])}; "
                 f"status: {results['status']}. N/A means missing or non-finite.")
+    if results.get("eval_seconds") is not None:
+        progress += f" Eval time: {format_duration(results['eval_seconds'])}."
     summary = f"MTEB main_score by embedding dimension ({label})\n{progress}\n\n" + "\n".join(rows) + "\n"
+    if results.get("completed_tasks"):
+        summary += "\n" + format_overall_table(results)
     suffixes = [""] + ([f"_epoch_{epoch}"] if epoch is not None else [])
     for suffix in suffixes:
         write_json(directory / f"result{suffix}.json", results)
@@ -341,7 +462,8 @@ def evaluate_model(model, tokenizer, dims, output_dir, *, eval_tasks=None, epoch
                "eval_data_dir": str(Path(eval_data_dir).expanduser().resolve()),
                "eval_languages": languages, "matryoshka_dims": dims, "pooling": pooling,
                "max_length": max_length, "seed": seed, "metrics": {}, "scores": {}, "raw_results": {},
-               "dataset_load_seconds": {}}
+               "dataset_load_seconds": {}, "eval_seconds": None}
+    eval_start = perf_counter()
     was_training = model.training
     python_state, numpy_state = random.getstate(), np.random.get_state()
     try:
@@ -406,6 +528,7 @@ def evaluate_model(model, tokenizer, dims, output_dir, *, eval_tasks=None, epoch
                     results["completed_tasks"].append(task_name)
                     if len(results["completed_tasks"]) == len(names):
                         results["status"] = "complete"
+                        results["eval_seconds"] = round(perf_counter() - eval_start, 2)
                     summary = write_eval_progress(directory, results)
                     print(f"Task complete: {task_name} "
                           f"({len(results['completed_tasks'])}/{len(names)}). "
@@ -422,6 +545,16 @@ def evaluate_model(model, tokenizer, dims, output_dir, *, eval_tasks=None, epoch
         model.train(was_training)
         random.setstate(python_state)
         np.random.set_state(numpy_state)
+    eval_seconds = results.get("eval_seconds")
+    if eval_seconds is None:
+        eval_seconds = round(perf_counter() - eval_start, 2)
+        results["eval_seconds"] = eval_seconds
+    if results.get("overall_x100"):
+        overall_line = " | ".join(
+            f"dim_{dim}={_format_x100(results['overall_x100'].get(f'dim_{dim}'))}" for dim in dims
+        )
+        print(f"\nOverall ({len(results['completed_tasks'])} tasks, scale x100): {overall_line}", flush=True)
+    print(f"Total eval time: {format_duration(eval_seconds)}", flush=True)
     print(f"MTEB results: {directory / 'result.json'}")
     print(f"All epochs: {directory / 'summary_all_epochs.txt'} | CSV: {directory / 'results.csv'}")
     return json_safe(results)

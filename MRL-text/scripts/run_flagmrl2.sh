@@ -13,8 +13,8 @@ export CUDA_VISIBLE_DEVICES="$CUDA_DEVICE"
 
 # Examples:
 #   bash scripts/run_flagmrl2.sh
-#   LR_U_VALUES="0.5 1.0" bash scripts/run_flagmrl2.sh
-#   MODEL_NAME="$PWD/models/bge-m3" LR_U_VALUES="0.5 1.0" bash scripts/run_flagmrl2.sh
+#   LR_U_VALUES="0.005 0.01" bash scripts/run_flagmrl2.sh
+#   MODEL_NAME="$PWD/models/bge-m3" LR_U_VALUES="0.005 0.01" bash scripts/run_flagmrl2.sh
 
 PYTHON_BIN="${PYTHON_BIN:-python}"
 DEVICE="${DEVICE:-cuda}"
@@ -42,8 +42,8 @@ EVAL_BATCH_SIZE="${EVAL_BATCH_SIZE:-512}"
 EVAL_MAX_LENGTH="${EVAL_MAX_LENGTH:-256}"
 RUN_EVAL="${RUN_EVAL:-1}"
 
-# Default starts with lr_u=0.5; override e.g. LR_U_VALUES="0.5 1.0" to sweep.
-LR_U_VALUES="${LR_U_VALUES:-0.5 1.0}"
+# Tuned for Log-AUSD (peak |G_U| ~ 3-6 -> peak u_delta ~ 0.02-0.05 at lr_u in {0.005, 0.01}).
+LR_U_VALUES="${LR_U_VALUES:-0.01}"
 
 TRAIN_ARGS=(
     --model_name "$MODEL_NAME"

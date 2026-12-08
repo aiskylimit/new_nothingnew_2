@@ -16,7 +16,7 @@ from torch.nn import functional as F
 from transformers import AutoModel
 
 from SpecMRL.config import (
-    DIMENSION_WEIGHTS, POWER_ITERATIONS, PROJECTION_EXPANSION, PROJECTION_INIT_STD, TRAINING_DIMS,
+    DEFAULT_LEVEL_WEIGHT, POWER_ITERATIONS, PROJECTION_EXPANSION, PROJECTION_INIT_STD, resolve_training_dims,
 )
 from utils.loss import info_nce
 from utils.pooling import mean_pooling
@@ -69,8 +69,12 @@ class SpecTextModel(nn.Module):
         super().__init__()
         self.encoder = encoder
         self.embedding_pooling = "mean"
-        self.training_dims = list(TRAINING_DIMS if training_dims is None else training_dims)
-        self.level_weights = list(DIMENSION_WEIGHTS if level_weights is None else level_weights)
+        self.training_dims = resolve_training_dims(encoder.config.hidden_size, training_dims)
+        self.level_weights = (
+            [DEFAULT_LEVEL_WEIGHT] * len(self.training_dims)
+            if level_weights is None
+            else list(level_weights)
+        )
         if not self.training_dims or any(isinstance(d, bool) or not isinstance(d, int) or d < 1
                                          for d in self.training_dims):
             raise ValueError("training_dims must contain positive integer prefix sizes.")

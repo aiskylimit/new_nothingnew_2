@@ -46,7 +46,7 @@ class FlagMRL2Basis(nn.Module):
         dim: int,
         m_dims: List[int],
         tau: float = 0.05,
-        lr_u: float = 0.5,
+        lr_u: float = 0.01,
         eps: float = 1e-8,
     ) -> None:
         super().__init__()
@@ -74,7 +74,8 @@ class FlagMRL2Basis(nn.Module):
         pos_idx: Optional[torch.Tensor] = None,
     ) -> Dict[str, float]:
         """
-        One step of Riemannian SGD + Polar Retraction on per-query normalized L_HSD(U) in float32.
+        One step of Riemannian SGD + Polar Retraction on Alignment-Uniformity
+        Log-Spherical Distortion (Log-AUSD) in float32.
         Uses detached embeddings; never touches encoder gradients.
         """
         eta_u = float(self.lr_u * lr_scale)
@@ -82,6 +83,7 @@ class FlagMRL2Basis(nn.Module):
             return {"hsd/eta_u": eta_u}
 
         B = e_q.shape[0]
+        N = e_p.shape[0]
         if pos_idx is None:
             pos_idx = torch.arange(B, device=e_q.device, dtype=torch.long)
 
@@ -94,31 +96,30 @@ class FlagMRL2Basis(nn.Module):
                 with torch.no_grad():
                     S_full = q_hat @ p_hat.T  # (B, N)
                     row_idx = torch.arange(B, device=q_hat.device)
-
-                    # Per-query hardness distribution over negatives only
-                    S_neg = S_full.clone()
-                    S_neg[row_idx, pos_idx] = float("-inf")
-                    P_neg = F.softmax(S_neg / self.tau, dim=-1)
-
-                    # Each row sums to 1.0: 0.5 on positive, 0.5 distributed across hard negatives
-                    W_row = 0.5 * P_neg
-                    W_row[row_idx, pos_idx] = 0.5
+                    neg_mask = torch.ones((B, N), device=q_hat.device, dtype=torch.bool)
+                    neg_mask[row_idx, pos_idx] = False
 
                 U_var = self.U.detach().clone().requires_grad_(True)
                 Y_q = q_hat @ U_var
                 Y_p = p_hat @ U_var
 
                 loss_sum = torch.zeros((), device=q_hat.device, dtype=torch.float32)
+                dist_sum = 0.0
                 for m_k in self.hsd_dims:
                     q_k = F.normalize(Y_q[:, :m_k], p=2, dim=-1, eps=self.eps)
                     p_k = F.normalize(Y_p[:, :m_k], p=2, dim=-1, eps=self.eps)
                     S_k = q_k @ p_k.T
-                    loss_k = (W_row * (S_k - S_full).pow(2)).sum(dim=-1).mean()
-                    loss_sum = loss_sum + loss_k
-                    logs[f"hsd/loss_dim_{m_k}"] = float(loss_k.detach().item())
+                    diff_sq = (S_k - S_full).pow(2)
+                    align_k = 0.5 * diff_sq[row_idx, pos_idx].mean()
+                    unif_k = 0.5 * diff_sq[neg_mask].mean()
+                    dist_k = align_k + unif_k
+                    loss_sum = loss_sum + torch.log(dist_k + self.eps)
+                    dist_val = float(dist_k.detach().item())
+                    dist_sum += dist_val
+                    logs[f"hsd/loss_dim_{m_k}"] = dist_val
 
-                loss_hsd = loss_sum / float(len(self.hsd_dims))
-                (H,) = torch.autograd.grad(loss_hsd, U_var)
+                loss_flag = loss_sum / float(len(self.hsd_dims))
+                (H,) = torch.autograd.grad(loss_flag, U_var)
 
             with torch.no_grad():
                 if not torch.isfinite(H).all():
@@ -134,7 +135,8 @@ class FlagMRL2Basis(nn.Module):
                 U_new = _polar_retraction(Y)
 
                 eye = torch.eye(self.dim, device=self.U.device, dtype=self.U.dtype)
-                logs["hsd/loss_total"] = float(loss_hsd.item())
+                logs["hsd/loss_total"] = float(loss_flag.item())
+                logs["hsd/dist_total"] = dist_sum / float(len(self.hsd_dims))
                 logs["hsd/grad_norm_u"] = float(G.norm(p="fro").item())
                 logs["hsd/u_delta"] = float((U_new - self.U).norm(p="fro").item())
                 logs["hsd/u_from_eye"] = float((U_new - eye).norm(p="fro").item())
