@@ -92,7 +92,7 @@ export EVAL_VAL_N=12
 export OVERWRITE_EVAL=0
 
 if [[ -z "${existing_run}" ]]; then
-    export SEED=42
+    export SEED=43
     export NUM_PROCESSES=2
     export PER_DEVICE_BATCH_4B=8
     export GRADIENT_ACCUMULATION_4B=2
