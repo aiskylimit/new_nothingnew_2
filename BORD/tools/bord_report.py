@@ -230,7 +230,7 @@ def main():
 
     ours = []
     for item in args.run:
-        label, path = item.split("=", 1)
+        label, path = item.rsplit("=", 1)
         means, stds = read_summary(path)
         ours.append({
             "label": label,

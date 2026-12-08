@@ -845,7 +845,7 @@ def main():
 
     run_jobs = []
     for idx, spec in enumerate(args.run):
-        label, path = spec.split("=", 1)
+        label, path = spec.rsplit("=", 1)
         safe = re.sub(r"[^A-Za-z0-9._-]+", "_", label).strip("_") or f"run_{idx}"
         run_jobs.append((idx, label, path, os.path.join(args.out_dir, safe)))
 
