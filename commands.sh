@@ -1,5 +1,5 @@
-#2 +a
-#BORD
+#1 +50
+#log
 #v2
 
 # sleep 15
