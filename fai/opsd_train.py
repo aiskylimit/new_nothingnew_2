@@ -281,6 +281,8 @@ if __name__ == "__main__":
         cat_last8=script_args.cat_last8,
     )
 
+    if trainer.is_world_process_zero():
+        print(f"Starting training with seed={training_args.seed}", flush=True)
     trainer.train()
 
     trainer.save_model(training_args.output_dir)

@@ -9,7 +9,7 @@ usage() {
     echo "Use --cat_last8 to apply CAT v2 only in the teacher's final eight layers (lambda 5 by default)."
     echo "Use --fai_last4 to apply FAI only in the teacher's final four layers (lambda 5 by default, training only)."
     echo "Pass the directory printed as 'Training output:' to evaluate an existing run only."
-    echo "Training and each evaluation use GPUs 0,1."
+    echo "Training and each evaluation use GPUs 2,3."
 }
 
 export CAT=0
@@ -80,7 +80,7 @@ export MODEL_ROOT="${BASE_DIR}/models"
 export PREPARED_DATA_ROOT="${BASE_DIR}/data/processed"
 export HF_HOME="${BASE_DIR}/.cache/huggingface"
 
-export CUDA_VISIBLE_DEVICES="0,1"
+export CUDA_VISIBLE_DEVICES="2,3"
 export EVAL_TENSOR_PARALLEL_SIZE=2
 export GPU_MEMORY_UTILIZATION=0.9
 EVAL_BENCHMARKS=(aime25 aime26 hmmt25)
@@ -99,7 +99,7 @@ export EVAL_VAL_N=12
 export OVERWRITE_EVAL=0
 
 if [[ -z "${existing_run}" ]]; then
-    export SEED=43
+    export SEED=42
     export NUM_PROCESSES=2
     export PER_DEVICE_BATCH_4B=8
     export GRADIENT_ACCUMULATION_4B=2
