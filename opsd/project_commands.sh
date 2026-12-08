@@ -36,7 +36,7 @@ export RESULTS_ROOT="${BASE_DIR}/results/seed42/${RUN_TAG}"
 export HF_HOME="${BASE_DIR}/.cache/huggingface"
 
 # 8 examples x 2 GPUs x 2 accumulation steps = batch 32.
-export CUDA_VISIBLE_DEVICES="0,1"
+export CUDA_VISIBLE_DEVICES="2,3"
 export NUM_PROCESSES=2
 export PER_DEVICE_BATCH_4B=8
 export GRADIENT_ACCUMULATION_4B=2
@@ -63,7 +63,7 @@ for dataset in "${EVAL_BENCHMARKS[@]}"; do
 done
 
 # Train in the selected mode, then evaluate the selected benchmarks.
-export SEED=43
+export SEED=44
 export EVAL_SEED=42
 export EVAL_VAL_N=12
 export OVERWRITE_EVAL=0
