@@ -1,4 +1,4 @@
-#1 +60
+#2 +a
 #BORD
 #v2
 
@@ -30,8 +30,8 @@ export NCCL_DEBUG=WARN
 # JSON_FILTER_DESTINATION="${JSON_FILTER_DESTINATION:-./MMEB-evaloutputs-json}"
 # python json_filter.py ./MMEB-eval_outputs "${JSON_FILTER_DESTINATION}" --overwrite
 
-cd ./BORD
-OS_VDKL_GPU_IDS=6,7 bash ./project_commands.sh
+# cd ./BORD
+# OS_VDKL_GPU_IDS=6,7 bash ./project_commands.sh
 # bash ./project_commands_qwen_coder.sh
 
 # cd ./OS_VDKL
