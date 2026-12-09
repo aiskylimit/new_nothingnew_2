@@ -1,4 +1,4 @@
-"""Single-GPU text embedding training for FlagMRL-3."""
+"""Single-GPU text embedding training for FlagMRL-3 (Flag-Manifold InfoNCE + RSD / AUSD)."""
 
 import argparse
 import faulthandler
@@ -9,7 +9,7 @@ from pathlib import Path
 import random
 import sys
 from time import perf_counter
-from typing import Dict, List, Optional, Tuple
+from typing import List, Optional, Tuple
 
 if __package__ in {None, ""}:
     sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
@@ -19,14 +19,16 @@ import torch
 
 from FlagMRL3.config import MODEL_CONFIGS
 from FlagMRL3.flagmrl_3 import (
+    VALID_REG_TYPES,
     VALID_RETRACTIONS,
     VALID_U_INITS,
     VALID_U_SCHEDULERS,
     FlagMRL3Basis,
     compute_u_lr,
+    orthogonal_distance,
     resolve_dims,
 )
-from FlagMRL3.model import VALID_POOLINGS, FlagMRL3TextModel, load_pretrained_encoder, pool_hidden
+from FlagMRL3.model import VALID_POOLINGS, FlagMRL3TextModel, load_pretrained_encoder
 from utils.data_preparation import (
     DATASET_NAME,
     add_training_data_args,
@@ -42,16 +44,18 @@ from utils.scheduling import add_scheduler_args, build_scheduler, validate_sched
 def validate_args(args) -> None:
     if args.epochs < 1 or args.batch_size < 2 or args.max_length < 1:
         raise ValueError("epochs and max_length must be positive; batch_size must be at least two.")
-    for name in ("lr", "temperature", "basis_eps", "max_grad_norm"):
+    for name in ("lr", "temperature", "rsd_temp", "basis_eps", "max_grad_norm"):
         val = getattr(args, name)
         if not math.isfinite(val) or val <= 0.0:
             raise ValueError(f"{name} must be positive and finite.")
-    for name in ("lr_u", "weight_decay"):
+    for name in ("lr_u", "lambda_rsd", "lambda_ausd", "weight_decay"):
         val = getattr(args, name)
         if not math.isfinite(val) or val < 0.0:
             raise ValueError(f"{name} must be nonnegative and finite.")
-    if args.basis_warmup_steps < 1 or args.basis_warmup_pairs < 2 or args.log_every < 1:
-        raise ValueError("basis_warmup_steps >= 1, basis_warmup_pairs >= 2, and log_every >= 1 are required.")
+    if not (0.0 <= args.beta1_u < 1.0 and 0.0 <= args.beta2_u < 1.0):
+        raise ValueError("beta1_u and beta2_u must lie in [0, 1).")
+    if args.log_every < 1:
+        raise ValueError("log_every >= 1 is required.")
     if args.lr_scheduler_type == "cosine_with_min_lr" and (
         not math.isfinite(args.min_lr) or not 0.0 <= args.min_lr <= args.lr
     ):
@@ -80,21 +84,17 @@ def resolve_device_precision(
             raise RuntimeError("CUDA was requested but is unavailable.")
         index = torch.cuda.current_device() if device.index is None else device.index
         if not 0 <= index < torch.cuda.device_count():
-            raise ValueError(f"Invalid CUDA index {index}; visible GPUs: {torch.cuda.device_count()}.")
-        torch.cuda.set_device(index)
+            raise ValueError(f"Invalid CUDA index {index}.")
         device = torch.device("cuda", index)
-
+        torch.cuda.set_device(index)
     if no_amp:
         precision = "fp32"
-    elif precision == "auto":
+    if precision == "auto":
         precision = ("bf16" if torch.cuda.is_bf16_supported() else "fp16") if device.type == "cuda" else "fp32"
-
-    if precision not in {"fp32", "fp16", "bf16"}:
-        raise ValueError("precision must be auto, fp32, fp16, or bf16.")
     if device.type == "cpu" and precision != "fp32":
-        raise ValueError("CPU training requires --precision fp32 or auto.")
-    if device.type == "cuda" and precision == "bf16" and not torch.cuda.is_bf16_supported():
-        raise ValueError("This GPU does not support BF16; use --precision fp16 or auto.")
+        raise ValueError("CPU training uses fp32.")
+    if precision == "bf16" and not torch.cuda.is_bf16_supported():
+        raise ValueError("This GPU does not support BF16.")
     return device, precision
 
 
@@ -105,19 +105,18 @@ def configure_logging(output_dir: Path) -> logging.Logger:
     for handler in logger.handlers[:]:
         handler.close()
         logger.removeHandler(handler)
-    formatter = logging.Formatter("%(asctime)s | %(levelname)s | %(message)s")
     for handler in (logging.StreamHandler(sys.stdout), logging.FileHandler(output_dir / "train.log", mode="w")):
-        handler.setFormatter(formatter)
+        handler.setFormatter(logging.Formatter("%(asctime)s | %(levelname)s | %(message)s"))
         logger.addHandler(handler)
     return logger
 
 
-def build_encoder_optimizer(encoder: torch.nn.Module, lr: float, weight_decay: float) -> torch.optim.Optimizer:
+def build_encoder_optimizer(encoder: torch.nn.Module, lr: float, weight_decay: float) -> torch.optim.AdamW:
     decay, no_decay = [], []
     for name, param in encoder.named_parameters():
         if not param.requires_grad:
             continue
-        if param.ndim < 2 or name.endswith(".bias"):
+        if param.ndim == 1 or name.endswith(".bias") or "LayerNorm" in name or "layer_norm" in name:
             no_decay.append(param)
         else:
             decay.append(param)
@@ -127,92 +126,11 @@ def build_encoder_optimizer(encoder: torch.nn.Module, lr: float, weight_decay: f
     )
 
 
-@torch.no_grad()
-def run_basis_warmup(
-    args,
-    encoder: torch.nn.Module,
-    basis: FlagMRL3Basis,
-    tokenizer,
-    pairs,
-    *,
-    device: torch.device,
-    amp_dtype: torch.dtype,
-    amp_enabled: bool,
-    logger: logging.Logger,
-) -> Tuple[Dict[str, float], float]:
-    """Encode a deterministic subset of training pairs and warm up U from I_d using lr_u & batch_size."""
-    if args.u_init != "warmup":
-        return {}, 0.0
-
-    t0 = perf_counter()
-    total_pairs = len(pairs)
-    sample_count = min(args.basis_warmup_pairs, total_pairs)
-    gen = torch.Generator().manual_seed(args.seed)
-    indices = (
-        torch.randperm(total_pairs, generator=gen)[:sample_count].tolist()
-        if sample_count < total_pairs
-        else list(range(total_pairs))
-    )
-
-    encode_bsz = max(args.batch_size * 4, min(args.eval_batch_size, 512))
-
-    def _encode_texts(texts: List[str]) -> torch.Tensor:
-        chunks = []
-        for start in range(0, len(texts), encode_bsz):
-            features = tokenizer(
-                texts[start : start + encode_bsz],
-                padding=True,
-                truncation=True,
-                max_length=args.max_length,
-                return_tensors="pt",
-            )
-            features = {k: v.to(device, non_blocking=device.type == "cuda") for k, v in features.items()}
-            with torch.autocast(device_type=device.type, dtype=amp_dtype, enabled=amp_enabled):
-                hidden = encoder(**features, return_dict=True).last_hidden_state
-                chunks.append(pool_hidden(hidden, features["attention_mask"], args.pooling).detach().float())
-        return torch.cat(chunks, dim=0)
-
-    was_training = encoder.training
-    encoder.eval()
-    try:
-        q_pool = _encode_texts([pairs[i][0] for i in indices])
-        p_pool = _encode_texts([pairs[i][1] for i in indices])
-    finally:
-        encoder.train(was_training)
-
-    stats = basis.warmup_from_embeddings(
-        q_pool,
-        p_pool,
-        warmup_steps=args.basis_warmup_steps,
-        batch_size=args.batch_size,
-        seed=args.seed,
-    )
-    del q_pool, p_pool
-
-    if device.type == "cuda":
-        torch.cuda.synchronize(device)
-    elapsed = perf_counter() - t0
-    logger.info(
-        "Basis warmup initialized U_0 in %.2fs | pairs=%d | steps=%d (lr_u=%.3f, bs=%d) | u_from_eye=%.4f | "
-        "ausd: %.5f -> %.5f (d16: %.5f -> %.5f)",
-        elapsed,
-        int(stats["warmup/num_pairs"]),
-        int(stats["warmup/steps"]),
-        stats["warmup/lr_u"],
-        args.batch_size,
-        stats["warmup/u_from_eye"],
-        stats["warmup/ausd_before"],
-        stats["warmup/ausd_after"],
-        stats["warmup/ausd_before_dim_16"],
-        stats["warmup/ausd_after_dim_16"],
-    )
-    return stats, elapsed
-
-
 def flush_step_metrics(
     pending: List[dict],
     log_handle,
     *,
+    reg_type: str,
     log_every: int,
     scaler_enabled: bool,
     skipped_steps: int,
@@ -255,34 +173,25 @@ def flush_step_metrics(
 
         if rec["batch_in_epoch"] % log_every == 0:
             logger.info(
-                "epoch=%d batch=%d loss=%.6f ausd=%.5f eta_u=%.4f u_delta=%.5f "
+                "epoch=%d batch=%d loss=%.6f nce=%.6f %s=%.5f eta_u=%.4f u_delta=%.5f "
                 "u_from_init=%.4f u_from_eye=%.4f lr=%.3g optimizer_steps=%d skipped=%d",
                 rec["epoch"],
                 rec["batch_in_epoch"],
                 loss_val,
-                values.get("ausd/loss", 0.0),
-                values.get("ausd/eta_u", 0.0),
-                values.get("ausd/u_delta", 0.0),
-                values.get("ausd/u_from_init", 0.0),
-                values.get("ausd/u_from_eye", 0.0),
+                values.get("enc/nce_total", loss_val),
+                reg_type,
+                values.get("enc/reg_loss", 0.0),
+                values.get("flag/eta_u", 0.0),
+                values.get("flag/u_delta", 0.0),
+                values.get("flag/u_from_init", 0.0),
+                values.get("flag/u_from_eye", 0.0),
                 rec["lr"],
                 rec["optimizer_step"],
                 skipped_steps,
             )
         if rec["step"] % 100 == 0:
-            diag_dims = [d for d in (16, 32, 64, 128) if f"ausd/loss_dim_{d}" in values]
-            dim_str = " ".join(f"ausd_d{d}={values[f'ausd/loss_dim_{d}']:.5f}" for d in diag_dims)
-            logger.info(
-                "step=%d | eta_u=%.4f | u_from_init=%.4f | u_from_eye=%.4f | u_delta=%.5f | %s",
-                rec["step"],
-                values.get("ausd/eta_u", 0.0),
-                values.get("ausd/u_from_init", 0.0),
-                values.get("ausd/u_from_eye", 0.0),
-                values.get("ausd/u_delta", 0.0),
-                dim_str,
-            )
+            log_handle.flush()
 
-    log_handle.flush()
     pending.clear()
     return loss_sum
 
@@ -301,15 +210,19 @@ def train(args) -> FlagMRL3TextModel:
         torch.cuda.manual_seed_all(args.seed)
         logger.info("GPU: %s | device=%s | precision=%s", torch.cuda.get_device_name(device), device, precision)
     else:
-        logger.info("Device: CPU | precision=%s", precision)
+        logger.info("Device: cpu | precision=%s", precision)
 
     model_name = resolve_local_model(args.model_name or MODEL_CONFIGS[args.model_key]["model_name"])
     logger.info(
-        "Model: %s | method: flag_mrl_3 | u_init: %s | lr_u: %s (%s) | data: %s | output: %s",
+        "Model: %s | method: flag_mrl_3 | u_init: %s | lr_u: %s (%s) | reg_type: %s (lam_rsd=%s, rsd_temp=%s, lam_ausd=%s) | data: %s | output: %s",
         model_name,
         args.u_init,
         args.lr_u,
         args.u_scheduler,
+        args.reg_type,
+        args.lambda_rsd,
+        args.rsd_temp,
+        args.lambda_ausd,
         args.data_path or DATASET_NAME,
         output_dir,
     )
@@ -337,6 +250,12 @@ def train(args) -> FlagMRL3TextModel:
         m_dims=m_dims,
         tau=args.temperature,
         lr_u=args.lr_u,
+        reg_type=args.reg_type,
+        lambda_rsd=args.lambda_rsd,
+        rsd_temp=args.rsd_temp,
+        lambda_ausd=args.lambda_ausd,
+        beta1_u=args.beta1_u,
+        beta2_u=args.beta2_u,
         eps=args.basis_eps,
         u_init=args.u_init,
         retraction=args.retraction,
@@ -356,96 +275,94 @@ def train(args) -> FlagMRL3TextModel:
     scaler = torch.amp.GradScaler("cuda", enabled=precision == "fp16")
 
     logger.info("Examples: %d | batches/epoch: %d | optimizer steps planned: %d", len(loader.dataset), steps_per_epoch, total_steps)
-    logger.info("Dims: %s | ausd_dims: %s | batch_size: %d | max_length: %d", basis.m_dims, basis.ausd_dims, args.batch_size, args.max_length)
+    logger.info(
+        "Dims: %s | prefix_dims: %s | batch_size: %d | max_length: %d | u_from_eye=%.4f",
+        basis.m_dims,
+        basis.prefix_dims,
+        args.batch_size,
+        args.max_length,
+        float(orthogonal_distance(basis.U).item()),
+    )
 
     if device.type == "cuda":
         torch.cuda.reset_peak_memory_stats(device)
         torch.cuda.synchronize(device)
     train_start = perf_counter()
 
-    warmup_stats, warmup_seconds = run_basis_warmup(
-        args,
-        encoder,
-        basis,
-        tokenizer,
-        loader.dataset.pairs,
-        device=device,
-        amp_dtype=amp_dtype,
-        amp_enabled=amp_enabled,
-        logger=logger,
-    )
-
     configuration = {
         **vars(args),
         "method": "flag_mrl_3",
-        "loss_type": "flag_mrl_3_ausd",
         "training_data": loader.dataset.metadata,
-        "model_name": model_name,
-        "matryoshka_dims": basis.m_dims,
-        "ausd_dims": basis.ausd_dims,
-        "pooling": model.embedding_pooling,
-        "scheduler": args.lr_scheduler_type,
+        "resolved_model": model_name,
+        "device": str(device),
+        "precision": precision,
+        "hidden_size": encoder.config.hidden_size,
+        "m_dims": basis.m_dims,
+        "prefix_dims": basis.prefix_dims,
+        "total_steps": total_steps,
         "warmup_steps": warmup_steps,
-        "basis_warmup_seconds": warmup_seconds,
-        "basis_warmup_stats": warmup_stats,
-        "min_lr": args.min_lr if args.lr_scheduler_type == "cosine_with_min_lr" else 0.0,
-        "loss_reduction": "sum",
-        "resolved_device": str(device),
-        "resolved_precision": precision,
-        "parameter_dtype": "float32",
-        "torch_version": str(torch.__version__),
     }
-    (output_dir / "training_config.json").write_text(json.dumps(configuration, indent=2) + "\n")
+    (output_dir / "train_config.json").write_text(json.dumps(configuration, indent=2) + "\n")
 
     global_step = 0
     optimizer_steps = 0
+    skipped_steps = 0
     total_samples = 0
     train_step_seconds = 0.0
-    pending_metrics: List[dict] = []
 
-    with (output_dir / "training_metrics.jsonl").open("w") as log_file:
+    with (output_dir / "training_metrics.jsonl").open("w", encoding="utf-8") as log_file:
         for epoch in range(args.epochs):
             model.train()
-            loss_sum, batches, skipped_steps = 0.0, 0, 0
+            loss_sum = 0.0
+            batches = 0
+            pending_metrics: List[dict] = []
             epoch_start = perf_counter()
 
             for batch in loader:
-                if batch["anchor"]["input_ids"].size(0) < 2:
+                q_inputs = batch_inputs(batch, 1, device)
+                p_inputs = batch_inputs(batch, 2, device)
+                if q_inputs["input_ids"].size(0) < 2:
                     continue
-                step_idx = global_step
+
                 global_step += 1
-
-                first, second = batch_inputs(batch, 1, device), batch_inputs(batch, 2, device)
-                with torch.autocast(device_type=device.type, dtype=amp_dtype, enabled=amp_enabled):
-                    e_q = pool_hidden(
-                        encoder(**first, return_dict=True).last_hidden_state, first["attention_mask"], args.pooling
-                    )
-                    e_p = pool_hidden(
-                        encoder(**second, return_dict=True).last_hidden_state, second["attention_mask"], args.pooling
-                    )
-
-                eta_u = compute_u_lr(step_idx, total_steps, args.lr_u, scheduler_type=args.u_scheduler)
-                u_logs = basis.update_basis(e_q, e_p, eta_u=eta_u)
-                loss_enc, enc_logs = basis.compute_encoder_loss(e_q, e_p)
+                enc_lr_scale = float(optimizer.param_groups[0]["lr"]) / max(float(args.lr), 1e-12)
+                eta_u = compute_u_lr(
+                    args.lr_u,
+                    global_step - 1,
+                    total_steps,
+                    scheduler_type=args.u_scheduler,
+                    encoder_lr_scale=enc_lr_scale,
+                )
 
                 optimizer.zero_grad(set_to_none=True)
+                with torch.autocast(device_type=device.type, dtype=amp_dtype, enabled=amp_enabled):
+                    e_q = model.encode(q_inputs)
+                    e_p = model.encode(p_inputs)
+                    loss_enc, enc_logs, u_leaf = basis.compute_encoder_loss(
+                        e_q, e_p, require_u_grad=(eta_u > 0.0)
+                    )
+
                 scaler.scale(loss_enc).backward()
                 scaler.unscale_(optimizer)
                 grad_norm = torch.nn.utils.clip_grad_norm_(encoder.parameters(), args.max_grad_norm)
-                if scaler.is_enabled():
-                    previous_scale = scaler.get_scale()
-                    scaler.step(optimizer)
-                    scaler.update()
-                    optimizer_skipped = scaler.get_scale() < previous_scale
-                else:
-                    optimizer.step()
-                    optimizer_skipped = False
+
+                prev_scale = scaler.get_scale()
+                scaler.step(optimizer)
+                scaler.update()
+                optimizer_skipped = scaler.is_enabled() and scaler.get_scale() < prev_scale
 
                 if not optimizer_skipped:
-                    scheduler.step()
                     optimizer_steps += 1
+                    scheduler.step()
+                    H_u: Optional[torch.Tensor] = None
+                    if u_leaf is not None and u_leaf.grad is not None:
+                        H_u = u_leaf.grad.detach()
+                        if scaler.is_enabled() and prev_scale > 0.0:
+                            H_u = H_u * (1.0 / prev_scale)
+                    u_logs = basis.step_basis(H_u, eta_u=eta_u)
                 else:
                     skipped_steps += 1
+                    u_logs = basis.step_basis(None, eta_u=0.0)
 
                 batches += 1
                 total_samples += int(e_q.size(0))
@@ -475,6 +392,7 @@ def train(args) -> FlagMRL3TextModel:
                     loss_sum += flush_step_metrics(
                         pending_metrics,
                         log_file,
+                        reg_type=args.reg_type,
                         log_every=args.log_every,
                         scaler_enabled=scaler.is_enabled(),
                         skipped_steps=skipped_steps,
@@ -484,6 +402,7 @@ def train(args) -> FlagMRL3TextModel:
             loss_sum += flush_step_metrics(
                 pending_metrics,
                 log_file,
+                reg_type=args.reg_type,
                 log_every=args.log_every,
                 scaler_enabled=scaler.is_enabled(),
                 skipped_steps=skipped_steps,
@@ -499,6 +418,7 @@ def train(args) -> FlagMRL3TextModel:
                 model.save_pretrained(output_dir, tokenizer, logger=logger)
             finally:
                 faulthandler.cancel_dump_traceback_later()
+            log_file.flush()
             logger.info(
                 "Epoch %d complete | mean_loss=%.6f | skipped optimizer steps=%d | saved %s",
                 epoch + 1,
@@ -567,12 +487,16 @@ def parse_args(argv=None):
     parser.add_argument("--matryoshka_dims", type=int, nargs="+", default=None)
     parser.add_argument("--temperature", type=float, default=0.05)
 
-    # Minimal FlagMRL-3 basis parameters (single lr_u shared by warmup and online cosine tracking)
-    parser.add_argument("--lr_u", type=float, default=0.2, help="Riemannian SGD learning rate for basis U")
-    parser.add_argument("--u_init", choices=list(VALID_U_INITS), default="warmup")
+    # Flag-Manifold Riemannian optimization: L_NCE + RSD or AUSD regularizer
+    parser.add_argument("--lr_u", type=float, default=0.05, help="Riemannian RMS-Momentum step size for basis U")
+    parser.add_argument("--reg_type", choices=list(VALID_REG_TYPES), default="rsd", help="Regularizer type: rsd (KL self-distillation) or ausd (joint MSE)")
+    parser.add_argument("--lambda_rsd", type=float, default=4.0, help="Weight on RSD loss when --reg_type=rsd (0 disables)")
+    parser.add_argument("--rsd_temp", type=float, default=0.1, help="Softmax temperature for --reg_type=rsd")
+    parser.add_argument("--lambda_ausd", type=float, default=0.0, help="Weight on AUSD loss when --reg_type=ausd (0 disables)")
+    parser.add_argument("--beta1_u", type=float, default=0.9, help="First-moment decay for Riemannian momentum")
+    parser.add_argument("--beta2_u", type=float, default=0.999, help="Second-moment decay for scalar RMS scaling")
+    parser.add_argument("--u_init", choices=list(VALID_U_INITS), default="random", help="Basis initialization: random (Haar), cayley (Lie-algebra SO(d)), or identity")
     parser.add_argument("--u_scheduler", choices=list(VALID_U_SCHEDULERS), default="constant")
-    parser.add_argument("--basis_warmup_steps", type=int, default=500, help="Pre-training AUSD warmup steps from I_d")
-    parser.add_argument("--basis_warmup_pairs", type=int, default=5000, help="Training pairs cached for basis warmup")
     parser.add_argument("--retraction", choices=list(VALID_RETRACTIONS), default="newton_schulz")
     parser.add_argument("--basis_eps", type=float, default=1e-8)
 
