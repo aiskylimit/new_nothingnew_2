@@ -1,6 +1,6 @@
 #1 +120
-#opsd2048-seed44
-#v1
+#opsd2048-seed44-gpu0,1
+#v2
 
 # sleep 15
 nvidia-smi
