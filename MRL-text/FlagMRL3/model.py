@@ -118,17 +118,24 @@ class FlagMRL3TextModel(nn.Module):
         if encoder.config.hidden_size != metadata["dim"]:
             raise ValueError("Encoder hidden size does not match the saved FlagMRL-3 basis.")
 
+        reg_type = metadata.get("reg_type", "rsd")
+        if reg_type not in {"rsd", "ausd"}:
+            reg_type = "ausd" if reg_type == "ausd_joint" else "rsd"
+        u_init = metadata.get("u_init", "random")
+        if u_init not in {"random", "cayley", "identity"}:
+            u_init = "random"
+
         basis = FlagMRL3Basis(
             dim=metadata["dim"],
             m_dims=metadata["m_dims"],
             tau=metadata["tau"],
             lr_u=metadata["lr_u"],
-            reg_type=metadata.get("reg_type", "ausd"),
-            lambda_ausd=metadata.get("lambda_ausd", 0.0),
+            reg_type=reg_type,
             lambda_rsd=metadata.get("lambda_rsd", 0.0),
             rsd_temp=metadata.get("rsd_temp", 0.1),
+            lambda_ausd=metadata.get("lambda_ausd", 0.0),
             eps=metadata["eps"],
-            u_init=metadata.get("u_init", "identity"),
+            u_init=u_init,
             retraction=metadata.get("retraction", "newton_schulz"),
         )
         state = torch.load(checkpoint_dir / CHECKPOINT_BASIS_NAME, map_location="cpu", weights_only=True)

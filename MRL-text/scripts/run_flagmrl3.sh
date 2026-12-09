@@ -15,8 +15,8 @@ export CUDA_VISIBLE_DEVICES="$CUDA_DEVICE"
 # Usage examples:
 #   bash scripts/run_flagmrl3.sh
 #   MODEL_NAME="$PWD/models/bge-m3" bash scripts/run_flagmrl3.sh
-#   LAMBDA_AUSD_VALUES="0.0 0.1 1.0" bash scripts/run_flagmrl3.sh
-#   U_INIT=dct LAMBDA_AUSD_VALUES="0.0" bash scripts/run_flagmrl3.sh
+#   LAMBDA_RSD_VALUES="0.0 4.0 8.0" bash scripts/run_flagmrl3.sh
+#   REG_TYPE=ausd LAMBDA_AUSD=50.0 LAMBDA_RSD_VALUES="0.0" bash scripts/run_flagmrl3.sh
 
 PYTHON_BIN="${PYTHON_BIN:-python}"
 DEVICE="${DEVICE:-cuda}"
@@ -34,14 +34,15 @@ TEMPERATURE="${TEMPERATURE:-0.05}"
 POOLING="${POOLING:-mean}"
 BASIS_EPS="${BASIS_EPS:-1e-8}"
 
-# Flag-Manifold Riemannian optimization: L_flag(U) = L_NCE(U) + lambda_ausd * L_AUSD(U)
-U_INIT="${U_INIT:-contrastive}"
-U_SCHEDULER="${U_SCHEDULER:-coupled}"
-BASIS_INIT_PAIRS="${BASIS_INIT_PAIRS:-5000}"
-BASIS_WARMUP_STEPS="${BASIS_WARMUP_STEPS:-500}"
+# Flag-Manifold Riemannian optimization + RSD / AUSD regularizer
+U_INIT="${U_INIT:-random}"
+U_SCHEDULER="${U_SCHEDULER:-constant}"
 RETRACTION="${RETRACTION:-newton_schulz}"
-LR_U_VALUES="${LR_U_VALUES:-0.02}"
-LAMBDA_AUSD_VALUES="${LAMBDA_AUSD_VALUES:-0.0}"
+LR_U_VALUES="${LR_U_VALUES:-0.05}"
+REG_TYPE="${REG_TYPE:-rsd}"
+LAMBDA_RSD_VALUES="${LAMBDA_RSD_VALUES:-4.0}"
+RSD_TEMP="${RSD_TEMP:-0.1}"
+LAMBDA_AUSD="${LAMBDA_AUSD:-0.0}"
 
 NUM_WORKERS="${NUM_WORKERS:-2}"
 LOG_EVERY="${LOG_EVERY:-10}"
@@ -73,8 +74,9 @@ TRAIN_ARGS=(
     --temperature "$TEMPERATURE"
     --u_init "$U_INIT"
     --u_scheduler "$U_SCHEDULER"
-    --basis_init_pairs "$BASIS_INIT_PAIRS"
-    --basis_warmup_steps "$BASIS_WARMUP_STEPS"
+    --reg_type "$REG_TYPE"
+    --rsd_temp "$RSD_TEMP"
+    --lambda_ausd "$LAMBDA_AUSD"
     --retraction "$RETRACTION"
     --basis_eps "$BASIS_EPS"
     --num_workers "$NUM_WORKERS"
@@ -94,13 +96,17 @@ if [[ "$LR_SCHEDULER_TYPE" == cosine_with_min_lr ]]; then
 fi
 
 for LR_U in $LR_U_VALUES; do
-    for LAMBDA_AUSD in $LAMBDA_AUSD_VALUES; do
+    for LAMBDA_RSD in $LAMBDA_RSD_VALUES; do
         LRU_TAG="${LR_U//./p}"
-        LAM_TAG="${LAMBDA_AUSD//./p}"
-        OUTPUT_DIR="checkpoints/flag_mrl_3/${MODEL_NAME##*/}/bs${BATCH_SIZE}_lr${LR}_t${TEMPERATURE}_ep${EPOCHS}_s${SEED}_init${U_INIT}_lru${LRU_TAG}_lam${LAM_TAG}_usch${U_SCHEDULER}_pool${POOLING}_wr${WARMUP_RATIO}_${SCHEDULER_TAG}"
+        if [[ "$REG_TYPE" == "rsd" ]]; then
+            REG_TAG="rsd${LAMBDA_RSD//./p}_td${RSD_TEMP//./p}"
+        else
+            REG_TAG="ausd${LAMBDA_AUSD//./p}"
+        fi
+        OUTPUT_DIR="checkpoints/flag_mrl_3/${MODEL_NAME##*/}/bs${BATCH_SIZE}_lr${LR}_t${TEMPERATURE}_ep${EPOCHS}_s${SEED}_init${U_INIT}_lru${LRU_TAG}_${REG_TAG}_usch${U_SCHEDULER}_pool${POOLING}_wr${WARMUP_RATIO}_${SCHEDULER_TAG}"
 
         echo "================================================"
-        echo "FlagMRL-3 | model=$MODEL_NAME | u_init=$U_INIT | lr_u=$LR_U ($U_SCHEDULER) | lambda_ausd=$LAMBDA_AUSD"
+        echo "FlagMRL-3 | model=$MODEL_NAME | u_init=$U_INIT | lr_u=$LR_U ($U_SCHEDULER) | reg=$REG_TYPE (lam_rsd=$LAMBDA_RSD, td=$RSD_TEMP, lam_ausd=$LAMBDA_AUSD)"
         echo "Output: $OUTPUT_DIR"
         echo "================================================"
 
@@ -108,6 +114,6 @@ for LR_U in $LR_U_VALUES; do
             "${TRAIN_ARGS[@]}" \
             --output_dir "$OUTPUT_DIR" \
             --lr_u "$LR_U" \
-            --lambda_ausd "$LAMBDA_AUSD"
+            --lambda_rsd "$LAMBDA_RSD"
     done
 done
