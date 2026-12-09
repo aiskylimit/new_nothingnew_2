@@ -1,8 +1,21 @@
-"""Riemannian orthogonal basis manager for FlagMRL-3.
+"""Riemannian Flag-Manifold orthogonal basis manager for FlagMRL-3.
 
 Maintains an exact orthonormal basis U in O(d) as a persistent FP32 buffer (0 extra
-optimizer parameters) and minimizes Alignment-Uniformity Spherical Distortion (AUSD)
-via Riemannian gradient descent with Newton-Schulz Polar Retraction.
+optimizer parameters) representing a point [U] on the Flag Manifold
+Fl(m_1, ..., m_{K-1}; d) = O(d) / (O(m_1) x O(m_2 - m_1) x ... x O(d - m_{K-1})).
+
+Supports:
+- Basis initializations:
+  * `contrastive`: Closed-form Ky Fan Contrastive Spectral Flag from centered positive-pair
+    cross-covariance C_contrast = E[(q - e_bar)(p - e_bar)^T]_sym (dense LayerNorm mixing
+    + optimal supervised contrastive ordering at t=0, zero hyperparameters).
+  * `dct`: Deterministic Orthonormal DCT-II (optimally incoherent O(1/sqrt(d)) mixing, 0 data pass).
+  * `random`: Haar-uniform random orthogonal matrix.
+  * `warmup`: Pre-training Riemannian AUSD warmup from I_d.
+  * `identity`: Standard identity basis I_d.
+- Joint Flag-Manifold Riemannian optimization on L_flag(U) = L_NCE(U) + lambda_ausd * L_AUSD(U)
+  with exact horizontal tangent projection, body-frame Riemannian RMS-Momentum in so(d),
+  and 4-step IEEE-FP32 Newton-Schulz Polar Retraction.
 """
 
 from contextlib import contextmanager
@@ -14,8 +27,8 @@ import torch.nn as nn
 import torch.nn.functional as F
 
 BASE_MATRYOSHKA_DIMS: Tuple[int, ...] = (16, 32, 64, 128, 256, 512)
-VALID_U_INITS = ("warmup", "identity", "random")
-VALID_U_SCHEDULERS = ("constant", "cosine")
+VALID_U_INITS = ("contrastive", "dct", "random", "warmup", "identity")
+VALID_U_SCHEDULERS = ("coupled", "cosine", "constant")
 VALID_RETRACTIONS = ("newton_schulz", "eigh")
 
 
@@ -69,7 +82,8 @@ def polar_retraction(
             return X
 
         if method == "eigh":
-            gram = 0.5 * (Y.T @ Y + (Y.T @ Y).T)
+            gram = Y.T @ Y
+            gram = 0.5 * (gram + gram.T)
             eigvals, eigvecs = torch.linalg.eigh(gram)
             if torch.isfinite(eigvals).all() and float(eigvals[0].item()) > 1e-6:
                 U_new = Y @ ((eigvecs * eigvals.rsqrt()) @ eigvecs.T)
@@ -98,11 +112,14 @@ def compute_u_lr(
     total_steps: int,
     lr_u: float,
     *,
-    scheduler_type: str = "constant",
+    scheduler_type: str = "coupled",
+    encoder_lr_scale: float = 1.0,
 ) -> float:
-    """Constant (default) or zero-warmup cosine learning-rate schedule for basis U."""
+    """Learning-rate schedule for basis U (coupled to encoder schedule, cosine, or constant)."""
     if lr_u <= 0.0 or total_steps <= 0:
         return 0.0
+    if scheduler_type == "coupled":
+        return float(lr_u * encoder_lr_scale)
     if scheduler_type == "constant":
         return float(lr_u)
     if scheduler_type != "cosine":
@@ -119,17 +136,40 @@ def _sample_haar_orthogonal(dim: int, seed: int) -> torch.Tensor:
     return (Q * signs.unsqueeze(0)).contiguous()
 
 
+def _build_dct_orthogonal(dim: int) -> torch.Tensor:
+    """
+    Deterministic Orthonormal DCT-II matrix in O(d) with optimal entry incoherence <= sqrt(2/d).
+    Column 0 is the constant vector (1/sqrt(d)); reversing or shifting columns places non-DC
+    oscillatory basis vectors first so constant LayerNorm bias does not dominate dim 0.
+    """
+    n = torch.arange(dim, dtype=torch.float64).unsqueeze(1)  # (d, 1)
+    k = torch.arange(dim, dtype=torch.float64).unsqueeze(0)  # (1, d)
+    mat = torch.cos(math.pi * (n + 0.5) * k / float(dim))
+    scale = torch.full((1, dim), math.sqrt(2.0 / float(dim)), dtype=torch.float64)
+    scale[0, 0] = math.sqrt(1.0 / float(dim))
+    U_dct = (mat * scale).to(dtype=torch.float32)
+    # Move DC column (k=0) to the last column so prefix [:16] starts with zero-sum contrast modes.
+    perm = list(range(1, dim)) + [0]
+    return U_dct[:, perm].contiguous()
+
+
 class FlagMRL3Basis(nn.Module):
-    """Orthogonal Flag basis U in O(d) trained via Riemannian AUSD."""
+    """
+    Orthogonal Flag basis U in O(d) updated via Riemannian optimization on
+    L_flag(U) = L_NCE(U) + lambda_ausd * L_AUSD(U).
+    """
 
     def __init__(
         self,
         dim: int,
         m_dims: List[int],
         tau: float = 0.05,
-        lr_u: float = 0.2,
+        lr_u: float = 0.02,
+        lambda_ausd: float = 0.0,
+        beta1_u: float = 0.9,
+        beta2_u: float = 0.999,
         eps: float = 1e-8,
-        u_init: str = "warmup",
+        u_init: str = "contrastive",
         retraction: str = "newton_schulz",
         seed: int = 42,
     ) -> None:
@@ -144,6 +184,10 @@ class FlagMRL3Basis(nn.Module):
             raise ValueError(f"tau must be positive and finite, got {tau}.")
         if not math.isfinite(lr_u) or lr_u < 0.0:
             raise ValueError(f"lr_u must be nonnegative and finite, got {lr_u}.")
+        if not math.isfinite(lambda_ausd) or lambda_ausd < 0.0:
+            raise ValueError(f"lambda_ausd must be nonnegative and finite, got {lambda_ausd}.")
+        if not (0.0 <= beta1_u < 1.0 and 0.0 <= beta2_u < 1.0):
+            raise ValueError("beta1_u and beta2_u must lie in [0, 1).")
         if not math.isfinite(eps) or eps <= 0.0:
             raise ValueError(f"eps must be positive and finite, got {eps}.")
         if u_init not in VALID_U_INITS:
@@ -156,13 +200,45 @@ class FlagMRL3Basis(nn.Module):
         self.ausd_dims = [m for m in self.m_dims if m < dim]
         self.tau = float(tau)
         self.lr_u = float(lr_u)
+        self.lambda_ausd = float(lambda_ausd)
+        self.beta1_u = float(beta1_u)
+        self.beta2_u = float(beta2_u)
         self.eps = float(eps)
         self.u_init = u_init
         self.retraction = retraction
 
-        init_u = _sample_haar_orthogonal(dim, seed) if u_init == "random" else torch.eye(dim, dtype=torch.float32)
+        # Precompute block boundaries for exact Flag Manifold horizontal tangent projection.
+        self._flag_blocks: List[Tuple[int, int]] = []
+        prev = 0
+        for m_k in self.m_dims:
+            self._flag_blocks.append((prev, m_k))
+            prev = m_k
+
+        if u_init == "random":
+            init_u = _sample_haar_orthogonal(dim, seed)
+        elif u_init == "dct":
+            init_u = _build_dct_orthogonal(dim)
+        else:
+            init_u = torch.eye(dim, dtype=torch.float32)
+
         self.register_buffer("U", init_u, persistent=True)
         self.register_buffer("U_init", init_u.clone(), persistent=False)
+        # Body-frame Riemannian RMS-Momentum states (skew-symmetric horizontal M, scalar V, step counter).
+        self.register_buffer("M_skew", torch.zeros(dim, dim, dtype=torch.float32), persistent=False)
+        self.register_buffer("V_rms", torch.zeros((), dtype=torch.float32), persistent=False)
+        self._u_step_count: int = 0
+
+    def _project_flag_horizontal(self, H: torch.Tensor) -> torch.Tensor:
+        """
+        Compute the canonical horizontal Riemannian gradient Omega = pi_Fl(skew(U^T H))
+        in body coordinates so(d) for the Flag Manifold Fl(m_1, ..., m_{K-1}; d).
+        Zeroing intra-block diagonal blocks removes gauge-redundant rotations within each block.
+        """
+        ut_h = self.U.T @ H
+        omega = 0.5 * (ut_h - ut_h.T)
+        for s_beg, s_end in self._flag_blocks:
+            omega[s_beg:s_end, s_beg:s_end] = 0.0
+        return omega
 
     def _compute_ausd_terms(
         self,
@@ -209,20 +285,63 @@ class FlagMRL3Basis(nn.Module):
         return dist_terms
 
     @torch.no_grad()
-    def evaluate_ausd(self, e_q: torch.Tensor, e_p: torch.Tensor) -> Dict[str, float]:
-        """Evaluate per-dimension AUSD without updating U."""
-        if not self.ausd_dims or e_q.size(0) < 2 or e_p.size(0) < 2:
-            return {"ausd_mean": 0.0}
-        dev = e_q.device
-        pos_idx = torch.arange(e_q.size(0), device=dev, dtype=torch.long)
-        with torch.amp.autocast(device_type=dev.type, enabled=False):
-            q_hat = F.normalize(e_q.detach().float(), p=2, dim=-1, eps=self.eps)
-            p_hat = F.normalize(e_p.detach().float(), p=2, dim=-1, eps=self.eps)
-            terms = self._compute_ausd_terms(q_hat, p_hat, self.U[:, : self.ausd_dims[-1]], pos_idx)
-            vals = torch.stack(terms).cpu().tolist()
-            out = {f"ausd_dim_{m_k}": float(v) for m_k, v in zip(self.ausd_dims, vals)}
-            out["ausd_mean"] = sum(vals) / float(len(vals))
-            return out
+    def fit_contrastive_spectral(self, q_pool: torch.Tensor, p_pool: torch.Tensor) -> Dict[str, float]:
+        """
+        Closed-form Ky Fan Contrastive Spectral Flag Initialization (zero hyperparameters).
+
+        Computes the centered symmetric positive-pair cross-covariance:
+            C_contrast = (1 / 2N) sum_i [(q_i - e_bar)(p_i - e_bar)^T + (p_i - e_bar)(q_i - e_bar)^T]
+                       = 0.25 * (Sigma_between - Sigma_within)
+        on L2-normalized embeddings, and sets U_0 to its eigenvectors in descending eigenvalue order.
+        Simultaneously achieves:
+          (1) dense coordinate delocalization across all LayerNorm axes (||U_0 - I||_F ~ sqrt(2d)),
+          (2) removal of the anisotropic mean cone e_bar from low-dim prefixes, and
+          (3) optimal static positive-pair alignment vs intra-pair noise ordering at t = 0.
+        """
+        if q_pool.ndim != 2 or p_pool.shape != q_pool.shape or q_pool.size(1) != self.dim or q_pool.size(0) < 2:
+            raise ValueError(f"Expected matching [N>=2, {self.dim}] pair embeddings for contrastive spectral init.")
+
+        dev = self.U.device
+        with _ieee_fp32_matmul(), torch.amp.autocast(device_type=dev.type, enabled=False):
+            q_hat = F.normalize(q_pool.detach().to(device=dev, dtype=torch.float32), p=2, dim=-1, eps=self.eps)
+            p_hat = F.normalize(p_pool.detach().to(device=dev, dtype=torch.float32), p=2, dim=-1, eps=self.eps)
+            mean_vec = 0.5 * (q_hat.mean(dim=0, keepdim=True) + p_hat.mean(dim=0, keepdim=True))
+            qc = q_hat - mean_vec
+            pc = p_hat - mean_vec
+
+            n = float(q_hat.size(0))
+            cross = (qc.T @ pc) / n
+            C_contrast = 0.5 * (cross + cross.T)
+            eigvals, eigvecs = torch.linalg.eigh(C_contrast)
+            eigvals = eigvals.flip(0)
+            U_spec = eigvecs.flip(1).contiguous()
+            # Canonicalize column signs for determinism.
+            signs = torch.where(U_spec.diagonal() >= 0, 1.0, -1.0)
+            U_spec = (U_spec * signs.unsqueeze(0)).contiguous()
+            U_spec = polar_retraction(
+                U_spec, method="newton_schulz", step_norm_sq=torch.zeros((), device=dev, dtype=torch.float32), num_iters=2
+            )
+
+            self.U.copy_(U_spec)
+            self.U_init.copy_(U_spec)
+            self.M_skew.zero_()
+            self.V_rms.zero_()
+            self._u_step_count = 0
+
+            pos_eigs = eigvals.clamp_min(0.0)
+            pos_sum = float(pos_eigs.sum().item())
+            cum_pos = (torch.cumsum(pos_eigs, dim=0) / max(pos_sum, 1e-12)) if pos_sum > 0 else torch.zeros_like(eigvals)
+            max_abs_entry = float(U_spec.abs().max().item())
+            stats: Dict[str, float] = {
+                "init/num_pairs": n,
+                "init/u_from_eye": float(orthogonal_distance(self.U).item()),
+                "init/coherence_max_entry": max_abs_entry,
+                "init/top_eigval": float(eigvals[0].item()),
+                "init/min_eigval": float(eigvals[-1].item()),
+                "init/pos_eig_frac_d16": float(cum_pos[min(15, self.dim - 1)].item()),
+                "init/pos_eig_frac_d64": float(cum_pos[min(63, self.dim - 1)].item()),
+            }
+            return stats
 
     @torch.no_grad()
     def warmup_from_embeddings(
@@ -234,128 +353,54 @@ class FlagMRL3Basis(nn.Module):
         batch_size: int = 64,
         seed: int = 42,
     ) -> Dict[str, float]:
-        """
-        Warm up U starting from I_d using the same `lr_u` and `batch_size` on frozen
-        pretrained pair embeddings before encoder fine-tuning begins.
-        """
+        """Ablation initializer: pre-training Riemannian AUSD warmup starting from I_d."""
         if q_pool.ndim != 2 or p_pool.shape != q_pool.shape or q_pool.size(1) != self.dim or q_pool.size(0) < 2:
             raise ValueError(f"Expected matching [N>=2, {self.dim}] pair embeddings for basis warmup.")
-        if warmup_steps < 1:
-            raise ValueError("warmup_steps must be positive.")
-
         dev = self.U.device
         q_f = F.normalize(q_pool.detach().to(device=dev, dtype=torch.float32), p=2, dim=-1, eps=self.eps)
         p_f = F.normalize(p_pool.detach().to(device=dev, dtype=torch.float32), p=2, dim=-1, eps=self.eps)
 
         self.U.copy_(torch.eye(self.dim, device=dev, dtype=torch.float32))
         self.U_init.copy_(self.U)
-        eval_n = min(256, q_f.size(0))
-        before = self.evaluate_ausd(q_f[:eval_n], p_f[:eval_n])
-
-        if self.lr_u > 0.0 and self.ausd_dims:
+        if self.ausd_dims:
             n_pairs = q_f.size(0)
             bsz = min(max(batch_size, 2), n_pairs)
             gen = torch.Generator().manual_seed(seed)
+            m_max = self.ausd_dims[-1]
+            pos_idx = torch.arange(bsz, device=dev, dtype=torch.long)
             for _ in range(warmup_steps):
                 idx = torch.randint(0, n_pairs, (bsz,), generator=gen).to(device=dev)
-                self.update_basis(q_f[idx], p_f[idx], eta_u=self.lr_u)
-
-        self.U_init.copy_(self.U)
-        after = self.evaluate_ausd(q_f[:eval_n], p_f[:eval_n])
-        return {
-            "warmup/num_pairs": float(q_f.size(0)),
-            "warmup/steps": float(warmup_steps),
-            "warmup/lr_u": float(self.lr_u),
-            "warmup/u_from_eye": float(orthogonal_distance(self.U).item()),
-            "warmup/ausd_before": before["ausd_mean"],
-            "warmup/ausd_after": after["ausd_mean"],
-            "warmup/ausd_before_dim_16": before.get("ausd_dim_16", 0.0),
-            "warmup/ausd_after_dim_16": after.get("ausd_dim_16", 0.0),
-        }
-
-    def update_basis(
-        self,
-        e_q: torch.Tensor,
-        e_p: torch.Tensor,
-        eta_u: Optional[float] = None,
-        pos_idx: Optional[torch.Tensor] = None,
-    ) -> Dict[str, torch.Tensor]:
-        """One step of Riemannian SGD + Polar Retraction on AUSD (returns 0-D GPU tensors)."""
-        eff_eta = float(self.lr_u if eta_u is None else eta_u)
-        dev = e_q.device
-        zero = torch.zeros((), device=dev, dtype=torch.float32)
-        eta_tensor = torch.tensor(eff_eta, device=dev, dtype=torch.float32)
-
-        if not self.ausd_dims or e_q.size(0) < 2 or e_p.size(0) < 2:
-            return {
-                "ausd/eta_u": eta_tensor,
-                "ausd/u_delta": zero,
-                "ausd/u_from_eye": orthogonal_distance(self.U),
-                "ausd/u_from_init": orthogonal_distance(self.U, self.U_init),
-            }
-
-        B = e_q.size(0)
-        if pos_idx is None:
-            pos_idx = torch.arange(B, device=dev, dtype=torch.long)
-
-        with torch.amp.autocast(device_type=dev.type, enabled=False):
-            with torch.no_grad():
-                q_hat = F.normalize(e_q.detach().float(), p=2, dim=-1, eps=self.eps)
-                p_hat = F.normalize(e_p.detach().float(), p=2, dim=-1, eps=self.eps)
-
-            m_max = self.ausd_dims[-1]
-            if eff_eta > 0.0:
                 with torch.enable_grad():
                     U_sub = self.U[:, :m_max].detach().clone().requires_grad_(True)
-                    dist_terms = self._compute_ausd_terms(q_hat, p_hat, U_sub, pos_idx)
-                    loss_ausd = torch.stack(dist_terms).mean()
-                    (H_sub,) = torch.autograd.grad(loss_ausd, U_sub)
+                    loss_a = torch.stack(self._compute_ausd_terms(q_f[idx], p_f[idx], U_sub, pos_idx)).mean()
+                    (H_sub,) = torch.autograd.grad(loss_a, U_sub)
+                H_full = torch.zeros_like(self.U)
+                H_full[:, :m_max] = H_sub
+                omega = self._project_flag_horizontal(H_full)
+                G = self.U @ omega
+                gnorm_sq = G.square().sum()
+                U_new = polar_retraction(self.U - 0.2 * G, method=self.retraction, step_norm_sq=0.04 * gnorm_sq)
+                self.U.copy_(torch.where(torch.isfinite(U_new).all(), U_new, self.U))
 
-                with torch.no_grad():
-                    ut_h = self.U.T @ H_sub
-                    sym = torch.zeros((self.dim, self.dim), device=dev, dtype=torch.float32)
-                    sym[:, :m_max] = 0.5 * ut_h
-                    sym[:m_max, :] = sym[:m_max, :] + 0.5 * ut_h.T
-                    G = -(self.U @ sym)
-                    G[:, :m_max] = G[:, :m_max] + H_sub
-
-                    grad_norm_sq = G.square().sum()
-                    Y = self.U - eff_eta * G
-                    U_new = polar_retraction(
-                        Y, method=self.retraction, step_norm_sq=(eff_eta * eff_eta) * grad_norm_sq
-                    )
-                    U_next = torch.where(torch.isfinite(U_new).all(), U_new, self.U)
-                    u_delta = (U_next - self.U).norm(p="fro")
-                    self.U.copy_(U_next)
-                    grad_norm = grad_norm_sq.sqrt()
-                    loss_ausd = loss_ausd.detach()
-                    dist_terms = [t.detach() for t in dist_terms]
-            else:
-                with torch.no_grad():
-                    dist_terms = self._compute_ausd_terms(q_hat, p_hat, self.U[:, :m_max], pos_idx)
-                    loss_ausd = torch.stack(dist_terms).mean()
-                    grad_norm = zero
-                    u_delta = zero
-
-            logs: Dict[str, torch.Tensor] = {
-                "ausd/eta_u": eta_tensor,
-                "ausd/loss": loss_ausd,
-                "ausd/grad_norm_u": grad_norm,
-                "ausd/u_delta": u_delta,
-                "ausd/u_from_eye": orthogonal_distance(self.U),
-                "ausd/u_from_init": orthogonal_distance(self.U, self.U_init),
-            }
-            for m_k, dist_k in zip(self.ausd_dims, dist_terms):
-                logs[f"ausd/loss_dim_{m_k}"] = dist_k
-            return logs
+        self.U_init.copy_(self.U)
+        self.M_skew.zero_()
+        self.V_rms.zero_()
+        self._u_step_count = 0
+        return {"init/num_pairs": float(q_f.size(0)), "init/u_from_eye": float(orthogonal_distance(self.U).item())}
 
     def compute_encoder_loss(
         self,
         e_q: torch.Tensor,
         e_p: torch.Tensor,
         pos_idx: Optional[torch.Tensor] = None,
-    ) -> Tuple[torch.Tensor, Dict[str, torch.Tensor]]:
-        """Block-incremental multilevel InfoNCE loss w.r.t. encoder embeddings with frozen U."""
+        *,
+        require_u_grad: bool = False,
+    ) -> Tuple[torch.Tensor, Dict[str, torch.Tensor], Optional[torch.Tensor]]:
+        """
+        Block-incremental multilevel InfoNCE loss across m_dims.
+        When `require_u_grad=True`, projects through a leaf clone `U_leaf` with requires_grad=True
+        so the single encoder `.backward()` simultaneously computes d(L_NCE)/dU for free.
+        """
         B = e_q.size(0)
         if pos_idx is None:
             pos_idx = torch.arange(B, device=e_q.device, dtype=torch.long)
@@ -363,12 +408,15 @@ class FlagMRL3Basis(nn.Module):
         with torch.amp.autocast(device_type=e_q.device.type, enabled=False):
             q_f = e_q.float()
             p_f = e_p.float()
-            U_const = self.U.detach()
-            if U_const.device != q_f.device or U_const.dtype != torch.float32:
-                U_const = U_const.to(device=q_f.device, dtype=torch.float32)
+            U_base = self.U.detach()
+            if U_base.device != q_f.device or U_base.dtype != torch.float32:
+                U_base = U_base.to(device=q_f.device, dtype=torch.float32)
 
-            z_q = q_f @ U_const
-            z_p = p_f @ U_const
+            U_leaf = U_base.clone().requires_grad_(True) if require_u_grad else None
+            U_use = U_leaf if U_leaf is not None else U_base
+
+            z_q = q_f @ U_use
+            z_p = p_f @ U_use
 
             inv_tau = 1.0 / self.tau
             eps_sq = self.eps * self.eps
@@ -398,7 +446,89 @@ class FlagMRL3Basis(nn.Module):
                 prev = m_k
 
             logs["enc/loss_total"] = loss_total.detach()
-        return loss_total, logs
+        return loss_total, logs, U_leaf
+
+    def step_basis(
+        self,
+        H_nce: Optional[torch.Tensor],
+        e_q: torch.Tensor,
+        e_p: torch.Tensor,
+        *,
+        eta_u: float,
+        pos_idx: Optional[torch.Tensor] = None,
+    ) -> Dict[str, torch.Tensor]:
+        """
+        One Flag-Manifold Riemannian RMS-Momentum + Polar Retraction step on
+        L_flag(U) = L_NCE(U) + lambda_ausd * L_AUSD(U).
+        """
+        dev = e_q.device
+        zero = torch.zeros((), device=dev, dtype=torch.float32)
+        eta_tensor = torch.tensor(float(eta_u), device=dev, dtype=torch.float32)
+
+        if not self.ausd_dims or eta_u <= 0.0 or e_q.size(0) < 2 or e_p.size(0) < 2:
+            return {
+                "flag/eta_u": eta_tensor,
+                "flag/ausd_loss": zero,
+                "flag/grad_norm_u": zero,
+                "flag/u_delta": zero,
+                "flag/u_from_eye": orthogonal_distance(self.U),
+                "flag/u_from_init": orthogonal_distance(self.U, self.U_init),
+            }
+
+        B = e_q.size(0)
+        if pos_idx is None:
+            pos_idx = torch.arange(B, device=dev, dtype=torch.long)
+
+        with torch.amp.autocast(device_type=dev.type, enabled=False):
+            H_total = (
+                H_nce.detach().to(device=dev, dtype=torch.float32).clone()
+                if H_nce is not None
+                else torch.zeros_like(self.U)
+            )
+            loss_ausd = zero
+
+            if self.lambda_ausd > 0.0:
+                with torch.no_grad():
+                    q_hat = F.normalize(e_q.detach().float(), p=2, dim=-1, eps=self.eps)
+                    p_hat = F.normalize(e_p.detach().float(), p=2, dim=-1, eps=self.eps)
+                m_max = self.ausd_dims[-1]
+                with torch.enable_grad():
+                    U_sub = self.U[:, :m_max].detach().clone().requires_grad_(True)
+                    dist_terms = self._compute_ausd_terms(q_hat, p_hat, U_sub, pos_idx)
+                    loss_ausd_t = torch.stack(dist_terms).mean()
+                    (H_ausd_sub,) = torch.autograd.grad(loss_ausd_t, U_sub)
+                H_total[:, :m_max] = H_total[:, :m_max] + self.lambda_ausd * H_ausd_sub.detach()
+                loss_ausd = loss_ausd_t.detach()
+
+            with torch.no_grad():
+                omega = self._project_flag_horizontal(H_total)
+                omega_norm_sq = omega.square().sum()
+
+                self._u_step_count += 1
+                self.M_skew.mul_(self.beta1_u).add_(omega, alpha=1.0 - self.beta1_u)
+                self.V_rms.mul_(self.beta2_u).add_(omega_norm_sq, alpha=1.0 - self.beta2_u)
+
+                m_hat = self.M_skew / (1.0 - self.beta1_u ** self._u_step_count)
+                v_hat = self.V_rms / (1.0 - self.beta2_u ** self._u_step_count)
+                direction_skew = m_hat / (v_hat.sqrt() + self.eps)
+
+                G = self.U @ direction_skew
+                step_norm_sq = (eta_u * eta_u) * direction_skew.square().sum()
+                U_new = polar_retraction(self.U - eta_u * G, method=self.retraction, step_norm_sq=step_norm_sq)
+
+                valid = torch.isfinite(U_new).all()
+                U_next = torch.where(valid, U_new, self.U)
+                u_delta = (U_next - self.U).norm(p="fro")
+                self.U.copy_(U_next)
+
+                return {
+                    "flag/eta_u": eta_tensor,
+                    "flag/ausd_loss": loss_ausd,
+                    "flag/grad_norm_u": omega_norm_sq.sqrt(),
+                    "flag/u_delta": u_delta,
+                    "flag/u_from_eye": orthogonal_distance(self.U),
+                    "flag/u_from_init": orthogonal_distance(self.U, self.U_init),
+                }
 
     def project(self, embeddings: torch.Tensor, target_dim: Optional[int] = None) -> torch.Tensor:
         """Project and L2-normalize embeddings onto prefix target_dim (raw normalized at full_dim)."""

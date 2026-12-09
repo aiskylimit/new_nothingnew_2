@@ -15,8 +15,8 @@ export CUDA_VISIBLE_DEVICES="$CUDA_DEVICE"
 # Usage examples:
 #   bash scripts/run_flagmrl3.sh
 #   MODEL_NAME="$PWD/models/bge-m3" bash scripts/run_flagmrl3.sh
-#   LR_U_VALUES="0.1 0.2 0.3" bash scripts/run_flagmrl3.sh
-#   U_INIT=identity bash scripts/run_flagmrl3.sh
+#   LAMBDA_AUSD_VALUES="0.0 0.1 1.0" bash scripts/run_flagmrl3.sh
+#   U_INIT=dct LAMBDA_AUSD_VALUES="0.0" bash scripts/run_flagmrl3.sh
 
 PYTHON_BIN="${PYTHON_BIN:-python}"
 DEVICE="${DEVICE:-cuda}"
@@ -34,13 +34,14 @@ TEMPERATURE="${TEMPERATURE:-0.05}"
 POOLING="${POOLING:-mean}"
 BASIS_EPS="${BASIS_EPS:-1e-8}"
 
-# FlagMRL-3 basis parameters (single lr_u, round 500-step warmup on 5000 pairs)
-U_INIT="${U_INIT:-warmup}"
-U_SCHEDULER="${U_SCHEDULER:-constant}"
+# Flag-Manifold Riemannian optimization: L_flag(U) = L_NCE(U) + lambda_ausd * L_AUSD(U)
+U_INIT="${U_INIT:-contrastive}"
+U_SCHEDULER="${U_SCHEDULER:-coupled}"
+BASIS_INIT_PAIRS="${BASIS_INIT_PAIRS:-5000}"
 BASIS_WARMUP_STEPS="${BASIS_WARMUP_STEPS:-500}"
-BASIS_WARMUP_PAIRS="${BASIS_WARMUP_PAIRS:-5000}"
 RETRACTION="${RETRACTION:-newton_schulz}"
-LR_U_VALUES="${LR_U_VALUES:-0.1 0.2}"
+LR_U_VALUES="${LR_U_VALUES:-0.02}"
+LAMBDA_AUSD_VALUES="${LAMBDA_AUSD_VALUES:-0.0}"
 
 NUM_WORKERS="${NUM_WORKERS:-2}"
 LOG_EVERY="${LOG_EVERY:-10}"
@@ -72,8 +73,8 @@ TRAIN_ARGS=(
     --temperature "$TEMPERATURE"
     --u_init "$U_INIT"
     --u_scheduler "$U_SCHEDULER"
+    --basis_init_pairs "$BASIS_INIT_PAIRS"
     --basis_warmup_steps "$BASIS_WARMUP_STEPS"
-    --basis_warmup_pairs "$BASIS_WARMUP_PAIRS"
     --retraction "$RETRACTION"
     --basis_eps "$BASIS_EPS"
     --num_workers "$NUM_WORKERS"
@@ -93,16 +94,20 @@ if [[ "$LR_SCHEDULER_TYPE" == cosine_with_min_lr ]]; then
 fi
 
 for LR_U in $LR_U_VALUES; do
-    LRU_TAG="${LR_U//./p}"
-    OUTPUT_DIR="checkpoints/flag_mrl_3/${MODEL_NAME##*/}/bs${BATCH_SIZE}_lr${LR}_t${TEMPERATURE}_ep${EPOCHS}_s${SEED}_init${U_INIT}_lru${LRU_TAG}_usch${U_SCHEDULER}_pool${POOLING}_wr${WARMUP_RATIO}_${SCHEDULER_TAG}"
+    for LAMBDA_AUSD in $LAMBDA_AUSD_VALUES; do
+        LRU_TAG="${LR_U//./p}"
+        LAM_TAG="${LAMBDA_AUSD//./p}"
+        OUTPUT_DIR="checkpoints/flag_mrl_3/${MODEL_NAME##*/}/bs${BATCH_SIZE}_lr${LR}_t${TEMPERATURE}_ep${EPOCHS}_s${SEED}_init${U_INIT}_lru${LRU_TAG}_lam${LAM_TAG}_usch${U_SCHEDULER}_pool${POOLING}_wr${WARMUP_RATIO}_${SCHEDULER_TAG}"
 
-    echo "================================================"
-    echo "FlagMRL-3 | model=$MODEL_NAME | u_init=$U_INIT | lr_u=$LR_U ($U_SCHEDULER)"
-    echo "Output: $OUTPUT_DIR"
-    echo "================================================"
+        echo "================================================"
+        echo "FlagMRL-3 | model=$MODEL_NAME | u_init=$U_INIT | lr_u=$LR_U ($U_SCHEDULER) | lambda_ausd=$LAMBDA_AUSD"
+        echo "Output: $OUTPUT_DIR"
+        echo "================================================"
 
-    "$PYTHON_BIN" -u FlagMRL3/train.py \
-        "${TRAIN_ARGS[@]}" \
-        --output_dir "$OUTPUT_DIR" \
-        --lr_u "$LR_U"
+        "$PYTHON_BIN" -u FlagMRL3/train.py \
+            "${TRAIN_ARGS[@]}" \
+            --output_dir "$OUTPUT_DIR" \
+            --lr_u "$LR_U" \
+            --lambda_ausd "$LAMBDA_AUSD"
+    done
 done

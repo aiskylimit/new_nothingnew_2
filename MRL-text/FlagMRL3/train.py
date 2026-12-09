@@ -1,4 +1,4 @@
-"""Single-GPU text embedding training for FlagMRL-3."""
+"""Single-GPU text embedding training for FlagMRL-3 (Flag-Manifold InfoNCE + lambda * AUSD)."""
 
 import argparse
 import faulthandler
@@ -24,6 +24,7 @@ from FlagMRL3.flagmrl_3 import (
     VALID_U_SCHEDULERS,
     FlagMRL3Basis,
     compute_u_lr,
+    orthogonal_distance,
     resolve_dims,
 )
 from FlagMRL3.model import VALID_POOLINGS, FlagMRL3TextModel, load_pretrained_encoder, pool_hidden
@@ -46,12 +47,14 @@ def validate_args(args) -> None:
         val = getattr(args, name)
         if not math.isfinite(val) or val <= 0.0:
             raise ValueError(f"{name} must be positive and finite.")
-    for name in ("lr_u", "weight_decay"):
+    for name in ("lr_u", "lambda_ausd", "weight_decay"):
         val = getattr(args, name)
         if not math.isfinite(val) or val < 0.0:
             raise ValueError(f"{name} must be nonnegative and finite.")
-    if args.basis_warmup_steps < 1 or args.basis_warmup_pairs < 2 or args.log_every < 1:
-        raise ValueError("basis_warmup_steps >= 1, basis_warmup_pairs >= 2, and log_every >= 1 are required.")
+    if not (0.0 <= args.beta1_u < 1.0 and 0.0 <= args.beta2_u < 1.0):
+        raise ValueError("beta1_u and beta2_u must lie in [0, 1).")
+    if args.basis_warmup_steps < 1 or args.basis_init_pairs < 2 or args.log_every < 1:
+        raise ValueError("basis_warmup_steps >= 1, basis_init_pairs >= 2, and log_every >= 1 are required.")
     if args.lr_scheduler_type == "cosine_with_min_lr" and (
         not math.isfinite(args.min_lr) or not 0.0 <= args.min_lr <= args.lr
     ):
@@ -128,7 +131,7 @@ def build_encoder_optimizer(encoder: torch.nn.Module, lr: float, weight_decay: f
 
 
 @torch.no_grad()
-def run_basis_warmup(
+def initialize_basis(
     args,
     encoder: torch.nn.Module,
     basis: FlagMRL3Basis,
@@ -140,13 +143,16 @@ def run_basis_warmup(
     amp_enabled: bool,
     logger: logging.Logger,
 ) -> Tuple[Dict[str, float], float]:
-    """Encode a deterministic subset of training pairs and warm up U from I_d using lr_u & batch_size."""
-    if args.u_init != "warmup":
-        return {}, 0.0
+    """Run data-driven basis initialization ('contrastive' or 'warmup') before Epoch 1."""
+    if args.u_init not in {"contrastive", "warmup"}:
+        u_eye = float(orthogonal_distance(basis.U).item())
+        max_entry = float(basis.U.abs().max().item())
+        logger.info("Basis init=%s | u_from_eye=%.4f | coherence_max_entry=%.4f", args.u_init, u_eye, max_entry)
+        return {"init/u_from_eye": u_eye, "init/coherence_max_entry": max_entry}, 0.0
 
     t0 = perf_counter()
     total_pairs = len(pairs)
-    sample_count = min(args.basis_warmup_pairs, total_pairs)
+    sample_count = min(args.basis_init_pairs, total_pairs)
     gen = torch.Generator().manual_seed(args.seed)
     indices = (
         torch.randperm(total_pairs, generator=gen)[:sample_count].tolist()
@@ -180,32 +186,35 @@ def run_basis_warmup(
     finally:
         encoder.train(was_training)
 
-    stats = basis.warmup_from_embeddings(
-        q_pool,
-        p_pool,
-        warmup_steps=args.basis_warmup_steps,
-        batch_size=args.batch_size,
-        seed=args.seed,
-    )
+    if args.u_init == "contrastive":
+        stats = basis.fit_contrastive_spectral(q_pool, p_pool)
+    else:
+        stats = basis.warmup_from_embeddings(
+            q_pool, p_pool, warmup_steps=args.basis_warmup_steps, batch_size=args.batch_size, seed=args.seed
+        )
     del q_pool, p_pool
 
     if device.type == "cuda":
         torch.cuda.synchronize(device)
     elapsed = perf_counter() - t0
-    logger.info(
-        "Basis warmup initialized U_0 in %.2fs | pairs=%d | steps=%d (lr_u=%.3f, bs=%d) | u_from_eye=%.4f | "
-        "ausd: %.5f -> %.5f (d16: %.5f -> %.5f)",
-        elapsed,
-        int(stats["warmup/num_pairs"]),
-        int(stats["warmup/steps"]),
-        stats["warmup/lr_u"],
-        args.batch_size,
-        stats["warmup/u_from_eye"],
-        stats["warmup/ausd_before"],
-        stats["warmup/ausd_after"],
-        stats["warmup/ausd_before_dim_16"],
-        stats["warmup/ausd_after_dim_16"],
-    )
+    if args.u_init == "contrastive":
+        logger.info(
+            "Contrastive Spectral Flag initialized U_0 in %.2fs | pairs=%d | u_from_eye=%.4f | "
+            "max_entry=%.4f | pos_eig_frac(d16=%.3f, d64=%.3f)",
+            elapsed,
+            int(stats["init/num_pairs"]),
+            stats["init/u_from_eye"],
+            stats["init/coherence_max_entry"],
+            stats["init/pos_eig_frac_d16"],
+            stats["init/pos_eig_frac_d64"],
+        )
+    else:
+        logger.info(
+            "AUSD warmup initialized U_0 in %.2fs | pairs=%d | u_from_eye=%.4f",
+            elapsed,
+            int(stats["init/num_pairs"]),
+            stats["init/u_from_eye"],
+        )
     return stats, elapsed
 
 
@@ -260,25 +269,25 @@ def flush_step_metrics(
                 rec["epoch"],
                 rec["batch_in_epoch"],
                 loss_val,
-                values.get("ausd/loss", 0.0),
-                values.get("ausd/eta_u", 0.0),
-                values.get("ausd/u_delta", 0.0),
-                values.get("ausd/u_from_init", 0.0),
-                values.get("ausd/u_from_eye", 0.0),
+                values.get("flag/ausd_loss", 0.0),
+                values.get("flag/eta_u", 0.0),
+                values.get("flag/u_delta", 0.0),
+                values.get("flag/u_from_init", 0.0),
+                values.get("flag/u_from_eye", 0.0),
                 rec["lr"],
                 rec["optimizer_step"],
                 skipped_steps,
             )
         if rec["step"] % 100 == 0:
-            diag_dims = [d for d in (16, 32, 64, 128) if f"ausd/loss_dim_{d}" in values]
-            dim_str = " ".join(f"ausd_d{d}={values[f'ausd/loss_dim_{d}']:.5f}" for d in diag_dims)
+            diag_dims = [d for d in (16, 32, 64, 128) if f"enc/nce_dim_{d}" in values]
+            dim_str = " ".join(f"nce_d{d}={values[f'enc/nce_dim_{d}']:.4f}" for d in diag_dims)
             logger.info(
                 "step=%d | eta_u=%.4f | u_from_init=%.4f | u_from_eye=%.4f | u_delta=%.5f | %s",
                 rec["step"],
-                values.get("ausd/eta_u", 0.0),
-                values.get("ausd/u_from_init", 0.0),
-                values.get("ausd/u_from_eye", 0.0),
-                values.get("ausd/u_delta", 0.0),
+                values.get("flag/eta_u", 0.0),
+                values.get("flag/u_from_init", 0.0),
+                values.get("flag/u_from_eye", 0.0),
+                values.get("flag/u_delta", 0.0),
                 dim_str,
             )
 
@@ -305,11 +314,12 @@ def train(args) -> FlagMRL3TextModel:
 
     model_name = resolve_local_model(args.model_name or MODEL_CONFIGS[args.model_key]["model_name"])
     logger.info(
-        "Model: %s | method: flag_mrl_3 | u_init: %s | lr_u: %s (%s) | data: %s | output: %s",
+        "Model: %s | method: flag_mrl_3 | u_init: %s | lr_u: %s (%s) | lambda_ausd: %s | data: %s | output: %s",
         model_name,
         args.u_init,
         args.lr_u,
         args.u_scheduler,
+        args.lambda_ausd,
         args.data_path or DATASET_NAME,
         output_dir,
     )
@@ -337,6 +347,9 @@ def train(args) -> FlagMRL3TextModel:
         m_dims=m_dims,
         tau=args.temperature,
         lr_u=args.lr_u,
+        lambda_ausd=args.lambda_ausd,
+        beta1_u=args.beta1_u,
+        beta2_u=args.beta2_u,
         eps=args.basis_eps,
         u_init=args.u_init,
         retraction=args.retraction,
@@ -363,7 +376,7 @@ def train(args) -> FlagMRL3TextModel:
         torch.cuda.synchronize(device)
     train_start = perf_counter()
 
-    warmup_stats, warmup_seconds = run_basis_warmup(
+    init_stats, init_seconds = initialize_basis(
         args,
         encoder,
         basis,
@@ -378,7 +391,7 @@ def train(args) -> FlagMRL3TextModel:
     configuration = {
         **vars(args),
         "method": "flag_mrl_3",
-        "loss_type": "flag_mrl_3_ausd",
+        "loss_type": "flag_mrl_3_joint",
         "training_data": loader.dataset.metadata,
         "model_name": model_name,
         "matryoshka_dims": basis.m_dims,
@@ -386,8 +399,8 @@ def train(args) -> FlagMRL3TextModel:
         "pooling": model.embedding_pooling,
         "scheduler": args.lr_scheduler_type,
         "warmup_steps": warmup_steps,
-        "basis_warmup_seconds": warmup_seconds,
-        "basis_warmup_stats": warmup_stats,
+        "basis_init_seconds": init_seconds,
+        "basis_init_stats": init_stats,
         "min_lr": args.min_lr if args.lr_scheduler_type == "cosine_with_min_lr" else 0.0,
         "loss_reduction": "sum",
         "resolved_device": str(device),
@@ -424,16 +437,23 @@ def train(args) -> FlagMRL3TextModel:
                         encoder(**second, return_dict=True).last_hidden_state, second["attention_mask"], args.pooling
                     )
 
-                eta_u = compute_u_lr(step_idx, total_steps, args.lr_u, scheduler_type=args.u_scheduler)
-                u_logs = basis.update_basis(e_q, e_p, eta_u=eta_u)
-                loss_enc, enc_logs = basis.compute_encoder_loss(e_q, e_p)
+                enc_lr_scale = scheduler.get_last_lr()[0] / args.lr
+                eta_u = compute_u_lr(
+                    step_idx,
+                    total_steps,
+                    args.lr_u,
+                    scheduler_type=args.u_scheduler,
+                    encoder_lr_scale=enc_lr_scale,
+                )
+
+                loss_enc, enc_logs, U_leaf = basis.compute_encoder_loss(e_q, e_p, require_u_grad=(eta_u > 0.0))
 
                 optimizer.zero_grad(set_to_none=True)
+                previous_scale = scaler.get_scale()
                 scaler.scale(loss_enc).backward()
                 scaler.unscale_(optimizer)
                 grad_norm = torch.nn.utils.clip_grad_norm_(encoder.parameters(), args.max_grad_norm)
                 if scaler.is_enabled():
-                    previous_scale = scaler.get_scale()
                     scaler.step(optimizer)
                     scaler.update()
                     optimizer_skipped = scaler.get_scale() < previous_scale
@@ -444,8 +464,13 @@ def train(args) -> FlagMRL3TextModel:
                 if not optimizer_skipped:
                     scheduler.step()
                     optimizer_steps += 1
+                    H_nce = None
+                    if U_leaf is not None and U_leaf.grad is not None:
+                        H_nce = U_leaf.grad / float(previous_scale) if scaler.is_enabled() else U_leaf.grad
+                    u_logs = basis.step_basis(H_nce, e_q, e_p, eta_u=eta_u)
                 else:
                     skipped_steps += 1
+                    u_logs = basis.step_basis(None, e_q, e_p, eta_u=0.0)
 
                 batches += 1
                 total_samples += int(e_q.size(0))
@@ -567,12 +592,15 @@ def parse_args(argv=None):
     parser.add_argument("--matryoshka_dims", type=int, nargs="+", default=None)
     parser.add_argument("--temperature", type=float, default=0.05)
 
-    # Minimal FlagMRL-3 basis parameters (single lr_u shared by warmup and online cosine tracking)
-    parser.add_argument("--lr_u", type=float, default=0.2, help="Riemannian SGD learning rate for basis U")
-    parser.add_argument("--u_init", choices=list(VALID_U_INITS), default="warmup")
-    parser.add_argument("--u_scheduler", choices=list(VALID_U_SCHEDULERS), default="constant")
-    parser.add_argument("--basis_warmup_steps", type=int, default=500, help="Pre-training AUSD warmup steps from I_d")
-    parser.add_argument("--basis_warmup_pairs", type=int, default=5000, help="Training pairs cached for basis warmup")
+    # Flag-Manifold Riemannian optimization: L_flag(U) = L_NCE(U) + lambda_ausd * L_AUSD(U)
+    parser.add_argument("--lr_u", type=float, default=0.02, help="Riemannian RMS-Momentum step size for basis U")
+    parser.add_argument("--lambda_ausd", type=float, default=0.0, help="Weight on AUSD regularizer in L_flag(U)")
+    parser.add_argument("--beta1_u", type=float, default=0.9, help="First-moment decay for Riemannian momentum")
+    parser.add_argument("--beta2_u", type=float, default=0.999, help="Second-moment decay for scalar RMS scaling")
+    parser.add_argument("--u_init", choices=list(VALID_U_INITS), default="contrastive")
+    parser.add_argument("--u_scheduler", choices=list(VALID_U_SCHEDULERS), default="coupled")
+    parser.add_argument("--basis_init_pairs", type=int, default=5000, help="Training pairs cached for contrastive/warmup init")
+    parser.add_argument("--basis_warmup_steps", type=int, default=500, help="Warmup steps when --u_init=warmup")
     parser.add_argument("--retraction", choices=list(VALID_RETRACTIONS), default="newton_schulz")
     parser.add_argument("--basis_eps", type=float, default=1e-8)
 
