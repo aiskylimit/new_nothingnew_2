@@ -604,8 +604,8 @@ def parse_args(argv=None):
 
     # Flag-Manifold Riemannian optimization: L_NCE + optional regularizer (--reg_type ausd | rsd | none)
     parser.add_argument("--lr_u", type=float, default=0.02, help="Riemannian RMS-Momentum step size for basis U")
-    parser.add_argument("--reg_type", choices=list(VALID_REG_TYPES), default="ausd", help="Auxiliary regularizer type: ausd (basis-only MSE), rsd (joint KL self-distillation), or none")
-    parser.add_argument("--lambda_ausd", type=float, default=0.0, help="Weight on AUSD regularizer when --reg_type=ausd")
+    parser.add_argument("--reg_type", choices=list(VALID_REG_TYPES), default="ausd", help="Auxiliary regularizer type: ausd (basis-only MSE), ausd_joint (joint encoder+basis MSE), rsd (joint KL self-distillation), or none")
+    parser.add_argument("--lambda_ausd", type=float, default=0.0, help="Weight on AUSD regularizer when --reg_type=ausd or ausd_joint")
     parser.add_argument("--lambda_rsd", type=float, default=0.0, help="Weight on Cross-Dim Relational Self-Distillation KL when --reg_type=rsd")
     parser.add_argument("--rsd_temp", type=float, default=0.1, help="Softmax temperature for --reg_type=rsd teacher/student distributions")
     parser.add_argument("--beta1_u", type=float, default=0.9, help="First-moment decay for Riemannian momentum")

@@ -36,7 +36,7 @@ BASE_MATRYOSHKA_DIMS: Tuple[int, ...] = (16, 32, 64, 128, 256, 512)
 VALID_U_INITS = ("contrastive", "contrastive_iso", "srht", "dct", "random", "warmup", "identity")
 VALID_U_SCHEDULERS = ("coupled", "cosine", "constant")
 VALID_RETRACTIONS = ("newton_schulz", "eigh")
-VALID_REG_TYPES = ("ausd", "rsd", "none")
+VALID_REG_TYPES = ("ausd", "ausd_joint", "rsd", "none")
 
 
 @contextmanager
@@ -477,6 +477,8 @@ class FlagMRL3Basis(nn.Module):
             logs: Dict[str, torch.Tensor] = {}
 
             use_rsd = self.reg_type == "rsd" and self.lambda_rsd > 0.0 and len(self.ausd_dims) > 0
+            use_ausd_joint = self.reg_type == "ausd_joint" and self.lambda_ausd > 0.0 and len(self.ausd_dims) > 0
+            collect_cos = use_rsd or use_ausd_joint
             prefix_cos_list: List[torch.Tensor] = []
             cos_full: Optional[torch.Tensor] = None
 
@@ -501,7 +503,7 @@ class FlagMRL3Basis(nn.Module):
                 loss_k = F.cross_entropy(logits, pos_idx)
                 loss_nce_total = loss_nce_total + loss_k
                 logs[f"enc/nce_dim_{m_k}"] = loss_k.detach()
-                if use_rsd:
+                if collect_cos:
                     if m_k < self.dim:
                         prefix_cos_list.append(cos_k)
                     else:
@@ -509,26 +511,41 @@ class FlagMRL3Basis(nn.Module):
                 prev = m_k
 
             loss_rsd = torch.zeros((), device=q_f.device, dtype=torch.float32)
-            if use_rsd and prefix_cos_list:
+            loss_ausd_joint = torch.zeros((), device=q_f.device, dtype=torch.float32)
+            loss_total = loss_nce_total
+
+            if collect_cos and prefix_cos_list:
                 if cos_full is None:
                     with torch.no_grad():
                         q_hat_full = F.normalize(q_f.detach(), p=2, dim=-1, eps=self.eps)
                         p_hat_full = F.normalize(p_f.detach(), p=2, dim=-1, eps=self.eps)
                         cos_full = q_hat_full @ p_hat_full.T
-                inv_td = 1.0 / self.rsd_temp
-                with torch.no_grad():
-                    p_teacher = F.softmax(cos_full.detach() * inv_td, dim=-1)
-                rsd_terms = [
-                    F.kl_div(F.log_softmax(cos_m * inv_td, dim=-1), p_teacher, reduction="batchmean")
-                    for cos_m in prefix_cos_list
-                ]
-                loss_rsd = torch.stack(rsd_terms).mean()
-                loss_total = loss_nce_total + self.lambda_rsd * loss_rsd
-            else:
-                loss_total = loss_nce_total
+                cos_teacher = cos_full.detach()
+                if use_rsd:
+                    inv_td = 1.0 / self.rsd_temp
+                    with torch.no_grad():
+                        p_teacher = F.softmax(cos_teacher * inv_td, dim=-1)
+                    rsd_terms = [
+                        F.kl_div(F.log_softmax(cos_m * inv_td, dim=-1), p_teacher, reduction="batchmean")
+                        for cos_m in prefix_cos_list
+                    ]
+                    loss_rsd = torch.stack(rsd_terms).mean()
+                    loss_total = loss_nce_total + self.lambda_rsd * loss_rsd
+                elif use_ausd_joint:
+                    row_idx = torch.arange(B, device=q_f.device, dtype=torch.long)
+                    num_neg = float(max(B * B - B, 1))
+                    ausd_terms = []
+                    for cos_m in prefix_cos_list:
+                        diff = cos_m - cos_teacher
+                        pos_sq_sum = diff[row_idx, pos_idx].square().sum()
+                        neg_sq_sum = diff.square().sum() - pos_sq_sum
+                        ausd_terms.append(0.5 * (pos_sq_sum / float(B) + neg_sq_sum / num_neg))
+                    loss_ausd_joint = torch.stack(ausd_terms).mean()
+                    loss_total = loss_nce_total + self.lambda_ausd * loss_ausd_joint
 
             logs["enc/nce_total"] = loss_nce_total.detach()
             logs["enc/rsd_loss"] = loss_rsd.detach()
+            logs["enc/ausd_joint_loss"] = loss_ausd_joint.detach()
             logs["enc/loss_total"] = loss_total.detach()
         return loss_total, logs, U_leaf
 
