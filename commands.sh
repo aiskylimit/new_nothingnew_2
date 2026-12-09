@@ -1,6 +1,6 @@
-#2 -6 +a
+#2 -0 +a
 #opsd2048-seed44-gpu0,1
-#v2
+#v1
 
 # sleep 15
 nvidia-smi
