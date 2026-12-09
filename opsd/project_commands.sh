@@ -36,7 +36,7 @@ export RESULTS_ROOT="${BASE_DIR}/results/seed42/${RUN_TAG}"
 export HF_HOME="${BASE_DIR}/.cache/huggingface"
 
 # 8 examples x 2 GPUs x 2 accumulation steps = batch 32.
-export CUDA_VISIBLE_DEVICES="2,3"
+export CUDA_VISIBLE_DEVICES="0,2"
 export NUM_PROCESSES=2
 export PER_DEVICE_BATCH_4B=8
 export GRADIENT_ACCUMULATION_4B=2
