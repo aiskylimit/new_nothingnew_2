@@ -7,7 +7,7 @@ from typing import Optional
 
 import torch
 from torch import nn
-from transformers import AutoModel
+from transformers import AutoConfig, AutoModel
 
 from FlagMRL3.flagmrl_3 import FlagMRL3Basis, orthogonality_error
 from utils.pooling import mean_pooling
@@ -18,11 +18,33 @@ CHECKPOINT_BASIS_NAME = "flagmrl3_basis.pt"
 MAX_CHECKPOINT_ORTH_ERROR = 1e-3
 
 
+def _load_compatible_config(model_path, *, trust_remote_code: bool = True):
+    """Load AutoConfig and backfill legacy attributes (e.g. rope_theta for gte-Qwen2 on transformers>=5)."""
+    config = AutoConfig.from_pretrained(
+        model_path, local_files_only=True, trust_remote_code=trust_remote_code
+    )
+    if not hasattr(config, "rope_theta"):
+        rope_params = getattr(config, "rope_parameters", None)
+        if isinstance(rope_params, dict) and "rope_theta" in rope_params:
+            config.rope_theta = rope_params["rope_theta"]
+        else:
+            cfg_file = Path(model_path) / "config.json"
+            if cfg_file.is_file():
+                raw_cfg = json.loads(cfg_file.read_text(encoding="utf-8"))
+                if "rope_theta" in raw_cfg:
+                    config.rope_theta = raw_cfg["rope_theta"]
+    return config
+
+
 def load_pretrained_encoder(model_path, *, fp32: bool = False, **kwargs) -> nn.Module:
     """Load a local Hugging Face encoder offline without dtype deprecation warnings."""
     kwargs["local_files_only"] = True
     kwargs.setdefault("trust_remote_code", True)
     kwargs.setdefault("use_kernels", False)
+    if "config" not in kwargs:
+        kwargs["config"] = _load_compatible_config(
+            model_path, trust_remote_code=kwargs["trust_remote_code"]
+        )
     if not fp32:
         return AutoModel.from_pretrained(model_path, **kwargs)
     try:

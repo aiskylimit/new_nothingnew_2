@@ -13,7 +13,7 @@ from pathlib import Path
 import torch
 from torch import nn
 from torch.nn import functional as F
-from transformers import AutoModel
+from transformers import AutoConfig, AutoModel
 
 from SpecMRL.config import (
     DEFAULT_LEVEL_WEIGHT, POWER_ITERATIONS, PROJECTION_EXPANSION, PROJECTION_INIT_STD, resolve_training_dims,
@@ -152,6 +152,21 @@ class SpecTextModel(nn.Module):
         encoder_kwargs.update(local_files_only=True)
         encoder_kwargs.setdefault("trust_remote_code", True)
         encoder_kwargs.setdefault("use_kernels", False)
+        if "config" not in encoder_kwargs:
+            cfg = AutoConfig.from_pretrained(
+                checkpoint_dir / "encoder", local_files_only=True, trust_remote_code=encoder_kwargs["trust_remote_code"]
+            )
+            if not hasattr(cfg, "rope_theta"):
+                rp = getattr(cfg, "rope_parameters", None)
+                if isinstance(rp, dict) and "rope_theta" in rp:
+                    cfg.rope_theta = rp["rope_theta"]
+                else:
+                    cf = checkpoint_dir / "encoder" / "config.json"
+                    if cf.is_file():
+                        raw = json.loads(cf.read_text(encoding="utf-8"))
+                        if "rope_theta" in raw:
+                            cfg.rope_theta = raw["rope_theta"]
+            encoder_kwargs["config"] = cfg
         encoder = AutoModel.from_pretrained(checkpoint_dir / "encoder", **encoder_kwargs)
         if encoder.config.hidden_size != metadata["full_dim"]:
             raise ValueError("Encoder hidden size does not match SpecMRL projection.")

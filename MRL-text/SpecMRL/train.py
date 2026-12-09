@@ -20,7 +20,7 @@ if __package__ in {None, ""}:
 
 import numpy as np
 import torch
-from transformers import AutoModel
+from transformers import AutoConfig, AutoModel
 
 from SpecMRL.config import (
     MODEL_CONFIGS, POWER_ITERATIONS, PROJECTION_EXPANSION, PROJECTION_INIT_STD,
@@ -106,8 +106,19 @@ def train(args):
         seed=args.seed, max_train_samples=args.max_train_samples)
     logger.info("Model: %s | method: spec_mrl | data: %s", model_name, args.data_path or DATASET_NAME)
     logger.info("Training pairs: %s", loader.dataset.metadata)
+    cfg = AutoConfig.from_pretrained(model_name, local_files_only=True, trust_remote_code=True)
+    if not hasattr(cfg, "rope_theta"):
+        rp = getattr(cfg, "rope_parameters", None)
+        if isinstance(rp, dict) and "rope_theta" in rp:
+            cfg.rope_theta = rp["rope_theta"]
+        else:
+            cf = Path(model_name) / "config.json"
+            if cf.is_file():
+                raw = json.loads(cf.read_text(encoding="utf-8"))
+                if "rope_theta" in raw:
+                    cfg.rope_theta = raw["rope_theta"]
     encoder = AutoModel.from_pretrained(
-        model_name, local_files_only=True, trust_remote_code=True, use_kernels=False,
+        model_name, config=cfg, local_files_only=True, trust_remote_code=True, use_kernels=False,
         torch_dtype=torch.float32)
     if args.gradient_checkpointing:
         encoder.gradient_checkpointing_enable(gradient_checkpointing_kwargs={"use_reentrant": False})
