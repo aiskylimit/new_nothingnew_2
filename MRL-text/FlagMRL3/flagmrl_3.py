@@ -12,6 +12,9 @@ Supports:
   * `contrastive_iso`: Subspace-Isotropic Contrastive Flag — applies intra-subspace Haar
     orthogonal mixing Q_r inside the leading r semantic modes of C_contrast, preserving the
     exact denoised semantic subspace for dims >= r while delocalizing low-dim prefixes (< r).
+  * `srht`: Subsampled/Structured Randomized Hadamard-style Transform (Randomized DCT-II:
+    D_1 @ H_DCT @ D_2 with random Rademacher signs D_1, D_2), optimal entry incoherence <= sqrt(2/d)
+    without local channel correlation, 0 data pass.
   * `dct`: Deterministic Orthonormal DCT-II (optimally incoherent O(1/sqrt(d)) mixing, 0 data pass).
   * `random`: Haar-uniform random orthogonal matrix.
   * `warmup`: Pre-training Riemannian AUSD warmup from I_d.
@@ -30,7 +33,7 @@ import torch.nn as nn
 import torch.nn.functional as F
 
 BASE_MATRYOSHKA_DIMS: Tuple[int, ...] = (16, 32, 64, 128, 256, 512)
-VALID_U_INITS = ("contrastive", "contrastive_iso", "dct", "random", "warmup", "identity")
+VALID_U_INITS = ("contrastive", "contrastive_iso", "srht", "dct", "random", "warmup", "identity")
 VALID_U_SCHEDULERS = ("coupled", "cosine", "constant")
 VALID_RETRACTIONS = ("newton_schulz", "eigh")
 
@@ -156,6 +159,20 @@ def _build_dct_orthogonal(dim: int) -> torch.Tensor:
     return U_dct[:, perm].contiguous()
 
 
+def _build_srht_orthogonal(dim: int, seed: int) -> torch.Tensor:
+    """
+    Randomized Orthonormal DCT-II (SRHT / Fast Johnson-Lindenstrauss orthogonal basis):
+        U_0 = D_1 @ H_DCT @ D_2
+    where D_1, D_2 are diagonal Rademacher (+/-1) sign matrices and H_DCT is the orthonormal DCT-II matrix.
+    Eliminates local channel correlation of plain DCT-II while preserving optimal incoherence <= sqrt(2/d).
+    """
+    gen = torch.Generator().manual_seed(seed)
+    d1 = torch.where(torch.randint(0, 2, (dim, 1), generator=gen) == 0, -1.0, 1.0).to(dtype=torch.float32)
+    d2 = torch.where(torch.randint(0, 2, (1, dim), generator=gen) == 0, -1.0, 1.0).to(dtype=torch.float32)
+    U_dct = _build_dct_orthogonal(dim)
+    return (d1 * U_dct * d2).contiguous()
+
+
 class FlagMRL3Basis(nn.Module):
     """
     Orthogonal Flag basis U in O(d) updated via Riemannian optimization on
@@ -219,6 +236,8 @@ class FlagMRL3Basis(nn.Module):
 
         if u_init == "random":
             init_u = _sample_haar_orthogonal(dim, seed)
+        elif u_init == "srht":
+            init_u = _build_srht_orthogonal(dim, seed)
         elif u_init == "dct":
             init_u = _build_dct_orthogonal(dim)
         else:
@@ -490,6 +509,7 @@ class FlagMRL3Basis(nn.Module):
             return {
                 "flag/eta_u": eta_tensor,
                 "flag/ausd_loss": zero,
+                "flag/ausd_grad_ratio": zero,
                 "flag/grad_norm_u": zero,
                 "flag/u_delta": zero,
                 "flag/u_from_eye": orthogonal_distance(self.U),
@@ -507,19 +527,23 @@ class FlagMRL3Basis(nn.Module):
                 else torch.zeros_like(self.U)
             )
             loss_ausd = zero
+            ausd_grad_ratio = zero
 
             if self.lambda_ausd > 0.0:
                 with torch.no_grad():
                     q_hat = F.normalize(e_q.detach().float(), p=2, dim=-1, eps=self.eps)
                     p_hat = F.normalize(e_p.detach().float(), p=2, dim=-1, eps=self.eps)
+                    nce_norm = H_total.norm(p="fro")
                 m_max = self.ausd_dims[-1]
                 with torch.enable_grad():
                     U_sub = self.U[:, :m_max].detach().clone().requires_grad_(True)
                     dist_terms = self._compute_ausd_terms(q_hat, p_hat, U_sub, pos_idx)
                     loss_ausd_t = torch.stack(dist_terms).mean()
                     (H_ausd_sub,) = torch.autograd.grad(loss_ausd_t, U_sub)
-                H_total[:, :m_max] = H_total[:, :m_max] + self.lambda_ausd * H_ausd_sub.detach()
+                H_ausd_scaled = self.lambda_ausd * H_ausd_sub.detach()
+                H_total[:, :m_max] = H_total[:, :m_max] + H_ausd_scaled
                 loss_ausd = loss_ausd_t.detach()
+                ausd_grad_ratio = H_ausd_scaled.norm(p="fro") / (nce_norm + self.eps)
 
             with torch.no_grad():
                 omega = self._project_flag_horizontal(H_total)
@@ -545,6 +569,7 @@ class FlagMRL3Basis(nn.Module):
                 return {
                     "flag/eta_u": eta_tensor,
                     "flag/ausd_loss": loss_ausd,
+                    "flag/ausd_grad_ratio": ausd_grad_ratio,
                     "flag/grad_norm_u": omega_norm_sq.sqrt(),
                     "flag/u_delta": u_delta,
                     "flag/u_from_eye": orthogonal_distance(self.U),
