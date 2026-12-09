@@ -9,6 +9,9 @@ Supports:
   * `contrastive`: Closed-form Ky Fan Contrastive Spectral Flag from centered positive-pair
     cross-covariance C_contrast = E[(q - e_bar)(p - e_bar)^T]_sym (dense LayerNorm mixing
     + optimal supervised contrastive ordering at t=0, zero hyperparameters).
+  * `contrastive_iso`: Subspace-Isotropic Contrastive Flag — applies intra-subspace Haar
+    orthogonal mixing Q_r inside the leading r semantic modes of C_contrast, preserving the
+    exact denoised semantic subspace for dims >= r while delocalizing low-dim prefixes (< r).
   * `dct`: Deterministic Orthonormal DCT-II (optimally incoherent O(1/sqrt(d)) mixing, 0 data pass).
   * `random`: Haar-uniform random orthogonal matrix.
   * `warmup`: Pre-training Riemannian AUSD warmup from I_d.
@@ -27,7 +30,7 @@ import torch.nn as nn
 import torch.nn.functional as F
 
 BASE_MATRYOSHKA_DIMS: Tuple[int, ...] = (16, 32, 64, 128, 256, 512)
-VALID_U_INITS = ("contrastive", "dct", "random", "warmup", "identity")
+VALID_U_INITS = ("contrastive", "contrastive_iso", "dct", "random", "warmup", "identity")
 VALID_U_SCHEDULERS = ("coupled", "cosine", "constant")
 VALID_RETRACTIONS = ("newton_schulz", "eigh")
 
@@ -285,21 +288,31 @@ class FlagMRL3Basis(nn.Module):
         return dist_terms
 
     @torch.no_grad()
-    def fit_contrastive_spectral(self, q_pool: torch.Tensor, p_pool: torch.Tensor) -> Dict[str, float]:
+    def fit_contrastive_spectral(
+        self,
+        q_pool: torch.Tensor,
+        p_pool: torch.Tensor,
+        *,
+        iso_rank: int = 0,
+        seed: int = 42,
+    ) -> Dict[str, float]:
         """
-        Closed-form Ky Fan Contrastive Spectral Flag Initialization (zero hyperparameters).
+        Closed-form Ky Fan Contrastive Spectral Flag Initialization.
 
         Computes the centered symmetric positive-pair cross-covariance:
             C_contrast = (1 / 2N) sum_i [(q_i - e_bar)(p_i - e_bar)^T + (p_i - e_bar)(q_i - e_bar)^T]
                        = 0.25 * (Sigma_between - Sigma_within)
         on L2-normalized embeddings, and sets U_0 to its eigenvectors in descending eigenvalue order.
-        Simultaneously achieves:
-          (1) dense coordinate delocalization across all LayerNorm axes (||U_0 - I||_F ~ sqrt(2d)),
-          (2) removal of the anisotropic mean cone e_bar from low-dim prefixes, and
-          (3) optimal static positive-pair alignment vs intra-pair noise ordering at t = 0.
+        When `iso_rank > 0` (`contrastive_iso`), applies an intra-subspace Haar rotation Q_r in O(r)
+        inside the leading `r = min(iso_rank, d)` semantic eigenvectors:
+            U_0[:, :r] = V_spec[:, :r] @ Q_r,   U_0[:, r:] = V_spec[:, r:].
+        This preserves span(U_0[:, :m]) = span(V_spec[:, :m]) for all m >= r while isotropically
+        delocalizing prefixes m < r across the entire r-dim denoised semantic subspace.
         """
         if q_pool.ndim != 2 or p_pool.shape != q_pool.shape or q_pool.size(1) != self.dim or q_pool.size(0) < 2:
             raise ValueError(f"Expected matching [N>=2, {self.dim}] pair embeddings for contrastive spectral init.")
+        if iso_rank < 0:
+            raise ValueError(f"iso_rank must be >= 0, got {iso_rank}.")
 
         dev = self.U.device
         with _ieee_fp32_matmul(), torch.amp.autocast(device_type=dev.type, enabled=False):
@@ -318,6 +331,13 @@ class FlagMRL3Basis(nn.Module):
             # Canonicalize column signs for determinism.
             signs = torch.where(U_spec.diagonal() >= 0, 1.0, -1.0)
             U_spec = (U_spec * signs.unsqueeze(0)).contiguous()
+
+            r = min(int(iso_rank), self.dim)
+            if r > 1:
+                Q_r = _sample_haar_orthogonal(r, seed).to(device=dev, dtype=torch.float32)
+                U_spec = U_spec.clone()
+                U_spec[:, :r] = U_spec[:, :r] @ Q_r
+
             U_spec = polar_retraction(
                 U_spec, method="newton_schulz", step_norm_sq=torch.zeros((), device=dev, dtype=torch.float32), num_iters=2
             )
@@ -334,6 +354,7 @@ class FlagMRL3Basis(nn.Module):
             max_abs_entry = float(U_spec.abs().max().item())
             stats: Dict[str, float] = {
                 "init/num_pairs": n,
+                "init/iso_rank": float(r),
                 "init/u_from_eye": float(orthogonal_distance(self.U).item()),
                 "init/coherence_max_entry": max_abs_entry,
                 "init/top_eigval": float(eigvals[0].item()),

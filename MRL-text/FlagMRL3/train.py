@@ -143,8 +143,8 @@ def initialize_basis(
     amp_enabled: bool,
     logger: logging.Logger,
 ) -> Tuple[Dict[str, float], float]:
-    """Run data-driven basis initialization ('contrastive' or 'warmup') before Epoch 1."""
-    if args.u_init not in {"contrastive", "warmup"}:
+    """Run data-driven basis initialization ('contrastive', 'contrastive_iso', or 'warmup') before Epoch 1."""
+    if args.u_init not in {"contrastive", "contrastive_iso", "warmup"}:
         u_eye = float(orthogonal_distance(basis.U).item())
         max_entry = float(basis.U.abs().max().item())
         logger.info("Basis init=%s | u_from_eye=%.4f | coherence_max_entry=%.4f", args.u_init, u_eye, max_entry)
@@ -186,8 +186,9 @@ def initialize_basis(
     finally:
         encoder.train(was_training)
 
-    if args.u_init == "contrastive":
-        stats = basis.fit_contrastive_spectral(q_pool, p_pool)
+    if args.u_init in {"contrastive", "contrastive_iso"}:
+        iso_rank = args.basis_iso_rank if args.u_init == "contrastive_iso" else 0
+        stats = basis.fit_contrastive_spectral(q_pool, p_pool, iso_rank=iso_rank, seed=args.seed)
     else:
         stats = basis.warmup_from_embeddings(
             q_pool, p_pool, warmup_steps=args.basis_warmup_steps, batch_size=args.batch_size, seed=args.seed
@@ -197,10 +198,12 @@ def initialize_basis(
     if device.type == "cuda":
         torch.cuda.synchronize(device)
     elapsed = perf_counter() - t0
-    if args.u_init == "contrastive":
+    if args.u_init in {"contrastive", "contrastive_iso"}:
         logger.info(
-            "Contrastive Spectral Flag initialized U_0 in %.2fs | pairs=%d | u_from_eye=%.4f | "
+            "Contrastive Spectral Flag (%s, iso_rank=%d) initialized U_0 in %.2fs | pairs=%d | u_from_eye=%.4f | "
             "max_entry=%.4f | pos_eig_frac(d16=%.3f, d64=%.3f)",
+            args.u_init,
+            int(stats.get("init/iso_rank", 0)),
             elapsed,
             int(stats["init/num_pairs"]),
             stats["init/u_from_eye"],
@@ -600,6 +603,7 @@ def parse_args(argv=None):
     parser.add_argument("--u_init", choices=list(VALID_U_INITS), default="contrastive")
     parser.add_argument("--u_scheduler", choices=list(VALID_U_SCHEDULERS), default="coupled")
     parser.add_argument("--basis_init_pairs", type=int, default=5000, help="Training pairs cached for contrastive/warmup init")
+    parser.add_argument("--basis_iso_rank", type=int, default=128, help="Leading semantic rank mixed isotropically when --u_init=contrastive_iso")
     parser.add_argument("--basis_warmup_steps", type=int, default=500, help="Warmup steps when --u_init=warmup")
     parser.add_argument("--retraction", choices=list(VALID_RETRACTIONS), default="newton_schulz")
     parser.add_argument("--basis_eps", type=float, default=1e-8)
