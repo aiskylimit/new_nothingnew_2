@@ -15,6 +15,7 @@ export CUDA_VISIBLE_DEVICES="$CUDA_DEVICE"
 # Usage examples:
 #   bash scripts/run_flagmrl3.sh
 #   MODEL_NAME="$PWD/models/bge-m3" bash scripts/run_flagmrl3.sh
+#   U_OPTIMIZER=sgd LR_U_VALUES="0.05" bash scripts/run_flagmrl3.sh
 #   LAMBDA_RSD_VALUES="0.0 4.0 8.0" bash scripts/run_flagmrl3.sh
 #   REG_TYPE=ausd LAMBDA_AUSD=50.0 LAMBDA_RSD_VALUES="0.0" bash scripts/run_flagmrl3.sh
 
@@ -36,6 +37,7 @@ BASIS_EPS="${BASIS_EPS:-1e-8}"
 
 # Flag-Manifold Riemannian optimization + RSD / AUSD regularizer
 U_INIT="${U_INIT:-random}"
+U_OPTIMIZER="${U_OPTIMIZER:-sgd}"
 U_SCHEDULER="${U_SCHEDULER:-constant}"
 RETRACTION="${RETRACTION:-newton_schulz}"
 LR_U_VALUES="${LR_U_VALUES:-0.05}"
@@ -73,6 +75,7 @@ TRAIN_ARGS=(
     --max_grad_norm "$MAX_GRAD_NORM"
     --temperature "$TEMPERATURE"
     --u_init "$U_INIT"
+    --u_optimizer "$U_OPTIMIZER"
     --u_scheduler "$U_SCHEDULER"
     --reg_type "$REG_TYPE"
     --rsd_temp "$RSD_TEMP"
@@ -103,10 +106,10 @@ for LR_U in $LR_U_VALUES; do
         else
             REG_TAG="ausd${LAMBDA_AUSD//./p}"
         fi
-        OUTPUT_DIR="checkpoints/flag_mrl_3/${MODEL_NAME##*/}/bs${BATCH_SIZE}_lr${LR}_t${TEMPERATURE}_ep${EPOCHS}_s${SEED}_init${U_INIT}_lru${LRU_TAG}_${REG_TAG}_usch${U_SCHEDULER}_pool${POOLING}_wr${WARMUP_RATIO}_${SCHEDULER_TAG}"
+        OUTPUT_DIR="checkpoints/flag_mrl_3/${MODEL_NAME##*/}/bs${BATCH_SIZE}_lr${LR}_t${TEMPERATURE}_ep${EPOCHS}_s${SEED}_init${U_INIT}_uopt${U_OPTIMIZER}_lru${LRU_TAG}_${REG_TAG}_usch${U_SCHEDULER}_pool${POOLING}_wr${WARMUP_RATIO}_${SCHEDULER_TAG}"
 
         echo "================================================"
-        echo "FlagMRL-3 | model=$MODEL_NAME | u_init=$U_INIT | lr_u=$LR_U ($U_SCHEDULER) | reg=$REG_TYPE (lam_rsd=$LAMBDA_RSD, td=$RSD_TEMP, lam_ausd=$LAMBDA_AUSD)"
+        echo "FlagMRL-3 | model=$MODEL_NAME | u_init=$U_INIT | u_opt=$U_OPTIMIZER | lr_u=$LR_U ($U_SCHEDULER) | reg=$REG_TYPE (lam_rsd=$LAMBDA_RSD, td=$RSD_TEMP, lam_ausd=$LAMBDA_AUSD)"
         echo "Output: $OUTPUT_DIR"
         echo "================================================"
 
