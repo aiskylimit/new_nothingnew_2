@@ -1,4 +1,4 @@
-#2 -0 +a
+#2 -0-20 +a
 #opsd2048-seed44-gpu0,1
 #v2
 
@@ -40,8 +40,8 @@ export NCCL_DEBUG=WARN
 # cd ./MRL-text
 # bash ./project_commands.sh
 
-cd ./opsd
-bash ./project_commands.sh
+# cd ./opsd
+# bash ./project_commands.sh
 
 # cd ./adfp
 # bash ./project_commands.sh
