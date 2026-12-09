@@ -1,6 +1,6 @@
-#2 -0 +a
+#2 -1 +a
 #cat-last8-seed42
-#v1
+#v2
 
 # sleep 15
 nvidia-smi
