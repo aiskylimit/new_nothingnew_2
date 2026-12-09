@@ -28,6 +28,7 @@ import torch.nn.functional as F
 BASE_MATRYOSHKA_DIMS: Tuple[int, ...] = (16, 32, 64, 128, 256, 512)
 VALID_U_INITS = ("random", "cayley", "identity")
 VALID_U_SCHEDULERS = ("constant", "cosine", "coupled")
+VALID_U_OPTIMIZERS = ("rms_momentum", "sgd")
 VALID_RETRACTIONS = ("newton_schulz", "eigh")
 VALID_REG_TYPES = ("rsd", "ausd")
 
@@ -164,6 +165,7 @@ class FlagMRL3Basis(nn.Module):
         m_dims: List[int],
         tau: float = 0.05,
         lr_u: float = 0.05,
+        u_optimizer: str = "rms_momentum",
         reg_type: str = "rsd",
         lambda_rsd: float = 4.0,
         rsd_temp: float = 0.1,
@@ -186,6 +188,8 @@ class FlagMRL3Basis(nn.Module):
             raise ValueError(f"tau must be positive and finite, got {tau}.")
         if not math.isfinite(lr_u) or lr_u < 0.0:
             raise ValueError(f"lr_u must be nonnegative and finite, got {lr_u}.")
+        if u_optimizer not in VALID_U_OPTIMIZERS:
+            raise ValueError(f"u_optimizer must be one of {VALID_U_OPTIMIZERS}, got '{u_optimizer}'.")
         if reg_type not in VALID_REG_TYPES:
             raise ValueError(f"reg_type must be one of {VALID_REG_TYPES}, got '{reg_type}'.")
         if not math.isfinite(lambda_rsd) or lambda_rsd < 0.0:
@@ -208,6 +212,7 @@ class FlagMRL3Basis(nn.Module):
         self.prefix_dims = [m for m in self.m_dims if m < dim]
         self.tau = float(tau)
         self.lr_u = float(lr_u)
+        self.u_optimizer = u_optimizer
         self.reg_type = reg_type
         self.lambda_rsd = float(lambda_rsd)
         self.rsd_temp = float(rsd_temp)
@@ -377,12 +382,15 @@ class FlagMRL3Basis(nn.Module):
             omega_norm_sq = omega.square().sum()
 
             self._u_step_count += 1
-            self.M_skew.mul_(self.beta1_u).add_(omega, alpha=1.0 - self.beta1_u)
-            self.V_rms.mul_(self.beta2_u).add_(omega_norm_sq, alpha=1.0 - self.beta2_u)
+            if self.u_optimizer == "sgd":
+                direction_skew = omega
+            else:
+                self.M_skew.mul_(self.beta1_u).add_(omega, alpha=1.0 - self.beta1_u)
+                self.V_rms.mul_(self.beta2_u).add_(omega_norm_sq, alpha=1.0 - self.beta2_u)
 
-            m_hat = self.M_skew / (1.0 - self.beta1_u ** self._u_step_count)
-            v_hat = self.V_rms / (1.0 - self.beta2_u ** self._u_step_count)
-            direction_skew = m_hat / (v_hat.sqrt() + self.eps)
+                m_hat = self.M_skew / (1.0 - self.beta1_u ** self._u_step_count)
+                v_hat = self.V_rms / (1.0 - self.beta2_u ** self._u_step_count)
+                direction_skew = m_hat / (v_hat.sqrt() + self.eps)
 
             G = self.U @ direction_skew
             step_norm_sq = (eta_u * eta_u) * direction_skew.square().sum()

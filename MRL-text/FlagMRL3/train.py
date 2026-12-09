@@ -22,6 +22,7 @@ from FlagMRL3.flagmrl_3 import (
     VALID_REG_TYPES,
     VALID_RETRACTIONS,
     VALID_U_INITS,
+    VALID_U_OPTIMIZERS,
     VALID_U_SCHEDULERS,
     FlagMRL3Basis,
     compute_u_lr,
@@ -214,9 +215,10 @@ def train(args) -> FlagMRL3TextModel:
 
     model_name = resolve_local_model(args.model_name or MODEL_CONFIGS[args.model_key]["model_name"])
     logger.info(
-        "Model: %s | method: flag_mrl_3 | u_init: %s | lr_u: %s (%s) | reg_type: %s (lam_rsd=%s, rsd_temp=%s, lam_ausd=%s) | data: %s | output: %s",
+        "Model: %s | method: flag_mrl_3 | u_init: %s | u_opt: %s | lr_u: %s (%s) | reg_type: %s (lam_rsd=%s, rsd_temp=%s, lam_ausd=%s) | data: %s | output: %s",
         model_name,
         args.u_init,
+        args.u_optimizer,
         args.lr_u,
         args.u_scheduler,
         args.reg_type,
@@ -250,6 +252,7 @@ def train(args) -> FlagMRL3TextModel:
         m_dims=m_dims,
         tau=args.temperature,
         lr_u=args.lr_u,
+        u_optimizer=args.u_optimizer,
         reg_type=args.reg_type,
         lambda_rsd=args.lambda_rsd,
         rsd_temp=args.rsd_temp,
@@ -488,7 +491,8 @@ def parse_args(argv=None):
     parser.add_argument("--temperature", type=float, default=0.05)
 
     # Flag-Manifold Riemannian optimization: L_NCE + RSD or AUSD regularizer
-    parser.add_argument("--lr_u", type=float, default=0.05, help="Riemannian RMS-Momentum step size for basis U")
+    parser.add_argument("--lr_u", type=float, default=0.05, help="Step size for basis U")
+    parser.add_argument("--u_optimizer", choices=list(VALID_U_OPTIMIZERS), default="rms_momentum", help="Basis update rule: rms_momentum or plain Riemannian sgd")
     parser.add_argument("--reg_type", choices=list(VALID_REG_TYPES), default="rsd", help="Regularizer type: rsd (KL self-distillation) or ausd (joint MSE)")
     parser.add_argument("--lambda_rsd", type=float, default=4.0, help="Weight on RSD loss when --reg_type=rsd (0 disables)")
     parser.add_argument("--rsd_temp", type=float, default=0.1, help="Softmax temperature for --reg_type=rsd")
