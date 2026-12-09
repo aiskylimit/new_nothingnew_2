@@ -19,6 +19,7 @@ import torch
 
 from FlagMRL3.config import MODEL_CONFIGS
 from FlagMRL3.flagmrl_3 import (
+    VALID_REG_TYPES,
     VALID_RETRACTIONS,
     VALID_U_INITS,
     VALID_U_SCHEDULERS,
@@ -43,11 +44,11 @@ from utils.scheduling import add_scheduler_args, build_scheduler, validate_sched
 def validate_args(args) -> None:
     if args.epochs < 1 or args.batch_size < 2 or args.max_length < 1:
         raise ValueError("epochs and max_length must be positive; batch_size must be at least two.")
-    for name in ("lr", "temperature", "basis_eps", "max_grad_norm"):
+    for name in ("lr", "temperature", "rsd_temp", "basis_eps", "max_grad_norm"):
         val = getattr(args, name)
         if not math.isfinite(val) or val <= 0.0:
             raise ValueError(f"{name} must be positive and finite.")
-    for name in ("lr_u", "lambda_ausd", "weight_decay"):
+    for name in ("lr_u", "lambda_ausd", "lambda_rsd", "weight_decay"):
         val = getattr(args, name)
         if not math.isfinite(val) or val < 0.0:
             raise ValueError(f"{name} must be nonnegative and finite.")
@@ -317,12 +318,15 @@ def train(args) -> FlagMRL3TextModel:
 
     model_name = resolve_local_model(args.model_name or MODEL_CONFIGS[args.model_key]["model_name"])
     logger.info(
-        "Model: %s | method: flag_mrl_3 | u_init: %s | lr_u: %s (%s) | lambda_ausd: %s | data: %s | output: %s",
+        "Model: %s | method: flag_mrl_3 | u_init: %s | lr_u: %s (%s) | reg_type: %s (lam_ausd=%s, lam_rsd=%s, rsd_temp=%s) | data: %s | output: %s",
         model_name,
         args.u_init,
         args.lr_u,
         args.u_scheduler,
+        args.reg_type,
         args.lambda_ausd,
+        args.lambda_rsd,
+        args.rsd_temp,
         args.data_path or DATASET_NAME,
         output_dir,
     )
@@ -350,7 +354,10 @@ def train(args) -> FlagMRL3TextModel:
         m_dims=m_dims,
         tau=args.temperature,
         lr_u=args.lr_u,
+        reg_type=args.reg_type,
         lambda_ausd=args.lambda_ausd,
+        lambda_rsd=args.lambda_rsd,
+        rsd_temp=args.rsd_temp,
         beta1_u=args.beta1_u,
         beta2_u=args.beta2_u,
         eps=args.basis_eps,
@@ -595,9 +602,12 @@ def parse_args(argv=None):
     parser.add_argument("--matryoshka_dims", type=int, nargs="+", default=None)
     parser.add_argument("--temperature", type=float, default=0.05)
 
-    # Flag-Manifold Riemannian optimization: L_flag(U) = L_NCE(U) + lambda_ausd * L_AUSD(U)
+    # Flag-Manifold Riemannian optimization: L_NCE + optional regularizer (--reg_type ausd | rsd | none)
     parser.add_argument("--lr_u", type=float, default=0.02, help="Riemannian RMS-Momentum step size for basis U")
-    parser.add_argument("--lambda_ausd", type=float, default=0.0, help="Weight on AUSD regularizer in L_flag(U)")
+    parser.add_argument("--reg_type", choices=list(VALID_REG_TYPES), default="ausd", help="Auxiliary regularizer type: ausd (basis-only MSE), rsd (joint KL self-distillation), or none")
+    parser.add_argument("--lambda_ausd", type=float, default=0.0, help="Weight on AUSD regularizer when --reg_type=ausd")
+    parser.add_argument("--lambda_rsd", type=float, default=0.0, help="Weight on Cross-Dim Relational Self-Distillation KL when --reg_type=rsd")
+    parser.add_argument("--rsd_temp", type=float, default=0.1, help="Softmax temperature for --reg_type=rsd teacher/student distributions")
     parser.add_argument("--beta1_u", type=float, default=0.9, help="First-moment decay for Riemannian momentum")
     parser.add_argument("--beta2_u", type=float, default=0.999, help="Second-moment decay for scalar RMS scaling")
     parser.add_argument("--u_init", choices=list(VALID_U_INITS), default="contrastive")

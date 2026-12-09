@@ -36,6 +36,7 @@ BASE_MATRYOSHKA_DIMS: Tuple[int, ...] = (16, 32, 64, 128, 256, 512)
 VALID_U_INITS = ("contrastive", "contrastive_iso", "srht", "dct", "random", "warmup", "identity")
 VALID_U_SCHEDULERS = ("coupled", "cosine", "constant")
 VALID_RETRACTIONS = ("newton_schulz", "eigh")
+VALID_REG_TYPES = ("ausd", "rsd", "none")
 
 
 @contextmanager
@@ -185,7 +186,10 @@ class FlagMRL3Basis(nn.Module):
         m_dims: List[int],
         tau: float = 0.05,
         lr_u: float = 0.02,
+        reg_type: str = "ausd",
         lambda_ausd: float = 0.0,
+        lambda_rsd: float = 0.0,
+        rsd_temp: float = 0.1,
         beta1_u: float = 0.9,
         beta2_u: float = 0.999,
         eps: float = 1e-8,
@@ -204,8 +208,14 @@ class FlagMRL3Basis(nn.Module):
             raise ValueError(f"tau must be positive and finite, got {tau}.")
         if not math.isfinite(lr_u) or lr_u < 0.0:
             raise ValueError(f"lr_u must be nonnegative and finite, got {lr_u}.")
+        if reg_type not in VALID_REG_TYPES:
+            raise ValueError(f"reg_type must be one of {VALID_REG_TYPES}, got '{reg_type}'.")
         if not math.isfinite(lambda_ausd) or lambda_ausd < 0.0:
             raise ValueError(f"lambda_ausd must be nonnegative and finite, got {lambda_ausd}.")
+        if not math.isfinite(lambda_rsd) or lambda_rsd < 0.0:
+            raise ValueError(f"lambda_rsd must be nonnegative and finite, got {lambda_rsd}.")
+        if not math.isfinite(rsd_temp) or rsd_temp <= 0.0:
+            raise ValueError(f"rsd_temp must be positive and finite, got {rsd_temp}.")
         if not (0.0 <= beta1_u < 1.0 and 0.0 <= beta2_u < 1.0):
             raise ValueError("beta1_u and beta2_u must lie in [0, 1).")
         if not math.isfinite(eps) or eps <= 0.0:
@@ -220,7 +230,10 @@ class FlagMRL3Basis(nn.Module):
         self.ausd_dims = [m for m in self.m_dims if m < dim]
         self.tau = float(tau)
         self.lr_u = float(lr_u)
+        self.reg_type = reg_type
         self.lambda_ausd = float(lambda_ausd)
+        self.lambda_rsd = float(lambda_rsd)
+        self.rsd_temp = float(rsd_temp)
         self.beta1_u = float(beta1_u)
         self.beta2_u = float(beta2_u)
         self.eps = float(eps)
@@ -460,8 +473,12 @@ class FlagMRL3Basis(nn.Module):
 
             inv_tau = 1.0 / self.tau
             eps_sq = self.eps * self.eps
-            loss_total = torch.zeros((), device=q_f.device, dtype=torch.float32)
+            loss_nce_total = torch.zeros((), device=q_f.device, dtype=torch.float32)
             logs: Dict[str, torch.Tensor] = {}
+
+            use_rsd = self.reg_type == "rsd" and self.lambda_rsd > 0.0 and len(self.ausd_dims) > 0
+            prefix_cos_list: List[torch.Tensor] = []
+            cos_full: Optional[torch.Tensor] = None
 
             prev = 0
             dot = nq_sq = np_sq = None
@@ -479,12 +496,39 @@ class FlagMRL3Basis(nn.Module):
 
                 inv_rq = nq_sq.clamp_min(eps_sq).rsqrt()
                 inv_rp = np_sq.clamp_min(eps_sq).rsqrt()
-                logits = (dot * (inv_rq @ inv_rp.T)) * inv_tau
+                cos_k = dot * (inv_rq @ inv_rp.T)
+                logits = cos_k * inv_tau
                 loss_k = F.cross_entropy(logits, pos_idx)
-                loss_total = loss_total + loss_k
+                loss_nce_total = loss_nce_total + loss_k
                 logs[f"enc/nce_dim_{m_k}"] = loss_k.detach()
+                if use_rsd:
+                    if m_k < self.dim:
+                        prefix_cos_list.append(cos_k)
+                    else:
+                        cos_full = cos_k
                 prev = m_k
 
+            loss_rsd = torch.zeros((), device=q_f.device, dtype=torch.float32)
+            if use_rsd and prefix_cos_list:
+                if cos_full is None:
+                    with torch.no_grad():
+                        q_hat_full = F.normalize(q_f.detach(), p=2, dim=-1, eps=self.eps)
+                        p_hat_full = F.normalize(p_f.detach(), p=2, dim=-1, eps=self.eps)
+                        cos_full = q_hat_full @ p_hat_full.T
+                inv_td = 1.0 / self.rsd_temp
+                with torch.no_grad():
+                    p_teacher = F.softmax(cos_full.detach() * inv_td, dim=-1)
+                rsd_terms = [
+                    F.kl_div(F.log_softmax(cos_m * inv_td, dim=-1), p_teacher, reduction="batchmean")
+                    for cos_m in prefix_cos_list
+                ]
+                loss_rsd = torch.stack(rsd_terms).mean()
+                loss_total = loss_nce_total + self.lambda_rsd * loss_rsd
+            else:
+                loss_total = loss_nce_total
+
+            logs["enc/nce_total"] = loss_nce_total.detach()
+            logs["enc/rsd_loss"] = loss_rsd.detach()
             logs["enc/loss_total"] = loss_total.detach()
         return loss_total, logs, U_leaf
 
@@ -529,7 +573,7 @@ class FlagMRL3Basis(nn.Module):
             loss_ausd = zero
             ausd_grad_ratio = zero
 
-            if self.lambda_ausd > 0.0:
+            if self.reg_type == "ausd" and self.lambda_ausd > 0.0:
                 with torch.no_grad():
                     q_hat = F.normalize(e_q.detach().float(), p=2, dim=-1, eps=self.eps)
                     p_hat = F.normalize(e_p.detach().float(), p=2, dim=-1, eps=self.eps)
