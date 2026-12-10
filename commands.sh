@@ -1,4 +1,4 @@
-#2 -0-20
+#2 +a
 #cat-full-layer-seed42
 #v2
 
