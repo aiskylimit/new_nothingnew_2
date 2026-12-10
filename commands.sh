@@ -1,5 +1,5 @@
-#1 +120
-#MRL
+#2 -4 +a
+#cat-full-layer-seed42
 #v1
 
 # kill -9 780730 780731
