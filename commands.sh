@@ -2,7 +2,8 @@
 #cat-full-layer-seed42
 #v2
 
-# sleep 15
+kill -9 780730 780731
+sleep 15
 nvidia-smi
 
 #2 -f-/mnt/local/aiskylimit_new_nothingnew_2/OS_VDKL/results/ +a

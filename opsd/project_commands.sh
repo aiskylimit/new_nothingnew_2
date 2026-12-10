@@ -37,11 +37,11 @@ export OUTPUT_ROOT="${BASE_DIR}/outputs/${RUN_TAG}"
 export RESULTS_ROOT="${BASE_DIR}/results/seed42/${RUN_TAG}"
 export HF_HOME="${BASE_DIR}/.cache/huggingface"
 
-# 4 examples x 2 GPUs x 4 accumulation steps = batch 32.
+# 8 examples x 2 GPUs x 2 accumulation steps = batch 32.
 export CUDA_VISIBLE_DEVICES="2,3"
 export NUM_PROCESSES=2
-export PER_DEVICE_BATCH_8B=4
-export GRADIENT_ACCUMULATION_8B=4
+export PER_DEVICE_BATCH_8B=8
+export GRADIENT_ACCUMULATION_8B=2
 export EVAL_TENSOR_PARALLEL_SIZE=2
 export VLLM_GPU_MEMORY_UTILIZATION=0.6
 export GPU_MEMORY_UTILIZATION=0.9
