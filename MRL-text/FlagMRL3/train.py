@@ -49,7 +49,7 @@ def validate_args(args) -> None:
         val = getattr(args, name)
         if not math.isfinite(val) or val <= 0.0:
             raise ValueError(f"{name} must be positive and finite.")
-    for name in ("lr_u", "lambda_rsd", "lambda_ausd", "weight_decay"):
+    for name in ("lr_u", "lambda_rsd", "lambda_ausd", "lambda_energy", "weight_decay"):
         val = getattr(args, name)
         if not math.isfinite(val) or val < 0.0:
             raise ValueError(f"{name} must be nonnegative and finite.")
@@ -215,7 +215,7 @@ def train(args) -> FlagMRL3TextModel:
 
     model_name = resolve_local_model(args.model_name or MODEL_CONFIGS[args.model_key]["model_name"])
     logger.info(
-        "Model: %s | method: flag_mrl_3 | u_init: %s | u_opt: %s | lr_u: %s (%s) | reg_type: %s (lam_rsd=%s, rsd_temp=%s, lam_ausd=%s) | data: %s | output: %s",
+        "Model: %s | method: flag_mrl_3 | u_init: %s | u_opt: %s | lr_u: %s (%s) | reg_type: %s (lam_rsd=%s, rsd_temp=%s, lam_ausd=%s, lam_energy=%s) | data: %s | output: %s",
         model_name,
         args.u_init,
         args.u_optimizer,
@@ -225,6 +225,7 @@ def train(args) -> FlagMRL3TextModel:
         args.lambda_rsd,
         args.rsd_temp,
         args.lambda_ausd,
+        args.lambda_energy,
         args.data_path or DATASET_NAME,
         output_dir,
     )
@@ -257,6 +258,7 @@ def train(args) -> FlagMRL3TextModel:
         lambda_rsd=args.lambda_rsd,
         rsd_temp=args.rsd_temp,
         lambda_ausd=args.lambda_ausd,
+        lambda_energy=args.lambda_energy,
         beta1_u=args.beta1_u,
         beta2_u=args.beta2_u,
         eps=args.basis_eps,
@@ -493,10 +495,11 @@ def parse_args(argv=None):
     # Flag-Manifold Riemannian optimization: L_NCE + RSD or AUSD regularizer
     parser.add_argument("--lr_u", type=float, default=0.05, help="Step size for basis U")
     parser.add_argument("--u_optimizer", choices=list(VALID_U_OPTIMIZERS), default="rms_momentum", help="Basis update rule: rms_momentum or plain Riemannian sgd")
-    parser.add_argument("--reg_type", choices=list(VALID_REG_TYPES), default="rsd", help="Regularizer type: rsd (KL), rsd_jsd (JSD), nrsd (off-diag KL), nrsd_gram (NRSD + query Gram KL), or ausd (joint MSE)")
-    parser.add_argument("--lambda_rsd", type=float, default=4.0, help="Weight on RSD/RSD-JSD/NRSD/NRSD-Gram loss (0 disables)")
+    parser.add_argument("--reg_type", choices=list(VALID_REG_TYPES), default="rsd", help="Regularizer type: rsd (KL), rsd_jsd (JSD), cka (Linear CKA), nrsd (off-diag KL), nrsd_gram (NRSD + query Gram KL), or ausd (joint MSE)")
+    parser.add_argument("--lambda_rsd", type=float, default=4.0, help="Weight on RSD/RSD-JSD/CKA/NRSD/NRSD-Gram loss (0 disables)")
     parser.add_argument("--rsd_temp", type=float, default=0.1, help="Softmax temperature for rsd/rsd_jsd/nrsd/nrsd_gram")
     parser.add_argument("--lambda_ausd", type=float, default=0.0, help="Weight on AUSD loss when --reg_type=ausd (0 disables)")
+    parser.add_argument("--lambda_energy", type=float, default=0.0, help="Weight on stop-grad Flag-PCA energy concentration on U (0 disables)")
     parser.add_argument("--beta1_u", type=float, default=0.9, help="First-moment decay for Riemannian momentum")
     parser.add_argument("--beta2_u", type=float, default=0.999, help="Second-moment decay for scalar RMS scaling")
     parser.add_argument("--u_init", choices=list(VALID_U_INITS), default="random", help="Basis initialization: random (Haar), cayley (Lie-algebra SO(d)), or identity")

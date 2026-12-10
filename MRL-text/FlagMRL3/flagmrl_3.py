@@ -10,6 +10,8 @@ where L_reg is either:
   - `rsd` (default): Cross-Dimensional Relational Self-Distillation (KL from stop_grad(S_full)
     to each truncated prefix S_{m_k} with softmax temperature `rsd_temp`),
   - `rsd_jsd`: Full-row Jensen-Shannon Divergence variant of RSD (bounded, symmetric),
+  - `cka`: Centered Kernel Alignment (1 - Linear CKA on cross-similarity & query Gram matrices,
+    zero temperature hyperparameter),
   - `nrsd`: Decoupled Non-Target Relational Self-Distillation (off-diagonal KL over j != pos_i
     from stop_grad(S_full) to each truncated prefix S_{m_k}),
   - `nrsd_gram`: NRSD on query-positive similarities plus intra-batch query self-similarity
@@ -35,7 +37,7 @@ VALID_U_INITS = ("random", "cayley", "identity")
 VALID_U_SCHEDULERS = ("constant", "cosine", "coupled")
 VALID_U_OPTIMIZERS = ("rms_momentum", "sgd")
 VALID_RETRACTIONS = ("newton_schulz", "eigh")
-VALID_REG_TYPES = ("rsd", "rsd_jsd", "nrsd", "nrsd_gram", "ausd")
+VALID_REG_TYPES = ("rsd", "rsd_jsd", "cka", "nrsd", "nrsd_gram", "ausd")
 
 
 @contextmanager
@@ -180,6 +182,29 @@ def _off_diagonal_kl(
     return torch.stack(kl_terms).mean()
 
 
+def _double_center(mat: torch.Tensor) -> torch.Tensor:
+    """Double-center a square matrix: H M H where H = I - (1/B) 1 1^T."""
+    return mat - mat.mean(dim=-1, keepdim=True) - mat.mean(dim=-2, keepdim=True) + mat.mean()
+
+
+def _centered_cka_loss(
+    prefix_mats: List[torch.Tensor],
+    teacher_mat: torch.Tensor,
+    eps: float = 1e-8,
+) -> torch.Tensor:
+    """Mean (1 - Linear CKA) between truncated prefix matrices and detached full-dim teacher."""
+    with torch.no_grad():
+        t_c = _double_center(teacher_mat)
+        t_norm = t_c.square().sum().clamp_min(eps * eps).sqrt()
+    losses = []
+    for mat in prefix_mats:
+        s_c = _double_center(mat)
+        s_norm = s_c.square().sum().clamp_min(eps * eps).sqrt()
+        cka = (s_c * t_c).sum() / (s_norm * t_norm)
+        losses.append(1.0 - cka)
+    return torch.stack(losses).mean()
+
+
 class FlagMRL3Basis(nn.Module):
     """
     Orthogonal Flag basis U in O(d) updated via Flag-Manifold Riemannian RMS-Momentum
@@ -197,6 +222,7 @@ class FlagMRL3Basis(nn.Module):
         lambda_rsd: float = 4.0,
         rsd_temp: float = 0.1,
         lambda_ausd: float = 0.0,
+        lambda_energy: float = 0.0,
         beta1_u: float = 0.9,
         beta2_u: float = 0.999,
         eps: float = 1e-8,
@@ -225,6 +251,8 @@ class FlagMRL3Basis(nn.Module):
             raise ValueError(f"rsd_temp must be positive and finite, got {rsd_temp}.")
         if not math.isfinite(lambda_ausd) or lambda_ausd < 0.0:
             raise ValueError(f"lambda_ausd must be nonnegative and finite, got {lambda_ausd}.")
+        if not math.isfinite(lambda_energy) or lambda_energy < 0.0:
+            raise ValueError(f"lambda_energy must be nonnegative and finite, got {lambda_energy}.")
         if not (0.0 <= beta1_u < 1.0 and 0.0 <= beta2_u < 1.0):
             raise ValueError("beta1_u and beta2_u must lie in [0, 1).")
         if not math.isfinite(eps) or eps <= 0.0:
@@ -244,6 +272,7 @@ class FlagMRL3Basis(nn.Module):
         self.lambda_rsd = float(lambda_rsd)
         self.rsd_temp = float(rsd_temp)
         self.lambda_ausd = float(lambda_ausd)
+        self.lambda_energy = float(lambda_energy)
         self.beta1_u = float(beta1_u)
         self.beta2_u = float(beta2_u)
         self.eps = float(eps)
@@ -319,10 +348,13 @@ class FlagMRL3Basis(nn.Module):
 
             use_rsd = self.reg_type == "rsd" and self.lambda_rsd > 0.0 and len(self.prefix_dims) > 0
             use_rsd_jsd = self.reg_type == "rsd_jsd" and self.lambda_rsd > 0.0 and len(self.prefix_dims) > 0
+            use_cka = self.reg_type == "cka" and self.lambda_rsd > 0.0 and len(self.prefix_dims) > 0
             use_nrsd = self.reg_type == "nrsd" and self.lambda_rsd > 0.0 and len(self.prefix_dims) > 0
             use_nrsd_gram = self.reg_type == "nrsd_gram" and self.lambda_rsd > 0.0 and len(self.prefix_dims) > 0
             use_ausd = self.reg_type == "ausd" and self.lambda_ausd > 0.0 and len(self.prefix_dims) > 0
-            collect_cos = use_rsd or use_rsd_jsd or use_nrsd or use_nrsd_gram or use_ausd
+            use_energy = self.lambda_energy > 0.0 and len(self.prefix_dims) > 0
+            collect_cos = use_rsd or use_rsd_jsd or use_cka or use_nrsd or use_nrsd_gram or use_ausd
+            collect_qq = use_nrsd_gram or use_cka
             prefix_cos_list: List[torch.Tensor] = []
             cos_full: Optional[torch.Tensor] = None
             prefix_qq_list: List[torch.Tensor] = []
@@ -353,7 +385,7 @@ class FlagMRL3Basis(nn.Module):
                         prefix_cos_list.append(cos_k)
                     else:
                         cos_full = cos_k
-                if use_nrsd_gram:
+                if collect_qq:
                     blk_dot_qq = zq_blk @ zq_blk.T
                     dot_qq = blk_dot_qq if prev == 0 else dot_qq + blk_dot_qq
                     cos_qq_k = dot_qq * (inv_rq @ inv_rq.T)
@@ -400,6 +432,17 @@ class FlagMRL3Basis(nn.Module):
                         reg_terms.append(jsd_m)
                     loss_reg = torch.stack(reg_terms).mean()
                     loss_total = loss_nce_total + self.lambda_rsd * loss_reg
+                elif use_cka:
+                    loss_cka_qp = _centered_cka_loss(prefix_cos_list, cos_teacher, eps=self.eps)
+                    if cos_qq_full is None:
+                        with torch.no_grad():
+                            q_hat_full = F.normalize(q_f.detach(), p=2, dim=-1, eps=self.eps)
+                            cos_qq_full = q_hat_full @ q_hat_full.T
+                    loss_cka_qq = _centered_cka_loss(prefix_qq_list, cos_qq_full.detach(), eps=self.eps)
+                    loss_reg = 0.5 * (loss_cka_qp + loss_cka_qq)
+                    loss_total = loss_nce_total + self.lambda_rsd * loss_reg
+                    logs["enc/cka_qp"] = loss_cka_qp.detach()
+                    logs["enc/cka_qq"] = loss_cka_qq.detach()
                 elif use_nrsd:
                     inv_td = 1.0 / self.rsd_temp
                     off_mask = torch.ones((B, B), device=q_f.device, dtype=torch.bool)
@@ -434,6 +477,20 @@ class FlagMRL3Basis(nn.Module):
                         reg_terms.append(0.5 * (pos_sq_sum / float(B) + neg_sq_sum / num_neg))
                     loss_reg = torch.stack(reg_terms).mean()
                     loss_total = loss_nce_total + self.lambda_ausd * loss_reg
+
+            if use_energy and U_leaf is not None:
+                # Flag-PCA / Brockett energy functional: stop-grad on embeddings prevents encoder
+                # dimensionality collapse while rotating U toward high-variance semantic directions.
+                q_hat_sg = F.normalize(q_f.detach(), p=2, dim=-1, eps=self.eps)
+                p_hat_sg = F.normalize(p_f.detach(), p=2, dim=-1, eps=self.eps)
+                zq_sg = q_hat_sg @ U_leaf
+                zp_sg = p_hat_sg @ U_leaf
+                e_sq = 0.5 * (zq_sg.square().mean(dim=0) + zp_sg.square().mean(dim=0))
+                cum_energy = torch.cumsum(e_sq, dim=0)
+                prefix_idx = torch.tensor([m - 1 for m in self.prefix_dims], device=q_f.device, dtype=torch.long)
+                prefix_energy = cum_energy[prefix_idx].mean()
+                loss_total = loss_total - self.lambda_energy * prefix_energy
+                logs["enc/prefix_energy"] = prefix_energy.detach()
 
             logs["enc/nce_total"] = loss_nce_total.detach()
             logs["enc/reg_loss"] = loss_reg.detach()
