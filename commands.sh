@@ -1,6 +1,6 @@
-#2 -2 +a
-#cat-full-layer-seed42
-#v2
+#1 +120
+#cat-last8-seed44
+#v1
 
 # kill -9 780730 780731
 # sleep 15
@@ -19,9 +19,9 @@ export NCCL_DEBUG=WARN
 
 # CUDA_VISIBLE_DEVICES=0,1,2,3,4,5,6,7 python ./talas_vlm_embed/multi_gpu_v2.py
 
-# cd ./fai
+cd ./fai
 # # ls -dt /mnt/local/aiskylimit_new_nothingnew_2/OPSD/outputs/fai_opsd_qwen3_4b_4gpu_train_seed42_*/
-# bash ./project_commands.sh --cat_full_layer
+bash ./project_commands.sh --cat_last8 --model 4b
 
 # cd ./unified-ie
 # bash ./project_commands.sh
@@ -38,8 +38,8 @@ export NCCL_DEBUG=WARN
 # VLLM_WORKER_MULTIPROC_METHOD=spawn OS_VDKL_GPU_IDS=6,7 bash ./project_commands.sh
 # bash ./project_commands_qwen_coder.sh
 
-cd ./MRL-text
-bash ./project_commands.sh
+# cd ./MRL-text
+# bash ./project_commands.sh
 
 # cd ./opsd
 # bash ./project_commands.sh

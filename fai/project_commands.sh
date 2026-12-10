@@ -103,6 +103,7 @@ export OVERWRITE_EVAL=0
 
 if [[ -z "${existing_run}" ]]; then
     export SEED=42
+    if [[ "${CAT_LAST8}" == 1 ]]; then export SEED=44; fi
     export NUM_PROCESSES=2
     export PER_DEVICE_BATCH_4B=8
     export GRADIENT_ACCUMULATION_4B=2
