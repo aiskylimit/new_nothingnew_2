@@ -52,13 +52,14 @@ class CustomScriptArguments(ScriptArguments):
     )
     fai_lambda: float | None = field(
         default=None,
-        metadata={"help": "Donor threshold multiplier (default: 1.0 for full CAT, 5.0 for CAT last4 and FAI)."},
+        metadata={"help": "Donor threshold multiplier (default: 1.0 for --cat; 5.0 for CAT layer modes and FAI)."},
     )
     fai_log_stats: bool = field(default=False, metadata={"help": "Log per-layer FAI or CAT teacher statistics."})
     cat: bool = field(default=False, metadata={"help": "Use CAT intra-reference transport instead of FAI zeroing."})
     fai_last4: bool = field(default=False, metadata={"help": "Apply FAI only in the teacher's final four layers."})
     cat_last4: bool = field(default=False, metadata={"help": "Enable CAT only in the teacher's final four layers."})
     cat_last8: bool = field(default=False, metadata={"help": "Enable CAT only in the teacher's final eight layers."})
+    cat_full_layer: bool = field(default=False, metadata={"help": "Enable CAT across the teacher; layer 1 initializes donors, transport starts at layer 2. Default lambda: 5."})
     presence_penalty: float = field(
         default=0.0,
         metadata={
@@ -123,9 +124,9 @@ class CustomScriptArguments(ScriptArguments):
 if __name__ == "__main__":
     parser = TrlParser((CustomScriptArguments, GOLDConfig, ModelConfig))
     script_args, training_args, model_args = parser.parse_args_and_config()
-    if script_args.cat_last4 and script_args.cat_last8:
-        raise ValueError("Choose only one of --cat_last4 and --cat_last8.")
-    script_args.cat = script_args.cat or script_args.cat_last4 or script_args.cat_last8
+    if sum((script_args.cat_last4, script_args.cat_last8, script_args.cat_full_layer)) > 1:
+        raise ValueError("Choose only one of --cat_last4, --cat_last8 and --cat_full_layer.")
+    script_args.cat = script_args.cat or script_args.cat_last4 or script_args.cat_last8 or script_args.cat_full_layer
     if script_args.cat and script_args.fai_last4:
         raise ValueError("--cat and --fai_last4 cannot be used together.")
     disable_external_reporting(training_args)
@@ -251,7 +252,7 @@ if __name__ == "__main__":
 
     train_dataset = load_local_split(script_args.local_dataset_path)
     if script_args.fai_lambda is None:
-        script_args.fai_lambda = 1.0 if script_args.cat and not (script_args.cat_last4 or script_args.cat_last8) else 5.0
+        script_args.fai_lambda = 1.0 if script_args.cat and not (script_args.cat_last4 or script_args.cat_last8 or script_args.cat_full_layer) else 5.0
     if training_args.process_index == 0:
         method = f"CAT (intra-reference, beta=1, rho={CAT_RHO})" if script_args.cat else "FAI"
         print(f"Teacher {method} enabled (donor lambda={script_args.fai_lambda}, "
@@ -279,6 +280,7 @@ if __name__ == "__main__":
         fai_last4=script_args.fai_last4,
         cat_last4=script_args.cat_last4,
         cat_last8=script_args.cat_last8,
+        cat_full_layer=script_args.cat_full_layer,
     )
 
     if trainer.is_world_process_zero():

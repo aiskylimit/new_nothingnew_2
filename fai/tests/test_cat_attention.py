@@ -11,6 +11,28 @@ from fai_attention import _attention
 
 
 class CATAttentionTest(unittest.TestCase):
+    @torch.no_grad()
+    def test_full_layer_transport_uses_every_layer_after_donor_initialization(self):
+        config = SimpleNamespace(_attn_implementation="eager", num_hidden_layers=7)
+        reference = torch.tensor([[False, True, True, False]])
+        question = torch.tensor([[True, False, False, False]])
+        visible = torch.ones(1, 5, dtype=torch.long)
+        valid = torch.tensor([[True]])
+        mask = torch.zeros(1, 1, 5, 5).masked_fill(torch.ones(5, 5, dtype=torch.bool).triu(1), -torch.inf)
+        qk = torch.zeros(1, 1, 5, 1)
+        values = torch.arange(5, dtype=torch.float32).reshape_as(qk)
+        with teacher_fai(config, reference, visible, 4, valid, 0.1, collect_stats=True,
+                         question_mask=question, cat_last_layers=0) as stats:
+            for index in range(7):
+                layer = SimpleNamespace(layer_idx=index, num_key_value_groups=1, training=False)
+                _attention(layer, qk, qk, values, mask, scaling=1.0)
+        record = cs.serialize_cat_stats(stats, 2, 0.1, cat_full_layer=True)
+        self.assertTrue(record["cat_full_layer"])
+        self.assertEqual(record["transport_layers_1based"], list(range(2, 8)))
+        for row in record["layers"]:
+            self.assertEqual(row["transported_attention_mass"] > 0, row["layer"] > 1)
+        self.assertEqual(config._attn_implementation, "eager")
+
     def test_cat_last8_layer_metadata(self):
         stats = cs.empty_cat_stats(36, "cpu")
         stats[:, cs.EXAMPLES] = 1

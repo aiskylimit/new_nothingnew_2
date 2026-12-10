@@ -134,13 +134,15 @@ class OPSDTrainer(SFTTrainer):
         fai_last4: bool = False,
         cat_last4: bool = False,
         cat_last8: bool = False,
+        cat_full_layer: bool = False,
     ):
-        if cat_last4 and cat_last8:
-            raise ValueError("Choose only one of --cat_last4 and --cat_last8.")
-        cat = cat or cat_last4 or cat_last8
+        if sum((cat_last4, cat_last8, cat_full_layer)) > 1:
+            raise ValueError("Choose only one of --cat_last4, --cat_last8 and --cat_full_layer.")
+        cat = cat or cat_last4 or cat_last8 or cat_full_layer
+        self.cat_full_layer = cat_full_layer
         self.cat_last_layers = 8 if cat_last8 else 4 if cat_last4 else 0
         if fai_lambda is None:
-            fai_lambda = 1.0 if cat and not self.cat_last_layers else 5.0
+            fai_lambda = 1.0 if cat and not (self.cat_last_layers or cat_full_layer) else 5.0
         if reason_first or not math.isfinite(fai_lambda) or fai_lambda <= 0:
             raise ValueError("FAI requires reason_first=False and a finite, positive fai_lambda.")
         self.fai_lambda = fai_lambda
@@ -1526,7 +1528,8 @@ class OPSDTrainer(SFTTrainer):
 
         serializer = serialize_cat_stats if self.cat else serialize_stats
         if self.cat:
-            record = serializer(stats, self.state.global_step, self.fai_lambda, cat_last_layers=self.cat_last_layers)
+            record = serializer(stats, self.state.global_step, self.fai_lambda, cat_last_layers=self.cat_last_layers,
+                                cat_full_layer=self.cat_full_layer)
         else:
             record = serializer(stats, self.state.global_step, self.fai_lambda,
                                 fai_last4=self.fai_last4)

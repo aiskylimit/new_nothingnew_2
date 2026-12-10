@@ -2,19 +2,21 @@
 set -e
 
 usage() {
-    echo "Usage: bash $0 [--cat|--cat_last4|--cat_last8|--fai_last4] [--model 1.7b|4b] [training-output-dir]"
+    echo "Usage: bash $0 [--cat|--cat_last4|--cat_last8|--cat_full_layer|--fai_last4] [--model 1.7b|4b] [training-output-dir]"
     echo "No argument: train FAI-OPSD Qwen3-4B (seed 42, lambda 5 by default), then evaluate."
     echo "Use --cat for CAT v2 transport (lambda 1 by default, training only)."
     echo "Use --cat_last4 to apply CAT v2 only in the teacher's final four layers (lambda 5 by default)."
     echo "Use --cat_last8 to apply CAT v2 only in the teacher's final eight layers (lambda 5 by default)."
+    echo "Use --cat_full_layer for CAT v2 across the teacher (layer 1 initializes donors; lambda 5 by default)."
     echo "Use --fai_last4 to apply FAI only in the teacher's final four layers (lambda 5 by default, training only)."
     echo "Pass the directory printed as 'Training output:' to evaluate an existing run only."
-    echo "Training and each evaluation use GPUs 2,3."
+    echo "Training and each evaluation use GPUs 0,1."
 }
 
 export CAT=0
 export CAT_LAST4=0
 export CAT_LAST8=0
+export CAT_FULL_LAYER=0
 export FAI_LAST4="${FAI_LAST4:-0}"
 model_size=""
 existing_run=""
@@ -24,6 +26,7 @@ while (( $# )); do
         --cat) export CAT=1 ;;
         --cat_last4) export CAT=1 CAT_LAST4=1 ;;
         --cat_last8) export CAT=1 CAT_LAST8=1 ;;
+        --cat_full_layer) export CAT=1 CAT_FULL_LAYER=1 ;;
         --fai_last4) export FAI_LAST4=1 ;;
         --model)
             case "${2:-}" in
@@ -39,8 +42,8 @@ while (( $# )); do
     esac
     shift
 done
-if [[ "${CAT_LAST4}" == 1 && "${CAT_LAST8}" == 1 ]]; then
-    echo "Choose only one of --cat_last4 and --cat_last8." >&2
+if (( CAT_LAST4 + CAT_LAST8 + CAT_FULL_LAYER > 1 )); then
+    echo "Choose only one of --cat_last4, --cat_last8 and --cat_full_layer." >&2
     exit 2
 fi
 if [[ "${CAT}" == 1 && "${FAI_LAST4}" == 1 ]]; then
@@ -80,7 +83,7 @@ export MODEL_ROOT="${BASE_DIR}/models"
 export PREPARED_DATA_ROOT="${BASE_DIR}/data/processed"
 export HF_HOME="${BASE_DIR}/.cache/huggingface"
 
-export CUDA_VISIBLE_DEVICES="2,3"
+export CUDA_VISIBLE_DEVICES="0,1"
 export EVAL_TENSOR_PARALLEL_SIZE=2
 export GPU_MEMORY_UTILIZATION=0.9
 EVAL_BENCHMARKS=(aime25 aime26 hmmt25)
@@ -110,6 +113,7 @@ if [[ -z "${existing_run}" ]]; then
     if [[ "${CAT}" == 1 ]]; then method_tag=cat_v2; default_lambda=1.0; fi
     if [[ "${CAT_LAST4}" == 1 ]]; then method_tag=cat_v2_last4; default_lambda=5.0; fi
     if [[ "${CAT_LAST8}" == 1 ]]; then method_tag=cat_v2_last8; default_lambda=5.0; fi
+    if [[ "${CAT_FULL_LAYER}" == 1 ]]; then method_tag=cat_v2_full_layer; default_lambda=5.0; fi
     if [[ "${FAI_LAST4}" == 1 ]]; then method_tag=fai_last4; fi
     export FAI_LAMBDA="${FAI_LAMBDA:-${default_lambda}}"
     export OUTPUT_ROOT="${BASE_DIR}/outputs/${method_tag}_opsd_qwen3_${model_size}_2gpu_train_seed${SEED}_lambda${FAI_LAMBDA}_${RUN_STAMP}"

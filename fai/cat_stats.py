@@ -15,7 +15,7 @@ def empty_cat_stats(layers, device):
     return torch.zeros((layers, 15), dtype=torch.float32, device=device)
 
 
-def serialize_cat_stats(stats, step, strength, cat_last4=False, cat_last_layers=0):
+def serialize_cat_stats(stats, step, strength, cat_last4=False, cat_last_layers=0, cat_full_layer=False):
     rows = stats.tolist()
     if not rows or not rows[0][EXAMPLES]:
         return None
@@ -55,6 +55,7 @@ def serialize_cat_stats(stats, step, strength, cat_last4=False, cat_last_layers=
         "lambda": strength, "beta": 1.0, "rho": CAT_RHO,
         "cat_last4": cat_last_layers == 4,
         "cat_last_layers": cat_last_layers,
+        "cat_full_layer": cat_full_layer,
         "transport_layers_1based": list(range(start + 1, len(rows) + 1)),
         "examples": int(first[EXAMPLES]),
         "reference_length": first[REFERENCE_TOKENS] / first[EXAMPLES],
