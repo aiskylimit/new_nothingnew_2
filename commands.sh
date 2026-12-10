@@ -1,6 +1,6 @@
-#1 +120
-#MRL
-#v2
+#2 -1 +a
+#cat-full-layer-seed42
+#v1
 
 # kill -9 780730 780731
 # sleep 15
