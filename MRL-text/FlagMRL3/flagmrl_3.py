@@ -8,7 +8,11 @@ Joint objective over encoder parameters theta and Flag basis U:
     L(theta, U) = sum_{k=1}^K L_NCE^(m_k)(theta, U) + lambda_reg * L_reg(theta, U)
 where L_reg is either:
   - `rsd` (default): Cross-Dimensional Relational Self-Distillation (KL from stop_grad(S_full)
-    to each truncated prefix S_{m_k} with softmax temperature `rsd_temp`), or
+    to each truncated prefix S_{m_k} with softmax temperature `rsd_temp`),
+  - `nrsd`: Decoupled Non-Target Relational Self-Distillation (off-diagonal KL over j != pos_i
+    from stop_grad(S_full) to each truncated prefix S_{m_k}),
+  - `nrsd_gram`: NRSD on query-positive similarities plus intra-batch query self-similarity
+    Gram matrix distillation (off-diagonal KL over j != i on G_qq), or
   - `ausd`: Joint Alignment-Uniformity Spherical Distortion (MSE between S_{m_k} and
     stop_grad(S_full), balanced equally over positive and negative pairs).
 
@@ -30,7 +34,7 @@ VALID_U_INITS = ("random", "cayley", "identity")
 VALID_U_SCHEDULERS = ("constant", "cosine", "coupled")
 VALID_U_OPTIMIZERS = ("rms_momentum", "sgd")
 VALID_RETRACTIONS = ("newton_schulz", "eigh")
-VALID_REG_TYPES = ("rsd", "ausd")
+VALID_REG_TYPES = ("rsd", "nrsd", "nrsd_gram", "ausd")
 
 
 @contextmanager
@@ -151,6 +155,28 @@ def _sample_cayley_orthogonal(dim: int, seed: int) -> torch.Tensor:
     eye = torch.eye(dim, dtype=torch.float64)
     U = torch.linalg.solve(eye + A, eye - A)
     return U.to(dtype=torch.float32).contiguous()
+
+
+def _off_diagonal_kl(
+    prefix_mats: List[torch.Tensor],
+    teacher_mat: torch.Tensor,
+    inv_td: float,
+    off_mask: torch.Tensor,
+) -> torch.Tensor:
+    """Mean row-wise KL divergence over masked off-diagonal (B, B-1) entries (NaN-free)."""
+    B = teacher_mat.size(0)
+    with torch.no_grad():
+        teacher_off = teacher_mat[off_mask].view(B, B - 1)
+        p_teacher_off = F.softmax(teacher_off * inv_td, dim=-1)
+    kl_terms = [
+        F.kl_div(
+            F.log_softmax(mat[off_mask].view(B, B - 1) * inv_td, dim=-1),
+            p_teacher_off,
+            reduction="batchmean",
+        )
+        for mat in prefix_mats
+    ]
+    return torch.stack(kl_terms).mean()
 
 
 class FlagMRL3Basis(nn.Module):
@@ -291,13 +317,17 @@ class FlagMRL3Basis(nn.Module):
             logs: Dict[str, torch.Tensor] = {}
 
             use_rsd = self.reg_type == "rsd" and self.lambda_rsd > 0.0 and len(self.prefix_dims) > 0
+            use_nrsd = self.reg_type == "nrsd" and self.lambda_rsd > 0.0 and len(self.prefix_dims) > 0
+            use_nrsd_gram = self.reg_type == "nrsd_gram" and self.lambda_rsd > 0.0 and len(self.prefix_dims) > 0
             use_ausd = self.reg_type == "ausd" and self.lambda_ausd > 0.0 and len(self.prefix_dims) > 0
-            collect_cos = use_rsd or use_ausd
+            collect_cos = use_rsd or use_nrsd or use_nrsd_gram or use_ausd
             prefix_cos_list: List[torch.Tensor] = []
             cos_full: Optional[torch.Tensor] = None
+            prefix_qq_list: List[torch.Tensor] = []
+            cos_qq_full: Optional[torch.Tensor] = None
 
             prev = 0
-            dot = nq_sq = np_sq = None
+            dot = nq_sq = np_sq = dot_qq = None
             for m_k in self.m_dims:
                 zq_blk, zp_blk = z_q[:, prev:m_k], z_p[:, prev:m_k]
                 blk_dot = zq_blk @ zp_blk.T
@@ -321,6 +351,14 @@ class FlagMRL3Basis(nn.Module):
                         prefix_cos_list.append(cos_k)
                     else:
                         cos_full = cos_k
+                if use_nrsd_gram:
+                    blk_dot_qq = zq_blk @ zq_blk.T
+                    dot_qq = blk_dot_qq if prev == 0 else dot_qq + blk_dot_qq
+                    cos_qq_k = dot_qq * (inv_rq @ inv_rq.T)
+                    if m_k < self.dim:
+                        prefix_qq_list.append(cos_qq_k)
+                    else:
+                        cos_qq_full = cos_qq_k
                 prev = m_k
 
             loss_reg = torch.zeros((), device=q_f.device, dtype=torch.float32)
@@ -343,6 +381,29 @@ class FlagMRL3Basis(nn.Module):
                     ]
                     loss_reg = torch.stack(reg_terms).mean()
                     loss_total = loss_nce_total + self.lambda_rsd * loss_reg
+                elif use_nrsd:
+                    inv_td = 1.0 / self.rsd_temp
+                    off_mask = torch.ones((B, B), device=q_f.device, dtype=torch.bool)
+                    off_mask.scatter_(1, pos_idx.unsqueeze(1), False)
+                    loss_reg = _off_diagonal_kl(prefix_cos_list, cos_teacher, inv_td, off_mask)
+                    loss_total = loss_nce_total + self.lambda_rsd * loss_reg
+                elif use_nrsd_gram:
+                    inv_td = 1.0 / self.rsd_temp
+                    qp_off_mask = torch.ones((B, B), device=q_f.device, dtype=torch.bool)
+                    qp_off_mask.scatter_(1, pos_idx.unsqueeze(1), False)
+                    loss_nrsd_qp = _off_diagonal_kl(prefix_cos_list, cos_teacher, inv_td, qp_off_mask)
+
+                    if cos_qq_full is None:
+                        with torch.no_grad():
+                            q_hat_full = F.normalize(q_f.detach(), p=2, dim=-1, eps=self.eps)
+                            cos_qq_full = q_hat_full @ q_hat_full.T
+                    qq_off_mask = ~torch.eye(B, device=q_f.device, dtype=torch.bool)
+                    loss_nrsd_qq = _off_diagonal_kl(prefix_qq_list, cos_qq_full.detach(), inv_td, qq_off_mask)
+
+                    loss_reg = 0.5 * (loss_nrsd_qp + loss_nrsd_qq)
+                    loss_total = loss_nce_total + self.lambda_rsd * loss_reg
+                    logs["enc/nrsd_qp"] = loss_nrsd_qp.detach()
+                    logs["enc/nrsd_qq"] = loss_nrsd_qq.detach()
                 elif use_ausd:
                     row_idx = torch.arange(B, device=q_f.device, dtype=torch.long)
                     num_neg = float(max(B * B - B, 1))

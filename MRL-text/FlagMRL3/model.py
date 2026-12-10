@@ -9,7 +9,7 @@ import torch
 from torch import nn
 from transformers import AutoConfig, AutoModel
 
-from FlagMRL3.flagmrl_3 import FlagMRL3Basis, orthogonality_error
+from FlagMRL3.flagmrl_3 import VALID_REG_TYPES, VALID_U_INITS, FlagMRL3Basis, orthogonality_error
 from utils.pooling import mean_pooling
 
 VALID_POOLINGS = ("cls", "mean")
@@ -142,10 +142,10 @@ class FlagMRL3TextModel(nn.Module):
             raise ValueError("Encoder hidden size does not match the saved FlagMRL-3 basis.")
 
         reg_type = metadata.get("reg_type", "rsd")
-        if reg_type not in {"rsd", "ausd"}:
+        if reg_type not in VALID_REG_TYPES:
             reg_type = "ausd" if reg_type == "ausd_joint" else "rsd"
         u_init = metadata.get("u_init", "random")
-        if u_init not in {"random", "cayley", "identity"}:
+        if u_init not in VALID_U_INITS:
             u_init = "random"
 
         basis = FlagMRL3Basis(
