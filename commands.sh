@@ -1,4 +1,4 @@
-#2 -4 +a
+#2 -f-/mnt/local/aiskylimit_new_nothingnew_2/BORD/results/B_bord_abl_B2_p2_anchor_teacher/ +a
 #cat-full-layer-seed42
 #v1
 
