@@ -1,6 +1,6 @@
 #2 -0-20
 #cat-full-layer-seed42
-#v1
+#v2
 
 # sleep 15
 nvidia-smi
