@@ -1,6 +1,6 @@
-#2 -f-/mnt/local/aiskylimit_new_nothingnew_2/BORD/results/B_bord_abl_B2_p2_anchor_teacher/ +a
+#2 -4 +a
 #cat-full-layer-seed42
-#v1
+#v2
 
 # kill -9 780730 780731
 # sleep 15
