@@ -65,7 +65,7 @@ for dataset in "${EVAL_BENCHMARKS[@]}"; do
 done
 
 # Train in the selected mode, then evaluate the selected benchmarks.
-export SEED=42
+export SEED=43
 export EVAL_SEED=42
 export EVAL_VAL_N=12
 export OVERWRITE_EVAL=0
