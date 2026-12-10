@@ -1,0 +1,116 @@
+{
+  "num_experts": 3,
+  "num_hooked_modules": 24,
+  "base_hooked_frobenius_norm": 892.64659,
+  "a_ortho_mean": 0.007645,
+  "b_ortho_mean": 0.127092,
+  "bi_ortho_total": 0.134737,
+  "pythagoras_norm_ratio": 1.607213,
+  "svd_effective_rank_retention": 0.395695,
+  "expert_norms": [
+    15.403065,
+    16.705288,
+    15.000982
+  ],
+  "expert_rel_norms": [
+    0.017256,
+    0.018714,
+    0.016805
+  ],
+  "sum_frobenius_norm": 34.518234,
+  "sum_rel_norm": 0.03867,
+  "pairwise_cosine_global": [
+    [
+      1.003759,
+      0.322621,
+      0.299986
+    ],
+    [
+      0.322621,
+      1.003433,
+      0.294708
+    ],
+    [
+      0.299986,
+      0.294708,
+      1.003994
+    ]
+  ],
+  "mean_pairwise_cosine_global": 0.305772,
+  "cos_sum_vs_experts": [
+    0.73535,
+    0.758641,
+    0.713758
+  ],
+  "per_layer": {
+    "6": {
+      "expert_norms": [
+        5.405451,
+        5.707061,
+        5.482737
+      ],
+      "pythagoras_norm_ratio": 1.409537,
+      "mean_pairwise_cosine": 0.205013
+    },
+    "7": {
+      "expert_norms": [
+        4.808906,
+        4.969224,
+        4.787045
+      ],
+      "pythagoras_norm_ratio": 1.24803,
+      "mean_pairwise_cosine": 0.124141
+    },
+    "8": {
+      "expert_norms": [
+        5.353985,
+        5.602304,
+        5.319865
+      ],
+      "pythagoras_norm_ratio": 1.361919,
+      "mean_pairwise_cosine": 0.181148
+    },
+    "9": {
+      "expert_norms": [
+        5.231144,
+        5.699939,
+        5.326793
+      ],
+      "pythagoras_norm_ratio": 1.354426,
+      "mean_pairwise_cosine": 0.17757
+    },
+    "10": {
+      "expert_norms": [
+        6.164069,
+        6.535711,
+        6.243923
+      ],
+      "pythagoras_norm_ratio": 1.54124,
+      "mean_pairwise_cosine": 0.271043
+    },
+    "11": {
+      "expert_norms": [
+        9.594158,
+        10.792802,
+        8.807573
+      ],
+      "pythagoras_norm_ratio": 1.939441,
+      "mean_pairwise_cosine": 0.474484
+    }
+  },
+  "merged_ties_norm": 14.932925,
+  "merged_ties_rel_norm": 0.016729,
+  "cos_ties_vs_experts": [
+    0.622707,
+    0.654906,
+    0.604682
+  ],
+  "ties_stats": {
+    "sign_conflict_fraction_before_trim": 0.671103,
+    "sign_conflict_fraction_after_trim_on_active": 0.265469,
+    "active_union_fraction_after_trim": 0.829156,
+    "num_experts": 3,
+    "total_task_vector_params": 42467328
+  },
+  "elapsed_sec": 17.58
+}

@@ -111,7 +111,8 @@ def flat_ties(vectors, names, density, lam):
 
 
 def _cosine_matrix(mat):
-    normed = F.normalize(mat.float(), p=2, dim=1, eps=1e-12)
+    # Compute in float64 to avoid ~0.3% fp32 summation drift over 40M+ elements.
+    normed = F.normalize(mat.double(), p=2, dim=1, eps=1e-12)
     sim = (normed @ normed.transpose(0, 1)).cpu().tolist()
     return [[round(float(v), 6) for v in row] for row in sim]
 
@@ -153,8 +154,9 @@ def compute_bridge_diagnostics(base_model, state, vectors, names, ties_deltas=No
     pythagoras_ratio = (norm_sum * norm_sum) / max(1e-12, sum_sq_norms)
 
     cos_global = _cosine_matrix(flat_experts)
+    flat_sum_f64 = flat_sum_vec.double()
     cos_sum_vs_experts = [
-        round(float(F.cosine_similarity(flat_sum_vec.unsqueeze(0), flat_experts[k].unsqueeze(0)).item()), 6)
+        round(float(F.cosine_similarity(flat_sum_f64.unsqueeze(0), flat_experts[k].double().unsqueeze(0)).item()), 6)
         for k in range(num_experts)
     ]
 
@@ -220,8 +222,9 @@ def compute_bridge_diagnostics(base_model, state, vectors, names, ties_deltas=No
         norm_ties = float(flat_ties_vec.norm().item())
         diag["merged_ties_norm"] = round(norm_ties, 6)
         diag["merged_ties_rel_norm"] = round(norm_ties / base_total_norm, 6)
+        flat_ties_f64 = flat_ties_vec.double()
         diag["cos_ties_vs_experts"] = [
-            round(float(F.cosine_similarity(flat_ties_vec.unsqueeze(0), flat_experts[k].unsqueeze(0)).item()), 6)
+            round(float(F.cosine_similarity(flat_ties_f64.unsqueeze(0), flat_experts[k].double().unsqueeze(0)).item()), 6)
             for k in range(num_experts)
         ]
         diag["ties_stats"] = ties_stats or {}

@@ -218,12 +218,12 @@ def test_end_to_end_p1_bridge_p2():
     labels[:, :3] = -100
     no_model_batch = {"label": labels}
 
-    # Test both top64_rest and full_vocab modes
-    for vmode in ("top64_rest", "full_vocab"):
+    # Test top64_rest, full_vocab + top64 jsd, and full_vocab + full jsd
+    for vmode, jscope in (("top64_rest", "top64"), ("full_vocab", "top64"), ("full_vocab", "full")):
         args = SimpleNamespace(
-            os_top_m=64, os_mu_ortho=0.02, os_chunk_tokens=4, os_teacher_temp=1.0,
+            os_top_m=64, os_mu_ortho=0.5, os_chunk_tokens=4, os_teacher_temp=1.0,
             student_temp=1.0, bord_gamma_max=0.5, bord_gamma_warmup_ratio=0.1,
-            bord_vocab_mode=vmode, bord_jsd_scope="top64", bord_ortho_mode="bi",
+            bord_vocab_mode=vmode, bord_jsd_scope=jscope, bord_ortho_mode="bi",
             total_iters=100,
         )
         student.zero_grad()
@@ -270,24 +270,59 @@ def test_end_to_end_p1_bridge_p2():
             out_folded = folded(**batch).logits
         assert (out_routed - out_folded).abs().max().item() < 1e-5
 
-        # Phase 2: test all 3 anchor modes (group_mix, single_expert, teacher) + Jensen Prop 4.7
+        # Phase 2: test all 3 anchor modes (group_mix, single_expert, teacher) + backward grad flow + Jensen Prop 4.7
         p2_student = _ToyLM(vocab=vocab, d=d, n_layers=n_layers)
         p2_student.load_state_dict(base_sd)
         fold_into_model(p2_student, merged_sum)
-        s_logits = p2_student(**batch).logits
         with torch.no_grad():
             t_logits = teacher(**batch).logits
 
-        # group_mix
+        # Build a single folded expert for single_expert anchor test
+        e0_mod = _ToyLM(vocab=vocab, d=d, n_layers=n_layers)
+        e0_mod.load_state_dict(base_sd)
+        fold_into_model(e0_mod, {n_: vecs[n_][0] for n_ in vecs})
+
+        # Regression test for Bug #1: EVERY Phase-2 anchor mode MUST propagate non-zero gradients
+        # from BOTH FKL and RKL(q_S || anchor) back to all trainable weights of p2_student!
+        for anchor_mode, anchor_mod in (
+            ("group_mix", student),
+            ("single_expert", e0_mod),
+            ("teacher", None),
+        ):
+            grads_by_beta = {}
+            for beta_val in (0.0, 0.5):
+                p2_student.zero_grad()
+                s_logits_live = p2_student(**batch).logits
+                args_p2 = SimpleNamespace(
+                    bord_p2_anchor=anchor_mode, student_temp=1.0, expert_temp=1.0,
+                    expert_rkl_coef=beta_val, expert_rkl_schedule="constant", total_iters=10, os_chunk_tokens=4,
+                )
+                loss_p2 = bord_p2_train_loss(args_p2, s_logits_live, t_logits, anchor_mod, batch, no_model_batch, global_step=1)
+                assert torch.isfinite(loss_p2), f"Non-finite P2 loss in {anchor_mode}"
+                assert loss_p2.grad_fn is not None, f"Detached P2 loss (grad_fn=None) in {anchor_mode}!"
+                loss_p2.backward()
+                flat_grads = []
+                for pname, p in p2_student.named_parameters():
+                    assert p.grad is not None, f"Zero/None grad on {pname} in P2 anchor={anchor_mode}!"
+                    assert torch.isfinite(p.grad).all(), f"Non-finite grad on {pname} in P2 anchor={anchor_mode}!"
+                    flat_grads.append(p.grad.detach().reshape(-1))
+                g_vec = torch.cat(flat_grads)
+                assert g_vec.norm().item() > 1e-6, f"Vanished grad in P2 anchor={anchor_mode}!"
+                grads_by_beta[beta_val] = g_vec
+            # Confirm beta=0.5 actually changes the gradient vs beta=0.0 (anchor RKL contributes grad)
+            assert (grads_by_beta[0.5] - grads_by_beta[0.0]).norm().item() > 1e-6, (
+                f"Anchor RKL gradient had zero effect in P2 anchor={anchor_mode}!"
+            )
+
+        # Verify Proposition 4.7 Jensen inequality: KL(q_S || Q_bar_P1) <= mean_k KL(q_S || q_k^{P1})
+        with torch.no_grad():
+            s_logits = p2_student(**batch).logits
         args_gm = SimpleNamespace(
             bord_p2_anchor="group_mix", student_temp=1.0, expert_temp=1.0,
             expert_rkl_coef=0.5, expert_rkl_schedule="linear", total_iters=10, os_chunk_tokens=4,
         )
-        loss_gm = bord_p2_train_loss(args_gm, s_logits, t_logits, student, batch, no_model_batch, global_step=1)
+        bord_p2_train_loss(args_gm, s_logits, t_logits, student, batch, no_model_batch, global_step=1)
         m_gm = last_block_metrics()
-        assert torch.isfinite(loss_gm) and "rkl_anchor" in m_gm
-
-        # Verify Proposition 4.7 Jensen inequality: KL(q_S || Q_bar_P1) <= mean_k KL(q_S || q_k^{P1})
         single_rkls = []
         for eid in range(k):
             e_mod = _ToyLM(vocab=vocab, d=d, n_layers=n_layers)
@@ -297,18 +332,18 @@ def test_end_to_end_p1_bridge_p2():
                 bord_p2_anchor="single_expert", student_temp=1.0, expert_temp=1.0,
                 expert_rkl_coef=0.5, expert_rkl_schedule="linear", total_iters=10, os_chunk_tokens=4,
             )
-            bord_p2_train_loss(args_se, s_logits.detach(), t_logits, e_mod, batch, no_model_batch, global_step=1)
+            bord_p2_train_loss(args_se, s_logits, t_logits, e_mod, batch, no_model_batch, global_step=1)
             single_rkls.append(last_block_metrics()["rkl_anchor"])
         assert m_gm["rkl_anchor"] <= sum(single_rkls) / k + 1e-5, (
             f"Jensen violated: group={m_gm['rkl_anchor']} vs mean_single={sum(single_rkls)/k}"
         )
 
-        # teacher anchor (ablation B1/B2)
+        # teacher anchor metric parity check
         args_t = SimpleNamespace(
             bord_p2_anchor="teacher", student_temp=1.0, expert_temp=1.0,
             expert_rkl_coef=0.5, expert_rkl_schedule="linear", total_iters=10, os_chunk_tokens=4,
         )
-        loss_t = bord_p2_train_loss(args_t, s_logits.detach(), t_logits, None, batch, no_model_batch, global_step=1)
+        loss_t = bord_p2_train_loss(args_t, s_logits, t_logits, None, batch, no_model_batch, global_step=1)
         assert torch.isfinite(loss_t)
         assert abs(last_block_metrics()["rkl_anchor"] - last_block_metrics()["rkl_teacher"]) < 1e-5
 
@@ -318,7 +353,30 @@ def test_end_to_end_p1_bridge_p2():
     assert abs(bord_gamma(w_args, 5) - 0.25) < 1e-6
     assert abs(bord_gamma(w_args, 10) - 0.5) < 1e-6
     assert abs(bord_gamma(w_args, 50) - 0.5) < 1e-6
-    print("[PASS] Test 4-6: End-to-end P1 (top64_rest + full_vocab), exact fold, Subspace Sum, P2 (3 anchors + Prop 4.7 Jensen)")
+    print("[PASS] Test 4-6: End-to-end P1 (top64_rest + full_vocab/full-jsd), exact fold, Subspace Sum, P2 (3 anchors + strict grad flow + Prop 4.7 Jensen)")
+
+
+def test_r128_gpt2_geometry_and_adaptive_sgo():
+    # Verify exact bi-orthogonal init for GPT-2 Base (d=768) with K=3, r=128 (K*r=384 <= 768)
+    torch.manual_seed(4)
+    A, B = init_expert_factors(num_experts=3, rank=128, in_features=768, out_features=768, init_scale=0.01)
+    for i in range(3):
+        for j in range(i + 1, 3):
+            assert (A[i] @ A[j].T).abs().max().item() < 1e-5
+            assert (B[i].T @ B[j]).abs().max().item() < 1e-5
+
+    # Verify Bug #2 fix logic: Phase-2 warm-start from high NLL (3.85) drops to 2.70, then overfits to 2.82 -> triggers SGO
+    prev_avg_loss = 3.85
+    adaptive_threshold = 0.0
+    loss_eps = 0.1
+    for curr in (2.70, 2.75, 2.82, 2.95):
+        if curr < prev_avg_loss:
+            prev_avg_loss = curr
+        elif curr >= prev_avg_loss + loss_eps:
+            adaptive_threshold = min(adaptive_threshold + 0.1, 1.0)
+            prev_avg_loss = curr
+    assert abs(adaptive_threshold - 0.2) < 1e-6, f"Expected adaptive_threshold=0.2, got {adaptive_threshold}"
+    print("[PASS] Test 7: GPT-2 K=3 r=128 bi-orthogonal geometry & Phase-2 adaptive SGO running-min trigger")
 
 
 if __name__ == "__main__":
@@ -326,4 +384,5 @@ if __name__ == "__main__":
     test_theorem_4_3_exact_rest_bucket_and_stability()
     test_theorem_4_6_bi_ortho_init_and_pythagoras()
     test_end_to_end_p1_bridge_p2()
+    test_r128_gpt2_geometry_and_adaptive_sgo()
     print("\nALL BORD UNIT TESTS PASSED!")

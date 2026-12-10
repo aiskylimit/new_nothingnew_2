@@ -59,9 +59,18 @@ def read_summary(path):
     return [means[k] for k in SUMMARY_KEYS], [stds[k] for k in SUMMARY_KEYS]
 
 
-def read_tail_jsonl(path, tail=20):
+_METRIC_KEYS = [
+    "loss", "ds_loss", "lm_loss", "pt_loss", "grad_norm", "sgo_frac", "adaptive_threshold",
+    "l_group_rkl", "l_rkl", "jsd_top", "gamma", "r_bi_ortho", "a_ortho", "b_ortho",
+    "q_rest_mean", "q_rest_max", "p_rest_mean", "rkl_expert_min", "rkl_expert_max",
+    "rkl_expert_gap", "entropy_gain", "student_entropy", "teacher_entropy",
+    "fkl_teacher", "rkl_anchor", "rkl_teacher", "beta", "lora_delta_rms",
+]
+
+
+def _load_jsonl(path):
     if not path or not os.path.isfile(path):
-        return None
+        return []
     rows = []
     with open(path, encoding="utf-8") as handle:
         for line in handle:
@@ -72,21 +81,138 @@ def read_tail_jsonl(path, tail=20):
                 rows.append(json.loads(line))
             except Exception:
                 continue
-    if not rows:
+    return rows
+
+
+def _summarize_window(rows, window, label_extra=None):
+    if not window:
         return None
-    window = rows[-min(tail, len(rows)):]
-    keys = [
-        "l_group_rkl", "l_rkl", "jsd_top", "gamma", "r_bi_ortho", "a_ortho", "b_ortho",
-        "q_rest_mean", "q_rest_max", "p_rest_mean", "rkl_expert_min", "rkl_expert_max",
-        "rkl_expert_gap", "entropy_gain", "student_entropy", "teacher_entropy",
-        "fkl_teacher", "rkl_anchor", "rkl_teacher", "beta", "lora_delta_rms",
-    ]
     out = {"num_logged_steps": len(rows), "tail_window": len(window)}
-    for k in keys:
+    if label_extra:
+        out.update(label_extra)
+    steps = [int(r["global_step"]) for r in window if "global_step" in r and r["global_step"] is not None]
+    if steps:
+        out["step_range"] = [min(steps), max(steps)]
+    for k in _METRIC_KEYS:
         vals = [float(r[k]) for r in window if k in r and r[k] is not None]
         if vals:
             out[k] = round(sum(vals) / len(vals), 6)
     return out
+
+
+def read_tail_jsonl(path, tail=20):
+    rows = _load_jsonl(path)
+    if not rows:
+        return None
+    window = rows[-min(tail, len(rows)):]
+    return _summarize_window(rows, window)
+
+
+def read_step_window_jsonl(path, target_step, tail=20):
+    rows = _load_jsonl(path)
+    if not rows or target_step is None:
+        return None
+    target_step = int(target_step)
+    eligible = [r for r in rows if int(r.get("global_step", 0)) <= target_step]
+    if not eligible:
+        eligible = rows[:min(tail, len(rows))]
+    window = eligible[-min(tail, len(eligible)):]
+    return _summarize_window(rows, window, label_extra={"selected_step": target_step})
+
+
+def summarize_training_health(path):
+    """Whole-run trajectory diagnostics: start vs end loss/FKL/entropy + SGO activation stats."""
+    rows = _load_jsonl(path)
+    if not rows:
+        return None
+    head = rows[:min(10, len(rows))]
+    tail = rows[-min(20, len(rows)):]
+    sgo_vals = [float(r["sgo_frac"]) for r in rows if "sgo_frac" in r and r["sgo_frac"] is not None]
+    thr_vals = [float(r["adaptive_threshold"]) for r in rows if "adaptive_threshold" in r and r["adaptive_threshold"] is not None]
+    gn_vals = [float(r["grad_norm"]) for r in rows if "grad_norm" in r and r["grad_norm"] is not None]
+    out = {
+        "num_logged_windows": len(rows),
+        "max_global_step": max(int(r.get("global_step", 0)) for r in rows),
+    }
+    if sgo_vals:
+        out["sgo_mean_frac"] = round(sum(sgo_vals) / len(sgo_vals), 6)
+        out["sgo_max_frac"] = round(max(sgo_vals), 6)
+        out["sgo_nonzero_windows"] = sum(1 for v in sgo_vals if v > 0.0)
+    if thr_vals:
+        out["adaptive_threshold_init"] = round(thr_vals[0], 4)
+        out["adaptive_threshold_max"] = round(max(thr_vals), 4)
+    if gn_vals:
+        out["grad_norm_mean"] = round(sum(gn_vals) / len(gn_vals), 4)
+        out["grad_norm_max"] = round(max(gn_vals), 4)
+    for key in ("loss", "ds_loss", "pt_loss", "fkl_teacher", "rkl_anchor", "rkl_teacher", "l_rkl", "jsd_top", "student_entropy", "teacher_entropy"):
+        hv = [float(r[key]) for r in head if key in r and r[key] is not None]
+        tv = [float(r[key]) for r in tail if key in r and r[key] is not None]
+        if hv and tv:
+            h_m = sum(hv) / len(hv)
+            t_m = sum(tv) / len(tv)
+            out[f"{key}_start"] = round(h_m, 4)
+            out[f"{key}_end"] = round(t_m, 4)
+            out[f"{key}_delta"] = round(t_m - h_m, 4)
+    return out
+
+
+def summarize_val_scores(path, selected_step=None):
+    if not path or not os.path.isfile(path):
+        return None
+    raw = json.load(open(path, encoding="utf-8"))
+    ordered = sorted(((int(k), v) for k, v in raw.items() if str(k).isdigit()), key=lambda kv: kv[0])
+    if not ordered:
+        return None
+    losses = [(s, float(v["avg_loss"])) for s, v in ordered if "avg_loss" in v and v["avg_loss"] is not None]
+    rouges = [(s, float(v["rougeL"])) for s, v in ordered if "rougeL" in v and v["rougeL"] is not None]
+    out = {
+        "num_evals": len(ordered),
+        "selected_step": int(selected_step) if selected_step is not None else None,
+        "trajectory": [
+            {
+                "step": s,
+                "avg_loss": round(float(v["avg_loss"]), 4) if "avg_loss" in v and v["avg_loss"] is not None else None,
+                "rougeL": round(float(v["rougeL"]), 4) if "rougeL" in v and v["rougeL"] is not None else None,
+            }
+            for s, v in ordered
+        ],
+    }
+    if losses:
+        min_l = min(losses, key=lambda x: x[1])
+        out["step0_avg_loss"] = round(losses[0][1], 4)
+        out["min_avg_loss"] = round(min_l[1], 4)
+        out["min_avg_loss_step"] = min_l[0]
+        out["final_avg_loss"] = round(losses[-1][1], 4)
+    if rouges:
+        max_r = max(rouges, key=lambda x: x[1])
+        out["step0_rougeL"] = round(rouges[0][1], 4)
+        out["best_rougeL"] = round(max_r[1], 4)
+        out["best_rougeL_step"] = max_r[0]
+        out["final_rougeL"] = round(rouges[-1][1], 4)
+    return out
+
+
+def read_eval_gen_lengths(logs_dir):
+    """Parse average generated token lengths per benchmark from 5_eval_*.log files."""
+    if not logs_dir or not os.path.isdir(logs_dir):
+        return None
+    pat = re.compile(r"\[seed=\d+\]\s+test\s*\|\s*name:\s*(\S+)\s*\|.*?avg\.\s*gen\s*lenth:\s*([0-9.]+)")
+    bench_order = ["dolly", "self_inst", "vicuna", "sinst_11_", "uinst_11_"]
+    out = {}
+    for fname in sorted(os.listdir(logs_dir)):
+        if not (fname.startswith("5_eval_") and fname.endswith(".log")):
+            continue
+        by_b = {b: [] for b in bench_order}
+        with open(os.path.join(logs_dir, fname), encoding="utf-8", errors="replace") as handle:
+            for line in handle:
+                m = pat.search(line)
+                if m and m.group(1) in by_b:
+                    by_b[m.group(1)].append(float(m.group(2)))
+        if any(by_b.values()):
+            means = {b: round(sum(vs) / len(vs), 2) for b, vs in by_b.items() if vs}
+            means["avg"] = round(sum(means.values()) / len(means), 2)
+            out[fname] = means
+    return out or None
 
 
 def avg(values):
@@ -152,8 +278,8 @@ def compute_gain_breakdown(ours):
     return gains
 
 
-def build_theorem_verdicts(p1_stats, bridge, gains):
-    """Build explicit PASS/WARN verdicts for Theorems 1-5 so conclusions are immediately readable."""
+def build_theorem_verdicts(p1_stats, bridge, gains, p2_health=None, protocol="B"):
+    """Build explicit PASS/WARN verdicts for Theorems 1-5 + Phase-2 health checks."""
     verdicts = []
     if p1_stats:
         p_rest = p1_stats.get("p_rest_mean")
@@ -176,7 +302,7 @@ def build_theorem_verdicts(p1_stats, bridge, gains):
             verdicts.append((
                 "Theorem 4.1 & Prop 4.5 (Mode Splitting)",
                 "PASS" if ok else "WARN",
-                f"jsd_top={jsd:.5f}, entropy_gain={eg:.5f}, gamma={gamma:.3f}",
+                f"jsd={jsd:.5f}, entropy_gain={eg:.5f}, gamma={gamma:.3f}",
             ))
     if bridge:
         a_o = bridge.get("a_ortho_mean", 1.0)
@@ -209,6 +335,19 @@ def build_theorem_verdicts(p1_stats, bridge, gains):
             "PASS" if ok else "WARN",
             f"Phase2 - SubspaceSum = {d_p2:+.2f}{extra}",
         ))
+    if p2_health:
+        fkl_d = p2_health.get("fkl_teacher_delta")
+        sgo_m = p2_health.get("sgo_mean_frac", 0.0)
+        thr_m = p2_health.get("adaptive_threshold_max", 0.0)
+        ent_end = p2_health.get("student_entropy_end")
+        fkl_ok = (fkl_d is not None and fkl_d < -0.15)
+        sgo_ok = (protocol != "B") or (thr_m > 0.0 and sgo_m > 0.0)
+        ok = fkl_ok and sgo_ok
+        verdicts.append((
+            "Phase-2 Optimization & SGO Health",
+            "PASS" if ok else "WARN",
+            f"fkl_delta={fkl_d}, sgo_mean={sgo_m:.3f}, max_thr={thr_m:.2f}, student_H_end={ent_end}",
+        ))
     return verdicts
 
 
@@ -220,6 +359,12 @@ def main():
     parser.add_argument("--bridge-diagnostics", default=None)
     parser.add_argument("--phase1-metrics", default=None)
     parser.add_argument("--phase2-metrics", default=None)
+    parser.add_argument("--phase1-step-file", default=None)
+    parser.add_argument("--phase2-best-step", default=None)
+    parser.add_argument("--phase1-val-scores", default=None)
+    parser.add_argument("--phase2-val-scores", default=None)
+    parser.add_argument("--eval-logs-dir", default=None)
+    parser.add_argument("--run-config", default=None)
     parser.add_argument("--selection-json", default=None)
     parser.add_argument("--analysis-out", default=None)
     args = parser.parse_args()
@@ -243,10 +388,26 @@ def main():
 
     bridge = json.load(open(args.bridge_diagnostics, encoding="utf-8")) if args.bridge_diagnostics and os.path.isfile(args.bridge_diagnostics) else None
     selection = json.load(open(args.selection_json, encoding="utf-8")) if args.selection_json and os.path.isfile(args.selection_json) else None
+    run_cfg = json.load(open(args.run_config, encoding="utf-8")) if args.run_config and os.path.isfile(args.run_config) else None
+    p1_selected_step = None
+    if args.phase1_step_file and os.path.isfile(args.phase1_step_file):
+        txt = open(args.phase1_step_file, encoding="utf-8").read().strip()
+        if txt.isdigit():
+            p1_selected_step = int(txt)
+    p2_selected_step = int(args.phase2_best_step) if args.phase2_best_step and str(args.phase2_best_step).isdigit() else None
+
     p1_stats = read_tail_jsonl(args.phase1_metrics)
+    p1_sel_stats = read_step_window_jsonl(args.phase1_metrics, p1_selected_step) if p1_selected_step is not None else None
+    p1_health = summarize_training_health(args.phase1_metrics)
     p2_stats = read_tail_jsonl(args.phase2_metrics)
+    p2_sel_stats = read_step_window_jsonl(args.phase2_metrics, p2_selected_step) if p2_selected_step is not None else None
+    p2_health = summarize_training_health(args.phase2_metrics)
+    p1_val = summarize_val_scores(args.phase1_val_scores, selected_step=p1_selected_step)
+    p2_val = summarize_val_scores(args.phase2_val_scores, selected_step=p2_selected_step)
+    gen_lengths = read_eval_gen_lengths(args.eval_logs_dir)
+
     gains = compute_gain_breakdown(ours)
-    verdicts = build_theorem_verdicts(p1_stats, bridge, gains)
+    verdicts = build_theorem_verdicts(p1_sel_stats or p1_stats, bridge, gains, p2_health=p2_health, protocol=args.protocol)
 
     lines = [
         f"# BORD ROUGE-L vs WASD {ref_name} (GPT-2 XL 1.5B -> GPT-2 Base 0.1B, protocol {args.protocol})",
@@ -298,10 +459,20 @@ def main():
         if selection:
             lines.append(f"- Selected Bridge init: `{selection.get('student_init_name')}` (`lam*={selection.get('best_sum_lambda')}`), Phase-2 anchor: `{selection.get('p2_anchor')}`")
 
+    if p1_sel_stats:
+        lines += [f"", f"## Phase-1 Selected Checkpoint Diagnostics (step {p1_selected_step})", "", f"```json\n{json.dumps(p1_sel_stats, indent=2)}\n```"]
     if p1_stats:
         lines += ["", "## Phase-1 Training Tail-Window Diagnostics", "", f"```json\n{json.dumps(p1_stats, indent=2)}\n```"]
+    if p1_health:
+        lines += ["", "## Phase-1 Whole-Run Health & SGO Summary", "", f"```json\n{json.dumps(p1_health, indent=2)}\n```"]
+    if p2_sel_stats:
+        lines += [f"", f"## Phase-2 Selected Checkpoint Diagnostics (step {p2_selected_step})", "", f"```json\n{json.dumps(p2_sel_stats, indent=2)}\n```"]
     if p2_stats:
         lines += ["", "## Phase-2 Training Tail-Window Diagnostics", "", f"```json\n{json.dumps(p2_stats, indent=2)}\n```"]
+    if p2_health:
+        lines += ["", "## Phase-2 Whole-Run Health & SGO Summary", "", f"```json\n{json.dumps(p2_health, indent=2)}\n```"]
+    if gen_lengths:
+        lines += ["", "## Evaluation Generation Lengths (tokens)", "", f"```json\n{json.dumps(gen_lengths, indent=2)}\n```"]
 
     text = "\n".join(lines) + "\n"
     with open(args.out + ".md", "w", encoding="utf-8") as handle:
@@ -310,6 +481,7 @@ def main():
     payload = {
         "protocol": args.protocol,
         "reference": f"WASD {ref_name}",
+        "run_config": run_cfg,
         "paper": table,
         "teacher_paper": TEACHER,
         "runs": ours,
@@ -317,8 +489,15 @@ def main():
         "theorem_verdicts": [{"check": c, "status": s, "detail": d} for c, s, d in verdicts],
         "bridge_diagnostics": bridge,
         "selection": selection,
+        "phase1_selected_step_metrics": p1_sel_stats,
         "phase1_tail_metrics": p1_stats,
+        "phase1_health": p1_health,
+        "phase1_val_summary": p1_val,
+        "phase2_selected_step_metrics": p2_sel_stats,
         "phase2_tail_metrics": p2_stats,
+        "phase2_health": p2_health,
+        "phase2_val_summary": p2_val,
+        "eval_gen_lengths": gen_lengths,
     }
     with open(args.out + ".json", "w", encoding="utf-8") as handle:
         json.dump(payload, handle, indent=2)

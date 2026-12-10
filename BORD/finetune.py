@@ -625,6 +625,7 @@ def finetune(args, tokenizer: AutoTokenizer, model: deepspeed.DeepSpeedEngine, o
     sgo_used_micro = 0
     sgo_total_micro = 0
     total_lm_loss = 0.0
+    total_pt_loss = 0.0
     metric_suffix = ""
     step_time_sum = 0.0
     step_time_count = 0
@@ -764,26 +765,36 @@ def finetune(args, tokenizer: AutoTokenizer, model: deepspeed.DeepSpeedEngine, o
                 else:
                     loss = lm_loss
 
+            pt_loss_val = None
             if args.lm_data_dir is not None:
                 assert args.lm_coef is not None
-                loss += args.lm_coef * pt_loss(args, model, pt_model_batch, pt_no_model_batch)
+                pt_loss_val = pt_loss(args, model, pt_model_batch, pt_no_model_batch)
+                # Non-in-place add so distil_loss is never aliased/mutated when kd_ratio == 1.0.
+                loss = loss + args.lm_coef * pt_loss_val
 
             model.backward(loss)
             model.step()
 
-            dist.all_reduce(loss, dist.ReduceOp.SUM, group=dp_group)
-            global_loss = loss.item() / dp_world_size
+            loss_red = loss.detach().clone()
+            dist.all_reduce(loss_red, dist.ReduceOp.SUM, group=dp_group)
+            global_loss = loss_red.item() / dp_world_size
 
-            global_distil_loss = 0
+            global_distil_loss = 0.0
             if teacher_model is not None:
-                dist.all_reduce(distil_loss, dist.ReduceOp.SUM, group=dp_group)
-                global_distil_loss = distil_loss.item() / dp_world_size
+                ds_red = distil_loss.detach().clone()
+                dist.all_reduce(ds_red, dist.ReduceOp.SUM, group=dp_group)
+                global_distil_loss = ds_red.item() / dp_world_size
                 total_distil_loss += global_distil_loss
 
             if lm_loss is not None:
                 lm_val = lm_loss.detach().clone()
                 dist.all_reduce(lm_val, dist.ReduceOp.SUM, group=dp_group)
                 total_lm_loss += lm_val.item() / dp_world_size
+
+            if pt_loss_val is not None:
+                pt_red = pt_loss_val.detach().clone()
+                dist.all_reduce(pt_red, dist.ReduceOp.SUM, group=dp_group)
+                total_pt_loss += pt_red.item() / dp_world_size
 
             torch.cuda.synchronize()
             elapsed_time = time.time() - st_time
@@ -845,6 +856,7 @@ def finetune(args, tokenizer: AutoTokenizer, model: deepspeed.DeepSpeedEngine, o
                 avg_loss_win = total_loss / denom_micro
                 avg_ds_win = total_distil_loss / denom_micro
                 avg_lm_win = total_lm_loss / denom_micro
+                avg_pt_win = total_pt_loss / denom_micro
                 avg_time_win = total_time / args.log_interval
                 log_str = get_log(avg_loss_win, avg_ds_win, avg_time_win)
                 print_rank("*" * 100)
@@ -869,6 +881,7 @@ def finetune(args, tokenizer: AutoTokenizer, model: deepspeed.DeepSpeedEngine, o
                         "loss": float(avg_loss_win),
                         "ds_loss": float(avg_ds_win),
                         "lm_loss": float(avg_lm_win),
+                        "pt_loss": float(avg_pt_win),
                         "grad_norm": grad_norm,
                         "sgo_frac": float(sgo_used_micro / max(1, sgo_total_micro)),
                         "adaptive_threshold": float(adaptive_threshold) if adaptive_threshold is not None else None,
@@ -877,7 +890,7 @@ def finetune(args, tokenizer: AutoTokenizer, model: deepspeed.DeepSpeedEngine, o
                     record.update(averaged)
                     with open(os.path.join(args.save, "train_metrics.jsonl"), "a", encoding="utf-8") as mf:
                         mf.write(json.dumps(record) + "\n")
-                total_loss, total_distil_loss, total_lm_loss, total_time = 0.0, 0.0, 0.0, 0.0
+                total_loss, total_distil_loss, total_lm_loss, total_pt_loss, total_time = 0.0, 0.0, 0.0, 0.0, 0.0
                 os_metric_sums = {}
                 os_metric_steps = 0
                 sgo_used_micro = 0
@@ -897,10 +910,22 @@ def finetune(args, tokenizer: AutoTokenizer, model: deepspeed.DeepSpeedEngine, o
                 # curr_avg_loss, cur_res = evaluate(args, tokenizer, model, dataset["dev"], "dev", epoch, device, adaptive_threshold)
                 curr_avg_loss = evaluate(args, tokenizer, model, dataset["dev"], "dev", epoch, device, adaptive_threshold, step_tag=global_step)
                 if "adaptive" in args.type:
-                    if curr_avg_loss >= prev_avg_loss + args.loss_eps:
+                    # Track running minimum dev loss so warm-started Phase-2 (starting from
+                    # high-NLL Phase-1 RKL checkpoints, e.g. 3.8 -> 2.6) still detects
+                    # overfitting and triggers adaptive SGO properly.
+                    if curr_avg_loss < prev_avg_loss:
+                        prev_avg_loss = curr_avg_loss
+                    elif curr_avg_loss >= prev_avg_loss + args.loss_eps:
                         adaptive_threshold += 0.1
                         adaptive_threshold = min(adaptive_threshold, 1.0)
                         prev_avg_loss = curr_avg_loss
+                    sgo_line = (
+                        f"adaptive_sgo | epoch {epoch} | step {global_step} | "
+                        f"curr_loss={curr_avg_loss:.4f} | ref_min_loss={prev_avg_loss:.4f} | "
+                        f"next_threshold={adaptive_threshold:.2f}"
+                    )
+                    print_rank(sgo_line)
+                    save_rank(sgo_line, os.path.join(args.save, "log.txt"))
                 # total_res.append([step]+cur_res)
                 model.train()
 

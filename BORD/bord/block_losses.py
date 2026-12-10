@@ -114,25 +114,6 @@ def _bord_token_losses_with_stats(
     log_q_full = torch.log_softmax(logits / tau, dim=-1)  # [n, K, V]
 
     support = max(1, min(int(top_m), vocab))
-    top_log_p, top_idx = torch.topk(log_p_full, k=support, dim=-1)  # [n, M]
-    top_idx_k = top_idx.unsqueeze(1).expand(-1, num_experts, -1)  # [n, K, M]
-    log_q_top = log_q_full.gather(-1, top_idx_k)  # [n, K, M]
-    q_top = log_q_top.exp()  # [n, K, M]
-
-    # Exact rest bucket in log-space via logsumexp on complement V \ V_M
-    if support < vocab:
-        mask_top = torch.zeros_like(log_p_full, dtype=torch.bool)
-        mask_top.scatter_(1, top_idx, True)
-        log_p_rest = torch.logsumexp(log_p_full.masked_fill(mask_top, _LOG_MASK_NEG), dim=-1)  # [n]
-        log_q_rest = torch.logsumexp(log_q_full.masked_fill(mask_top.unsqueeze(1), _LOG_MASK_NEG), dim=-1)  # [n, K]
-        p_rest = log_p_rest.exp()
-        q_rest = log_q_rest.exp()
-    else:
-        log_p_rest = log_p_full.new_full((log_p_full.size(0),), _LOG_REST_FLOOR)
-        log_q_rest = log_q_full.new_full((log_q_full.size(0), num_experts), _LOG_REST_FLOOR)
-        p_rest = log_p_rest.exp()
-        q_rest = log_q_rest.exp()
-
     if vocab_mode == "full_vocab":
         q_full = log_q_full.exp()
         rkl_per_expert = (q_full * (log_q_full - log_p_full.unsqueeze(1))).sum(dim=-1)  # [n, K]
@@ -140,9 +121,44 @@ def _bord_token_losses_with_stats(
             log_q_bar_full = torch.logsumexp(log_q_full, dim=1, keepdim=True) - math.log(num_experts)
             jsd_per_token = (q_full * (log_q_full - log_q_bar_full)).sum(dim=-1).mean(dim=-1)  # [n]
         else:
+            _, top_idx = torch.topk(log_p_full, k=support, dim=-1)
+            top_idx_k = top_idx.unsqueeze(1).expand(-1, num_experts, -1)
+            log_q_top = log_q_full.gather(-1, top_idx_k)
+            q_top = log_q_top.exp()
             log_q_bar_top = torch.logsumexp(log_q_top, dim=1, keepdim=True) - math.log(num_experts)
             jsd_per_token = (q_top * (log_q_top - log_q_bar_top)).sum(dim=-1).mean(dim=-1)  # [n]
+
+        # Rest-bucket diagnostics only (no autograd needed in full_vocab mode -> saves memory & backward time)
+        with torch.no_grad():
+            if support < vocab:
+                _, top_idx_diag = torch.topk(log_p_full, k=support, dim=-1)
+                mask_top = torch.zeros_like(log_p_full, dtype=torch.bool)
+                mask_top.scatter_(1, top_idx_diag, True)
+                p_rest = torch.logsumexp(log_p_full.masked_fill(mask_top, _LOG_MASK_NEG), dim=-1).exp()
+                q_rest = torch.logsumexp(log_q_full.masked_fill(mask_top.unsqueeze(1), _LOG_MASK_NEG), dim=-1).exp()
+            else:
+                p_rest = log_p_full.new_full((log_p_full.size(0),), math.exp(_LOG_REST_FLOOR))
+                q_rest = log_q_full.new_full((log_q_full.size(0), num_experts), math.exp(_LOG_REST_FLOOR))
     elif vocab_mode == "top64_rest":
+        top_log_p, top_idx = torch.topk(log_p_full, k=support, dim=-1)  # [n, M]
+        top_idx_k = top_idx.unsqueeze(1).expand(-1, num_experts, -1)  # [n, K, M]
+        log_q_top = log_q_full.gather(-1, top_idx_k)  # [n, K, M]
+        q_top = log_q_top.exp()  # [n, K, M]
+
+        # Exact rest bucket in log-space via logsumexp on complement V \ V_M
+        if support < vocab:
+            mask_top = torch.zeros_like(log_p_full, dtype=torch.bool)
+            mask_top.scatter_(1, top_idx, True)
+            log_p_rest = torch.logsumexp(log_p_full.masked_fill(mask_top, _LOG_MASK_NEG), dim=-1)  # [n]
+            log_q_rest = torch.logsumexp(log_q_full.masked_fill(mask_top.unsqueeze(1), _LOG_MASK_NEG), dim=-1)  # [n, K]
+            p_rest = log_p_rest.exp()
+            q_rest = log_q_rest.exp()
+        else:
+            log_p_rest = log_p_full.new_full((log_p_full.size(0),), _LOG_REST_FLOOR)
+            log_q_rest = log_q_full.new_full((log_q_full.size(0), num_experts), _LOG_REST_FLOOR)
+            p_rest = log_p_rest.exp()
+            q_rest = log_q_rest.exp()
+
         rkl_top = (q_top * (log_q_top - top_log_p.unsqueeze(1))).sum(dim=-1)  # [n, K]
         if support < vocab:
             rkl_rest = q_rest * (log_q_rest - log_p_rest.unsqueeze(1).clamp_min(_LOG_REST_FLOOR))  # [n, K]
@@ -153,6 +169,18 @@ def _bord_token_losses_with_stats(
         log_q_bar_top = torch.logsumexp(log_q_top, dim=1, keepdim=True) - math.log(num_experts)
         jsd_per_token = (q_top * (log_q_top - log_q_bar_top)).sum(dim=-1).mean(dim=-1)  # [n]
     elif vocab_mode == "top64_only":
+        top_log_p, top_idx = torch.topk(log_p_full, k=support, dim=-1)  # [n, M]
+        top_idx_k = top_idx.unsqueeze(1).expand(-1, num_experts, -1)  # [n, K, M]
+        log_q_top = log_q_full.gather(-1, top_idx_k)  # [n, K, M]
+        with torch.no_grad():
+            if support < vocab:
+                mask_top = torch.zeros_like(log_p_full, dtype=torch.bool)
+                mask_top.scatter_(1, top_idx, True)
+                p_rest = torch.logsumexp(log_p_full.masked_fill(mask_top, _LOG_MASK_NEG), dim=-1).exp()
+                q_rest = torch.logsumexp(log_q_full.masked_fill(mask_top.unsqueeze(1), _LOG_MASK_NEG), dim=-1).exp()
+            else:
+                p_rest = log_p_full.new_full((log_p_full.size(0),), math.exp(_LOG_REST_FLOOR))
+                q_rest = log_q_full.new_full((log_q_full.size(0), num_experts), math.exp(_LOG_REST_FLOOR))
         # Ablation A2: local softmax over top-64 only (no rest bucket)
         log_p_norm = torch.log_softmax(top_log_p, dim=-1)
         log_q_norm = torch.log_softmax(log_q_top, dim=-1)
@@ -367,30 +395,37 @@ def bord_p2_train_loss(args, student_logits, teacher_logits, expert_model, model
     teacher = teacher_logits[:, :length, :vocab][mask].float()  # [n, V]
     num_tokens = max(1, student.size(0))
 
-    # Precompute anchor hidden states or logits under no_grad
+    # Precompute anchor hidden states or logits under no_grad.
+    # CRITICAL: NEVER slice/reassign `student` inside `torch.no_grad()` — slicing a non-leaf
+    # tensor inside `no_grad()` strips `grad_fn` silently (`requires_grad` stays True, grad=None)!
     anchor_hidden = None
     anchor_head = None
     anchor_logits = None
+    eff_len = length
     if anchor_mode == "group_mix":
         if expert_model is None:
             raise ValueError("--bord-p2-anchor group_mix requires --expert-model-path (Phase-1 checkpoint with bord_lora.pt)")
         core_e = unwrap_model(expert_model)
         if getattr(core_e, "bord_router", None) is None:
-            raise ValueError(f"--bord-p2-anchor group_mix expected BORD LoRA experts attached to expert_model")
+            raise ValueError("--bord-p2-anchor group_mix expected BORD LoRA experts attached to expert_model")
         with torch.no_grad():
             expert_model.eval()
             h_e = _expert_hidden(core_e, model_batch, core_e.bord_router.num_experts)  # [K, B, L_e, d]
             eff_len = min(length, h_e.size(2))
-            if eff_len != length:
-                mask = labels[:, :eff_len] != -100
-                student = student_logits[:, :eff_len, :vocab][mask].float()
-                teacher = teacher_logits[:, :eff_len, :vocab][mask].float()
-                num_tokens = max(1, student.size(0))
-            anchor_hidden = h_e[:, :, :eff_len][:, mask].transpose(0, 1).detach()  # [n, K, d]
+            anchor_mask = labels[:, :eff_len] != -100
+            anchor_hidden = h_e[:, :, :eff_len][:, anchor_mask].transpose(0, 1).detach()  # [n, K, d]
             anchor_head = core_e.lm_head.weight[:vocab].detach().float()
             vocab = min(vocab, anchor_head.size(0))
+            anchor_head = anchor_head[:vocab]
+        # Perform all student/teacher slicing OUTSIDE torch.no_grad() to preserve autograd!
+        if eff_len != length:
+            mask = labels[:, :eff_len] != -100
+            student = student_logits[:, :eff_len, :vocab][mask].float()
+            teacher = teacher_logits[:, :eff_len, :vocab][mask].float()
+        elif student.size(-1) != vocab:
             student = student[..., :vocab]
             teacher = teacher[..., :vocab]
+        num_tokens = max(1, student.size(0))
     elif anchor_mode == "single_expert":
         if expert_model is None:
             raise ValueError("--bord-p2-anchor single_expert requires --expert-model-path")
@@ -398,15 +433,18 @@ def bord_p2_train_loss(args, student_logits, teacher_logits, expert_model, model
             expert_model.eval()
             e_out = expert_model(**model_batch, use_cache=False).logits
             eff_len = min(length, e_out.size(1))
-            if eff_len != length:
-                mask = labels[:, :eff_len] != -100
-                student = student_logits[:, :eff_len, :vocab][mask].float()
-                teacher = teacher_logits[:, :eff_len, :vocab][mask].float()
-                num_tokens = max(1, student.size(0))
+            anchor_mask = labels[:, :eff_len] != -100
             vocab = min(vocab, e_out.size(-1))
+            anchor_logits = e_out[:, :eff_len, :vocab][anchor_mask].detach().float()
+        # Perform all student/teacher slicing OUTSIDE torch.no_grad() to preserve autograd!
+        if eff_len != length:
+            mask = labels[:, :eff_len] != -100
+            student = student_logits[:, :eff_len, :vocab][mask].float()
+            teacher = teacher_logits[:, :eff_len, :vocab][mask].float()
+        elif student.size(-1) != vocab:
             student = student[..., :vocab]
             teacher = teacher[..., :vocab]
-            anchor_logits = e_out[:, :eff_len, :vocab][mask].float()
+        num_tokens = max(1, student.size(0))
     elif anchor_mode == "teacher":
         pass
     else:

@@ -79,116 +79,158 @@ if torch.cuda.is_available():
 '
 
 # ============================================================================
-# 1. MAIN BORD RUN (GPT-2 XL 1.5B -> GPT-2 Base 0.1B, Protocol B, WASD Table 3)
-#    Default: Top-64 + exact logsumexp rest bucket, K=3, r=16, gamma=0.5, mu=0.02,
-#    Subspace Sum lam* init, Phase-2 Group-Mixture Q_bar_P1 anchor.
+# 0. PRE-FLIGHT UNIT TESTS (verify P1/Bridge/P2 gradients & invariants)
 # ============================================================================
-echo; echo ">>> [1/11] MAIN BORD (Protocol B, Top-64 + exact rest, Bi-Ortho, Q_bar_P1)"
-RUN_NAME="bord_main_k3_r16_top64rest_g0p5_mu0p02" \
+echo; echo ">>> [0/9] Running BORD unit tests (tools/test_bord.py)"
+python "${ROOT}/tools/test_bord.py"
+
+# ============================================================================
+# 1. MAIN BORD RUN (GPT-2 XL 1.5B -> GPT-2 Base 0.1B, Protocol B, WASD Table 3)
+#    Full-Vocab RKL + Full-Vocab JSD (no Top-64), K=3, r=128, alpha=128,
+#    gamma=0.5, mu=0.5, Subspace Sum lam* init, Phase-2 Group-Mixture Q_bar_P1.
+# ============================================================================
+MAIN_RUN="bord_main_k3_r128_fullvocab_g0p5_mu0p5"
+echo; echo ">>> [1/9] MAIN BORD (Protocol B, Full-Vocab + Full JSD, K=3 r=128, Bi-Ortho mu=0.5, Q_bar_P1)"
+VOCAB_MODE=full_vocab JSD_SCOPE=full K=3 RANK=128 ALPHA=128 INIT_SCALE=0.01 MU_ORTHO=0.5 \
+    RUN_NAME="${MAIN_RUN}" \
     bash "${ROOT}/scripts/run_bord.sh" --preset gpt2_0.1b
 
 if [ "${RUN_ABLATIONS}" = "1" ]; then
     # ------------------------------------------------------------------------
-    # 2-3. Ablation A3: Full-Vocab vs Top-64 + rest (check if M=64 can be dropped)
+    # 2. Ablation A1: Single-LoRA matched total rank (K=1, r=384 = K*r, Full-Vocab)
     # ------------------------------------------------------------------------
-    echo; echo ">>> [2/11] ABLATION A3a: Full-Vocab RKL + Full-Vocab JSD"
+    echo; echo ">>> [2/9] ABLATION A1: Single-LoRA matched rank (K=1, r=384, Full-Vocab)"
     VOCAB_MODE=full_vocab JSD_SCOPE=full \
-        RUN_NAME="bord_abl_A3a_fullvocab_jsdfull" \
-        bash "${ROOT}/scripts/run_bord.sh" --preset gpt2_0.1b
-
-    echo; echo ">>> [3/11] ABLATION A3b: Full-Vocab RKL + Top-64 JSD"
-    VOCAB_MODE=full_vocab JSD_SCOPE=top64 \
-        RUN_NAME="bord_abl_A3b_fullvocab_jsdtop64" \
-        bash "${ROOT}/scripts/run_bord.sh" --preset gpt2_0.1b
-
-    # ------------------------------------------------------------------------
-    # 4. Ablation A2: Top-64 only (NO rest bucket -> verifies tail leakage risk)
-    # ------------------------------------------------------------------------
-    echo; echo ">>> [4/11] ABLATION A2: Top-64 only (no rest bucket)"
-    VOCAB_MODE=top64_only \
-        RUN_NAME="bord_abl_A2_top64_only_norest" \
-        bash "${ROOT}/scripts/run_bord.sh" --preset gpt2_0.1b
-
-    # ------------------------------------------------------------------------
-    # 5. Ablation A1: Single-LoRA matched total rank (K=1, r=48 = K*r)
-    # ------------------------------------------------------------------------
-    echo; echo ">>> [5/11] ABLATION A1: Single-LoRA matched rank (K=1, r=48)"
-    K=1 RANK=48 ALPHA=96 GAMMA_MAX=0.0 MU_ORTHO=0.0 ORTHO_MODE=none \
+        K=1 RANK=384 ALPHA=384 INIT_SCALE=0.01 GAMMA_MAX=0.0 MU_ORTHO=0.0 ORTHO_MODE=none \
         SUM_LAMBDAS="1.0" INCLUDE_TIES=0 P2_INIT=sum P2_ANCHOR=group_mix \
-        RUN_NAME="bord_abl_A1_single_lora_r48" \
+        RUN_NAME="bord_abl_A1_single_lora_r384_fullvocab" \
         bash "${ROOT}/scripts/run_bord.sh" --preset gpt2_0.1b
 
     # ------------------------------------------------------------------------
-    # 6-7. Ablation A4: Gamma sweep (gamma=0.0 no splitting; gamma=1.0 tail-exile check)
+    # 3-4. Ablation A4: Gamma sweep (gamma=0.0 no splitting; gamma=1.0 boundary check)
     # ------------------------------------------------------------------------
-    echo; echo ">>> [6/11] ABLATION A4a: gamma_max=0.0 (no JSD repulsion)"
-    GAMMA_MAX=0.0 \
-        RUN_NAME="bord_abl_A4a_gamma0p0" \
+    echo; echo ">>> [3/9] ABLATION A4a: gamma_max=0.0 (no JSD repulsion, r=128, Full-Vocab)"
+    VOCAB_MODE=full_vocab JSD_SCOPE=full K=3 RANK=128 ALPHA=128 INIT_SCALE=0.01 MU_ORTHO=0.5 \
+        GAMMA_MAX=0.0 \
+        RUN_NAME="bord_abl_A4a_gamma0p0_r128_fullvocab" \
         bash "${ROOT}/scripts/run_bord.sh" --preset gpt2_0.1b
 
-    echo; echo ">>> [7/11] ABLATION A4b: gamma_max=1.0 (Theorem 4.3 boundary check)"
-    GAMMA_MAX=1.0 \
-        RUN_NAME="bord_abl_A4b_gamma1p0" \
-        bash "${ROOT}/scripts/run_bord.sh" --preset gpt2_0.1b
-
-    # ------------------------------------------------------------------------
-    # 8. Ablation A5: B-only ortho (like old OS-VDKL) vs Bi-ortho (A+B)
-    # ------------------------------------------------------------------------
-    echo; echo ">>> [8/11] ABLATION A5: B-only orthogonality (no A-ortho)"
-    ORTHO_MODE=b_only \
-        RUN_NAME="bord_abl_A5_b_only_ortho" \
+    echo; echo ">>> [4/9] ABLATION A4b: gamma_max=1.0 (Theorem 4.3 boundary check, r=128, Full-Vocab)"
+    VOCAB_MODE=full_vocab JSD_SCOPE=full K=3 RANK=128 ALPHA=128 INIT_SCALE=0.01 MU_ORTHO=0.5 \
+        GAMMA_MAX=1.0 \
+        RUN_NAME="bord_abl_A4b_gamma1p0_r128_fullvocab" \
         bash "${ROOT}/scripts/run_bord.sh" --preset gpt2_0.1b
 
     # ------------------------------------------------------------------------
-    # 9. Ablation A6: TIES Merge init vs BORD Subspace Sum init
+    # 5. Ablation A5: B-only ortho (like old OS-VDKL) vs Bi-ortho (A+B)
     # ------------------------------------------------------------------------
-    echo; echo ">>> [9/11] ABLATION A6: TIES merge init for Phase 2"
-    P2_INIT=ties \
-        RUN_NAME="bord_abl_A6_ties_init" \
+    echo; echo ">>> [5/9] ABLATION A5: B-only orthogonality (no A-ortho, r=128, Full-Vocab)"
+    VOCAB_MODE=full_vocab JSD_SCOPE=full K=3 RANK=128 ALPHA=128 INIT_SCALE=0.01 MU_ORTHO=0.5 \
+        ORTHO_MODE=b_only \
+        RUN_NAME="bord_abl_A5_b_only_r128_fullvocab" \
         bash "${ROOT}/scripts/run_bord.sh" --preset gpt2_0.1b
 
     # ------------------------------------------------------------------------
-    # 10. Ablation A7: Phase-2 single best expert p_E anchor vs Group Mixture Q_bar_P1
+    # 6. Ablation A6: TIES Merge init vs BORD Subspace Sum init (controlled P1 from MAIN)
     # ------------------------------------------------------------------------
-    echo; echo ">>> [10/11] ABLATION A7: Phase-2 single expert p_E anchor"
-    P2_ANCHOR=single_expert \
-        RUN_NAME="bord_abl_A7_p2_single_expert" \
+    echo; echo ">>> [6/9] ABLATION A6: TIES merge init for Phase 2 (reuses MAIN P1)"
+    VOCAB_MODE=full_vocab JSD_SCOPE=full K=3 RANK=128 ALPHA=128 INIT_SCALE=0.01 MU_ORTHO=0.5 \
+        REUSE_P1_RUN="${MAIN_RUN}" P2_INIT=ties \
+        RUN_NAME="bord_abl_A6_ties_init_r128_fullvocab" \
         bash "${ROOT}/scripts/run_bord.sh" --preset gpt2_0.1b
 
     # ------------------------------------------------------------------------
-    # 11a-b. Reviewer-2 Ablations B1 & B2 (vs direct raw Teacher RKL)
+    # 7. Ablation A7: Phase-2 single best expert p_E anchor vs Group Mixture Q_bar_P1
     # ------------------------------------------------------------------------
-    echo; echo ">>> [11a/11] ABLATION B1: Direct 1-Phase FKL(p_T||q_S) + beta*RKL(q_S||p_T)"
+    echo; echo ">>> [7/9] ABLATION A7: Phase-2 single expert p_E anchor (reuses MAIN P1)"
+    VOCAB_MODE=full_vocab JSD_SCOPE=full K=3 RANK=128 ALPHA=128 INIT_SCALE=0.01 MU_ORTHO=0.5 \
+        REUSE_P1_RUN="${MAIN_RUN}" P2_ANCHOR=single_expert \
+        RUN_NAME="bord_abl_A7_p2_single_expert_r128_fullvocab" \
+        bash "${ROOT}/scripts/run_bord.sh" --preset gpt2_0.1b
+
+    # ------------------------------------------------------------------------
+    # 8-9. Reviewer-2 Ablations B1 & B2 (vs direct raw Teacher RKL)
+    # ------------------------------------------------------------------------
+    echo; echo ">>> [8/9] ABLATION B1: Direct 1-Phase FKL(p_T||q_S) + beta*RKL(q_S||p_T)"
     SKIP_PHASE1=1 P2_ANCHOR=teacher \
-        RUN_NAME="bord_abl_B1_direct_1phase_teacher" \
+        RUN_NAME="bord_abl_B1_direct_1phase_teacher_v2" \
         bash "${ROOT}/scripts/run_bord.sh" --preset gpt2_0.1b
 
-    echo; echo ">>> [11b/11] ABLATION B2: Phase-1 Subspace Sum Init + Phase-2 RKL(q_S||p_T)"
-    P2_ANCHOR=teacher \
-        RUN_NAME="bord_abl_B2_p2_anchor_teacher" \
+    echo; echo ">>> [9/9] ABLATION B2: Phase-1 Subspace Sum Init + Phase-2 RKL(q_S||p_T) (reuses MAIN P1)"
+    VOCAB_MODE=full_vocab JSD_SCOPE=full K=3 RANK=128 ALPHA=128 INIT_SCALE=0.01 MU_ORTHO=0.5 \
+        REUSE_P1_RUN="${MAIN_RUN}" P2_ANCHOR=teacher \
+        RUN_NAME="bord_abl_B2_p2_anchor_teacher_r128_fullvocab" \
         bash "${ROOT}/scripts/run_bord.sh" --preset gpt2_0.1b
 fi
 
-# Print master summary across all completed GPT-2 runs
+# Print AND persist master summary across all completed GPT-2 runs (Markdown + JSON)
 python - "${RESULTS_ROOT}" <<'PY'
 import glob, json, os, sys
 root = sys.argv[1]
 paths = sorted(glob.glob(os.path.join(root, "*", "analysis_metrics.json")))
 if paths:
+    rows = []
+    md_lines = [
+        "# BORD GPT-2 Master Summary (Full-Vocab, r=128)",
+        "",
+        "| Run | Base | ExpMean | ExpBest | SubspaceSum | TIES | Final (P2) | P2-Merge | Dolly | SelfInst | Vicuna | S-NI | UnNI | P2 SGO Mean / MaxThr | P2 FKL Delta | b_ortho | Pyth | q_rest | Verdicts |",
+        "|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---|---:|---:|---:|---:|---|",
+    ]
     print("\n================ BORD GPT-2 MASTER SUMMARY ================")
-    print(f"{'Run':<44} | {'Base':>6} | {'ExpMean':>7} | {'Merge':>6} | {'Final':>6} | {'Verdicts'}")
-    print("-" * 105)
+    print(f"{'Run':<44} | {'Base':>5} | {'ExpM':>5} | {'Merge':>5} | {'Final':>5} | {'dP2':>6} | {'SGO':>5} | {'dFKL':>6} | {'Verdicts'}")
+    print("-" * 126)
     for p in paths:
         tag = os.path.basename(os.path.dirname(p))
         d = json.load(open(p, encoding="utf-8"))
-        runs = {r["role"]: r["avg"] for r in d.get("runs", [])}
+        by_role = {r["role"]: r for r in d.get("runs", [])}
         g = d.get("gain_breakdown", {})
+        br = d.get("bridge_diagnostics") or {}
+        p1m = d.get("phase1_selected_step_metrics") or d.get("phase1_tail_metrics") or {}
+        p2h = d.get("phase2_health") or {}
         vs = ",".join(f"{v['status']}" for v in d.get("theorem_verdicts", []))
-        base = f"{runs.get('base', float('nan')):.2f}" if "base" in runs else "-"
-        emean = f"{g['experts_mean_avg_rougeL']:.2f}" if "experts_mean_avg_rougeL" in g else "-"
-        mval = runs.get("merged_sum_best", runs.get("merged_ties"))
-        mstr = f"{mval:.2f}" if mval is not None else "-"
-        fstr = f"{runs.get('final', float('nan')):.2f}" if "final" in runs else "-"
-        print(f"{tag:<44} | {base:>6} | {emean:>7} | {mstr:>6} | {fstr:>6} | {vs}")
+
+        def _f(v, fmt="{:.2f}"):
+            return fmt.format(v) if isinstance(v, (int, float)) else "-"
+
+        base_v = by_role["base"]["avg"] if "base" in by_role else None
+        em_v = g.get("experts_mean_avg_rougeL")
+        eb_v = g.get("experts_best_avg_rougeL")
+        ms_v = by_role["merged_sum_best"]["avg"] if "merged_sum_best" in by_role else None
+        mt_v = by_role["merged_ties"]["avg"] if "merged_ties" in by_role else None
+        fin_r = by_role.get("final")
+        fin_v = fin_r["avg"] if fin_r else None
+        fin_m = fin_r["mean"] if fin_r else [None] * 5
+        dp2_v = g.get("delta_phase2_refine_vs_subspace_sum")
+        sgo_v = p2h.get("sgo_mean_frac")
+        thr_v = p2h.get("adaptive_threshold_max")
+        dfkl_v = p2h.get("fkl_teacher_delta")
+        bo_v = br.get("b_ortho_mean")
+        py_v = br.get("pythagoras_norm_ratio")
+        qr_v = p1m.get("q_rest_mean")
+
+        m_disp = ms_v if ms_v is not None else mt_v
+        print(
+            f"{tag:<44} | {_f(base_v):>5} | {_f(em_v):>5} | {_f(m_disp):>5} | {_f(fin_v):>5} | "
+            f"{_f(dp2_v, '{:+.2f}'):>6} | {_f(sgo_v, '{:.2f}'):>5} | {_f(dfkl_v, '{:+.2f}'):>6} | {vs}"
+        )
+        sgo_str = f"{_f(sgo_v, '{:.3f}')} / {_f(thr_v, '{:.2f}')}" if sgo_v is not None else "-"
+        md_lines.append(
+            f"| `{tag}` | {_f(base_v)} | {_f(em_v)} | {_f(eb_v)} | {_f(ms_v)} | {_f(mt_v)} | **{_f(fin_v)}** | "
+            f"{_f(dp2_v, '{:+.2f}')} | {_f(fin_m[0])} | {_f(fin_m[1])} | {_f(fin_m[2])} | {_f(fin_m[3])} | {_f(fin_m[4])} | "
+            f"{sgo_str} | {_f(dfkl_v, '{:+.3f}')} | {_f(bo_v, '{:.4f}')} | {_f(py_v, '{:.3f}')} | {_f(qr_v, '{:.4f}')} | {vs} |"
+        )
+        rows.append({
+            "run": tag, "base": base_v, "exp_mean": em_v, "exp_best": eb_v,
+            "subspace_sum": ms_v, "ties": mt_v, "final_avg": fin_v, "final_per_bench": fin_m,
+            "delta_p2_vs_merge": dp2_v, "p2_sgo_mean": sgo_v, "p2_max_thr": thr_v,
+            "p2_fkl_delta": dfkl_v, "b_ortho": bo_v, "pythagoras": py_v, "q_rest": qr_v,
+            "verdicts": d.get("theorem_verdicts", []),
+        })
+    with open(os.path.join(root, "master_summary.md"), "w", encoding="utf-8") as handle:
+        handle.write("\n".join(md_lines) + "\n")
+    with open(os.path.join(root, "master_summary.json"), "w", encoding="utf-8") as handle:
+        json.dump(rows, handle, indent=2)
+        handle.write("\n")
+    print(f"\nSaved master summary -> {os.path.join(root, 'master_summary.md')} & master_summary.json")
 PY
 echo "=== BORD GPT-2 FULL job finished: $(date '+%F %T') ==="
