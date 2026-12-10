@@ -1,6 +1,6 @@
 #2 -0-5 +a
 #cat-full-layer-seed42
-#v2
+#v1
 
 # kill -9 780730 780731
 # sleep 15
@@ -38,8 +38,8 @@ export NCCL_DEBUG=WARN
 # VLLM_WORKER_MULTIPROC_METHOD=spawn OS_VDKL_GPU_IDS=6,7 bash ./project_commands.sh
 # bash ./project_commands_qwen_coder.sh
 
-cd ./MRL-text
-bash ./project_commands.sh
+# cd ./MRL-text
+# bash ./project_commands.sh
 
 # cd ./opsd
 # bash ./project_commands.sh
