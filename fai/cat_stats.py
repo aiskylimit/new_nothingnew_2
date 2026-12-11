@@ -15,7 +15,8 @@ def empty_cat_stats(layers, device):
     return torch.zeros((layers, 15), dtype=torch.float32, device=device)
 
 
-def serialize_cat_stats(stats, step, strength, cat_last4=False, cat_last_layers=0, cat_full_layer=False):
+def serialize_cat_stats(stats, step, strength, cat_last4=False, cat_last_layers=0, cat_full_layer=False,
+                        cat_suppress=False):
     rows = stats.tolist()
     if not rows or not rows[0][EXAMPLES]:
         return None
@@ -26,20 +27,21 @@ def serialize_cat_stats(stats, step, strength, cat_last4=False, cat_last_layers=
     layers = []
     cat_last_layers = cat_last_layers or (4 if cat_last4 else 0)
     start = max(1, len(rows) - cat_last_layers) if cat_last_layers else 1
+    action = "suppressed" if cat_suppress else "transported"
     for layer, r in enumerate(rows, 1):
         layers.append({
             "layer": layer,
             "cat_enabled_here": layer > start,
             "valid_query_heads": int(r[ROWS]),
-            "transported_query_heads": int(r[ACTIVE]),
-            "transported_query_head_fraction": ratio(r[ACTIVE], r[ROWS]),
+            f"{action}_query_heads": int(r[ACTIVE]),
+            f"{action}_query_head_fraction": ratio(r[ACTIVE], r[ROWS]),
             "reference_attention_mass_before": ratio(r[REF_BEFORE], r[ROWS]),
             "reference_attention_mass_after": ratio(r[REF_AFTER], r[ROWS]),
-            "transported_attention_mass": ratio(r[MOVED], r[ROWS]),
-            "transported_reference_mass_ratio": ratio(r[MOVED], r[REF_BEFORE]),
+            f"{action}_attention_mass": ratio(r[MOVED], r[ROWS]),
+            f"{action}_reference_mass_ratio": ratio(r[MOVED], r[REF_BEFORE]),
             "reference_mass_before_sum": r[REF_BEFORE],
             "reference_mass_after_sum": r[REF_AFTER],
-            "transported_mass_sum": r[MOVED],
+            f"{action}_mass_sum": r[MOVED],
             "donor_edges": int(r[DONORS]),
             "infeasible_donor_edges": int(r[INFEASIBLE]),
             "infeasible_donor_fraction": ratio(r[INFEASIBLE], r[DONORS]),
@@ -51,7 +53,7 @@ def serialize_cat_stats(stats, step, strength, cat_last4=False, cat_last_layers=
         })
     first = rows[0]
     return {
-        "schema_version": 1, "method": "cat_v2", "step": step,
+        "schema_version": 1, "method": "cat_suppress" if cat_suppress else "cat_v2", "step": step,
         "lambda": strength, "beta": 1.0, "rho": CAT_RHO,
         "cat_last4": cat_last_layers == 4,
         "cat_last_layers": cat_last_layers,

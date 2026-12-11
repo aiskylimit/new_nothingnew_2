@@ -96,6 +96,37 @@ class CATAttentionTest(unittest.TestCase):
         self.assertGreater(probs[0, 0, 1, 3], original[0, 0, 1, 3])
         self.assertEqual(moved[0, 0, 2], 0)
 
+        suppressed = original.clone()
+        removed = transport_reference(suppressed, keys, g, donors, ref, prediction, suppress=True)
+        expected[..., keys[0]] = a - d
+        torch.testing.assert_close(suppressed, expected)
+        torch.testing.assert_close(removed, moved, rtol=0, atol=0)
+        torch.testing.assert_close(suppressed.sum(-1), original.sum(-1) - removed)
+
+    @torch.no_grad()
+    def test_suppress_teacher_uses_unrenormalized_weights(self):
+        config = SimpleNamespace(_attn_implementation="eager", num_hidden_layers=2)
+        reference = torch.tensor([[False, True, True, False]])
+        question = torch.tensor([[True, False, False, False]])
+        visible = torch.ones(1, 5, dtype=torch.long)
+        valid = torch.tensor([[True]])
+        mask = torch.zeros(1, 1, 5, 5).masked_fill(torch.ones(5, 5, dtype=torch.bool).triu(1), -torch.inf)
+        qk = torch.zeros(1, 1, 5, 1)
+        values = torch.ones_like(qk)
+        with teacher_fai(config, reference, visible, 4, valid, 0.1, collect_stats=True,
+                         question_mask=question, cat_suppress=True) as stats:
+            for index in range(2):
+                layer = SimpleNamespace(layer_idx=index, num_key_value_groups=1, training=False)
+                output, _ = _attention(layer, qk, qk, values, mask, scaling=1.0)
+
+        torch.testing.assert_close(output.flatten(), torch.tensor([1., 1., 1., 0.75, 1.]))
+        record = cs.serialize_cat_stats(stats, 2, 0.1, cat_suppress=True)
+        self.assertEqual(record["method"], "cat_suppress")
+        row = record["layers"][1]
+        self.assertAlmostEqual(row["suppressed_attention_mass"], 0.25)
+        self.assertAlmostEqual(row["mean_abs_row_sum_change"], 0.25)
+        self.assertAlmostEqual(row["mean_abs_reference_mass_error"], 0)
+
     def test_transport_respects_fifty_percent_reference_cap(self):
         probs = torch.tensor([[[[0.9, 0.1]]]])
         moved = transport_reference(

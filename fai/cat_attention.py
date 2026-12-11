@@ -5,12 +5,14 @@ import torch
 import cat_stats as cs
 
 
-def transport_reference(probs, keys, grounding, donors, reference, prediction, rho=cs.CAT_RHO, stats=None):
+def transport_reference(probs, keys, grounding, donors, reference, prediction, rho=cs.CAT_RHO, stats=None,
+                        *, suppress=False):
     """Move mass in-place in FP32, using grounding-sorted reference keys only.
 
     Eligibility is encoded by the reference/donor masks and the original causal
     softmax (invisible keys have zero probability). No donor×recipient tensor.
-    Returns the transferred mass per head/query.
+    Suppression discards the same donor mass that transport would redistribute.
+    Returns the mass removed from donors per head/query.
     """
     index = keys[:, None, None, :].expand(*probs.shape[:-1], -1)
     a = probs.gather(-1, index)
@@ -32,11 +34,13 @@ def transport_reference(probs, keys, grounding, donors, reference, prediction, r
     total = d.sum(-1, keepdim=True)
     cap = rho * a.masked_fill(~ref, 0).sum(-1, keepdim=True)
     d = d * (cap / torch.where(total > 0, total, 1)).clamp_max(1)
-    # Sum donor contributions via the dual prefix integral.
-    source = d / torch.where(feasible, z, 1)
-    incoming = recipient * torch.nn.functional.pad((gaps * source.cumsum(-1)[..., :-1]).cumsum(-1), (1, 0))
     transported = d.sum(-1)
-    updated = a - d + incoming
+    updated = a - d
+    if not suppress:
+        # Sum donor contributions via the dual prefix integral.
+        source = d / torch.where(feasible, z, 1)
+        incoming = recipient * torch.nn.functional.pad((gaps * source.cumsum(-1)[..., :-1]).cumsum(-1), (1, 0))
+        updated = updated + incoming
     if stats is not None:
         before = a.masked_fill(~ref, 0).sum(-1)
         after = updated.masked_fill(~ref, 0).sum(-1)
@@ -49,10 +53,10 @@ def transport_reference(probs, keys, grounding, donors, reference, prediction, r
         stats[cs.INFEASIBLE] += (observed & ~feasible).sum()
         stats[cs.DONOR_MASS] += a.masked_fill(~observed, 0).sum()
         stats[cs.FEASIBLE_MASS] += total.sum()
-        drift = ((after - before).abs() * active_rows).sum()
-        stats[cs.REF_ERROR] += drift
-        # No non-reference key changes, so both conservation errors coincide.
-        stats[cs.ROW_ERROR] += drift
+        change = after - before
+        residual = change + transported if suppress else change
+        stats[cs.REF_ERROR] += (residual.abs() * active_rows).sum()
+        stats[cs.ROW_ERROR] += (change.abs() * active_rows).sum()
         stats[cs.GAIN] += ((updated - a) * grounding[:, None, None, :]).sum()
     probs.scatter_(-1, index, updated)
     return transported

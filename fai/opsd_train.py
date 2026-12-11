@@ -60,6 +60,13 @@ class CustomScriptArguments(ScriptArguments):
     cat_last4: bool = field(default=False, metadata={"help": "Enable CAT only in the teacher's final four layers."})
     cat_last8: bool = field(default=False, metadata={"help": "Enable CAT only in the teacher's final eight layers."})
     cat_full_layer: bool = field(default=False, metadata={"help": "Enable CAT across the teacher; layer 1 initializes donors, transport starts at layer 2. Default lambda: 5."})
+    cat_suppress: bool = field(
+        default=False,
+        metadata={
+            "help": "Drop CAT donor mass without redistribution or renormalization.",
+            "aliases": ["-cat-supress"],
+        },
+    )
     presence_penalty: float = field(
         default=0.0,
         metadata={
@@ -126,7 +133,10 @@ if __name__ == "__main__":
     script_args, training_args, model_args = parser.parse_args_and_config()
     if sum((script_args.cat_last4, script_args.cat_last8, script_args.cat_full_layer)) > 1:
         raise ValueError("Choose only one of --cat_last4, --cat_last8 and --cat_full_layer.")
-    script_args.cat = script_args.cat or script_args.cat_last4 or script_args.cat_last8 or script_args.cat_full_layer
+    script_args.cat = any((
+        script_args.cat, script_args.cat_last4, script_args.cat_last8, script_args.cat_full_layer,
+        script_args.cat_suppress,
+    ))
     if script_args.cat and script_args.fai_last4:
         raise ValueError("--cat and --fai_last4 cannot be used together.")
     disable_external_reporting(training_args)
@@ -254,7 +264,10 @@ if __name__ == "__main__":
     if script_args.fai_lambda is None:
         script_args.fai_lambda = 1.0 if script_args.cat and not (script_args.cat_last4 or script_args.cat_last8 or script_args.cat_full_layer) else 5.0
     if training_args.process_index == 0:
-        method = f"CAT (intra-reference, beta=1, rho={CAT_RHO})" if script_args.cat else "FAI"
+        method = "FAI"
+        if script_args.cat:
+            name = "CAT-Suppress" if script_args.cat_suppress else "CAT"
+            method = f"{name} (intra-reference, beta=1, rho={CAT_RHO})"
         print(f"Teacher {method} enabled (donor lambda={script_args.fai_lambda}, "
               f"fai_last4={script_args.fai_last4}).", flush=True)
 
@@ -281,6 +294,7 @@ if __name__ == "__main__":
         cat_last4=script_args.cat_last4,
         cat_last8=script_args.cat_last8,
         cat_full_layer=script_args.cat_full_layer,
+        cat_suppress=script_args.cat_suppress,
     )
 
     if trainer.is_world_process_zero():

@@ -116,6 +116,8 @@ Use `bash fai/project_commands.sh --cat_last8` for the final eight layers (29–
 
 Use `bash fai/project_commands.sh --cat_full_layer` for CAT across all teacher layers, using the same donor/grounding rules and default lambda 5.0 as last4/last8. Layer 1 initializes donors and grounding; actual transport runs in layers 2–36 on Qwen3-4B because donors come from the preceding layer. This differs from the legacy `--cat` flag only in its default lambda (legacy: 1.0), output tag (`cat_v2_full_layer`), and explicit `cat_full_layer` stats field. `FAI_LAMBDA` can override lambda. Choose only one of `--cat_full_layer`, `--cat_last4`, and `--cat_last8`. Train and eval seeds are both 42.
 
+Use `bash fai/project_commands.sh --cat-suppress` (alias `-cat-supress`) for CAT-Suppress. For a matched ablation, add `--cat-suppress` to the same CAT command and keep the model, layer selection, and lambda fixed. On identical attention and grounding inputs, both modes select the same feasible donors and compute the same capped removal. CAT-Suppress discards that mass without redistributing or renormalizing, so the attention row sum drops by exactly the removed mass. Runs have a `_suppress` tag and `cat_stats.jsonl` identifies the method as `cat_suppress`.
+
 
 Server commands (run after provisioning the environment, models, and datasets):
 

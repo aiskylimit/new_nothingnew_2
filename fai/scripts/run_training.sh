@@ -186,6 +186,9 @@ case "${METHOD}" in
         elif [[ "${CAT:-0}" == "1" ]]; then
             METHOD_ARGS+=(--cat)
         fi
+        if [[ "${CAT_SUPPRESS:-0}" == "1" ]]; then
+            METHOD_ARGS+=(--cat_suppress)
+        fi
         if [[ "${FAI_LAST4:-0}" == "1" ]]; then
             METHOD_ARGS+=(--fai_last4)
         fi

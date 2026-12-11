@@ -1,4 +1,4 @@
-#1 +120
+#2 -0-5 +a
 #VLM_Embed_Gvendi
 #v2
 
@@ -26,9 +26,9 @@ export NCCL_DEBUG=WARN
 # cd ./unified-ie
 # bash ./project_commands.sh
 
-cd ./VLM_Embed_Gvendi
-# python json_filter.py ./MMEB-eval_outputs ./MMEB-evaloutputs-json --overwrite
-bash ./project_commands.sh
+# cd ./VLM_Embed_Gvendi
+# # python json_filter.py ./MMEB-eval_outputs ./MMEB-evaloutputs-json --overwrite
+# bash ./project_commands.sh
 
 # cd ./BORD
 # OS_VDKL_GPU_IDS=6,7 bash ./project_commands.sh
