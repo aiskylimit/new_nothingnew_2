@@ -1,6 +1,6 @@
 #1 +50
-#cat-utilitity
-#v2
+#opsd8b-seed44
+#v1
 
 
 #v1
@@ -23,9 +23,9 @@ export NCCL_DEBUG=WARN
 
 # CUDA_VISIBLE_DEVICES=0,1,2,3,4,5,6,7 python ./talas_vlm_embed/multi_gpu_v2.py
 
-cd ./fai
-# ls -dt /mnt/local/aiskylimit_new_nothingnew_2/OPSD/outputs/fai_opsd_qwen3_4b_4gpu_train_seed42_*/
-bash ./project_commands.sh --cat_last8 --model 4b --cat-utility-aware
+# cd ./fai
+# # ls -dt /mnt/local/aiskylimit_new_nothingnew_2/OPSD/outputs/fai_opsd_qwen3_4b_4gpu_train_seed42_*/
+# bash ./project_commands.sh --cat_last8 --model 4b --cat-utility-aware
 
 # cd ./unified-ie
 # bash ./project_commands.sh
@@ -45,8 +45,8 @@ bash ./project_commands.sh --cat_last8 --model 4b --cat-utility-aware
 # cd ./MRL-text
 # bash ./project_commands.sh
 
-# cd ./opsd
-# bash ./project_commands.sh
+cd ./opsd
+bash ./project_commands.sh
 
 # cd ./adfp
 # bash ./project_commands.sh
