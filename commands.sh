@@ -1,6 +1,6 @@
-#2 -f-/mnt/local/aiskylimit_new_nothingnew_2/OPSD/results/eval_seed42/cat_v2_last8_opsd_qwen3_4b_2gpu_train_seed42_lambda5.0_20261208_233850_554572/raw/qwen3-4b/opsd/75/aime26.json +a
-#cat-log
-#v2
+#2 -3 +a
+#cat-last8-seed44
+#v1
 
 # kill -9 780730 780731
 # sleep 15
