@@ -1,3 +1,7 @@
+#2 -4 +a
+#cat-last8-seed44
+#v2
+
 #d
 #datasets
 --hf-dataset OpenAssistant/oasst2 /mnt/local/@PROJECT@/na26/data/oasst2
