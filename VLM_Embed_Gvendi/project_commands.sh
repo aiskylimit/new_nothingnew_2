@@ -44,10 +44,13 @@ unset PET_RDZV_BACKEND PET_RDZV_ENDPOINT PET_RDZV_ID PET_MASTER_ADDR PET_MASTER_
 
 
 # CUDA_VISIBLE_DEVICES=4 bash ./scripts/gvendi/train_distill_gvendi_B3-Qwen2-2B_FastVLM-0.5B_cls.sh 1 1 1.0 0.5 2 & 
-# CUDA_VISIBLE_DEVICES=4 bash ./scripts/gvendi/train_distill_gvendi_B3-Qwen2-2B_FastVLM-0.5B_vqa.sh 1 1 1.0 0.5 1 &
+
+CUDA_VISIBLE_DEVICES=4 bash ./scripts/gvendi/train_distill_gvendi_B3-Qwen2-2B_FastVLM-0.5B_vqa.sh 1 1 1.0 1 1 &
+CUDA_VISIBLE_DEVICES=5 bash ./scripts/gvendi/train_distill_gvendi_B3-Qwen2-2B_FastVLM-0.5B_vqa.sh 1 1 1.0 1.5 1 &
+
 # CUDA_VISIBLE_DEVICES=4 bash ./scripts/gvendi/train_distill_gvendi_B3-Qwen2-2B_FastVLM-0.5B_grounding.sh 1 1 1.0 0.5 1 &
 
-CUDA_VISIBLE_DEVICES=4,5 bash ./scripts/gvendi/train_distill_gvendi_B3-Qwen2-2B_Llava-OV-0.5B_cls.sh 1 1 1.0 0.5 1
+# CUDA_VISIBLE_DEVICES=4,5 bash ./scripts/gvendi/train_distill_gvendi_B3-Qwen2-2B_Llava-OV-0.5B_cls.sh 1 1 1.0 0.5 1
 # CUDA_VISIBLE_DEVICES=4,5 bash ./scripts/gvendi/train_distill_gvendi_B3-Qwen2-2B_Llava-OV-0.5B_vqa.sh 1 1 1.0 0.5 1
 
 # (
