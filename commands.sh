@@ -1,5 +1,5 @@
-#2 -f-/mnt/local/aiskylimit_new_nothingnew_2/na26/pull/metrics.json,/mnt/local/aiskylimit_new_nothingnew_2/na26/logs/pip_freeze.txt,/mnt/local/aiskylimit_new_nothingnew_2/na26/logs/keep.log +a
-#na26-pull
+#1 +90+120
+#na26-info
 #v2
 
 
@@ -56,3 +56,4 @@ export NCCL_DEBUG=WARN
 
 # # cd ./na26
 # cd ./na26 && bash ./project_commands.sh
+cd ./na26 && bash ./info.sh
