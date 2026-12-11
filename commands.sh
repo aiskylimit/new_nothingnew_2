@@ -1,5 +1,5 @@
-#2 -10 +a
-#cat-8b-seed42
+#1 +900+40
+#na26-g0d
 #v2
 
 
@@ -55,4 +55,4 @@ export NCCL_DEBUG=WARN
 # bash ./project_commands.sh
 
 # # cd ./na26
-# cd ./na26 && bash ./project_commands.sh
+cd ./na26 && bash ./project_commands.sh
