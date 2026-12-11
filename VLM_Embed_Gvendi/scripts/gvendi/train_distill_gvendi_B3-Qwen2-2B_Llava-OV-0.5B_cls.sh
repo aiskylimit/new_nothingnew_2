@@ -80,8 +80,12 @@ echo "============================================================"
 # 1. TRAIN
 # ============================================================
 
-# Số lượng GPU trên mỗi node (máy)
-NUM_GPUS_PER_NODE=1
+# Tự động lấy số lượng GPU từ CUDA_VISIBLE_DEVICES (mặc định 1 nếu không set)
+if [ -n "$CUDA_VISIBLE_DEVICES" ]; then
+    NUM_GPUS_PER_NODE=$(echo "$CUDA_VISIBLE_DEVICES" | tr ',' '\n' | grep -c '[^[:space:]]')
+else
+    NUM_GPUS_PER_NODE=1
+fi
 # Đường dẫn tới file script training của bạn
 TRAIN_SCRIPT="train_distill_ddp.py"
 
@@ -106,7 +110,7 @@ torchrun --standalone --nproc_per_node=$NUM_GPUS_PER_NODE $TRAIN_SCRIPT \
     --image_dir "vlm2vec_train/MMEB-train" \
     --percent_data 1.0 \
     --output_dir $OUTPUT_DIR \
-    --per_device_train_batch_size 10 \
+    --per_device_train_batch_size 8 \
     --gradient_accumulation_steps 1 \
     --learning_rate 1e-4 \
     --num_train_epochs 1 \

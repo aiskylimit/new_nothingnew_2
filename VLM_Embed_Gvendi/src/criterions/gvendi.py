@@ -26,7 +26,7 @@ class RademacherProjection(nn.Module):
             Pi  = (torch.randint(0, 2, (end - start, self.proj_dim),
                                  generator=rng, device=g.device,
                                  dtype=g.dtype) * 2 - 1)
-            out += g[:, start:end] @ Pi
+            out = out + g[:, start:end] @ Pi
         return out * self.scale
 
 class GVENDILoss(nn.Module):
@@ -54,8 +54,9 @@ class GVENDILoss(nn.Module):
             
     def _dist_gather_tensor(self, t: Tensor):
         t = t.contiguous()
-        all_tensors = [torch.empty_like(t) for _ in range(self.world_size)]
-        dist.all_gather(all_tensors, t)
+        t_detached = t.detach()
+        all_tensors = [torch.empty_like(t_detached) for _ in range(self.world_size)]
+        dist.all_gather(all_tensors, t_detached)
         all_tensors[self.process_rank] = t
         all_tensors = torch.cat(all_tensors, dim=0)
         return all_tensors
@@ -288,25 +289,30 @@ class GVENDILoss(nn.Module):
                 teacher_target = teacher_target * (all_teacher_qry_reps.size(0) // all_teacher_pos_reps.size(0))
                 teacher_losses = F.cross_entropy(teacher_scores, teacher_target, reduction="none")
 
+                local_b = teacher_qry_reps.size(0)
+                start = self.process_rank * local_b
+                end = start + local_b
+                local_teacher_losses = teacher_losses[start:end]
+
                 teacher_grads = self._extract_grads(
-                    teacher_losses,
+                    local_teacher_losses,
                     self.teacher_grad_params,
                     create_graph=False
                 ).detach()
 
                 with torch.no_grad():
                     projected_teacher_grads = self._tea_rademacher_proj(teacher_grads)
-                    projected_teacher_grads = F.normalize(
+                    local_Gt = F.normalize(
                         projected_teacher_grads.detach().float(),
                         p=2, dim=-1, eps=1e-8
                     )
-                    Gt = F.normalize(
-                        projected_teacher_grads.detach(),
-                        dim=-1, eps=1e-8
-                    )
+                    if self.world_size > 1:
+                        Gt = self._dist_gather_tensor(local_Gt)
+                    else:
+                        Gt = local_Gt
                     Kt = Gt @ Gt.T
 
-                del teacher_scores, teacher_target, teacher_losses, teacher_grads, projected_teacher_grads, Gt
+                del teacher_scores, teacher_target, teacher_losses, local_teacher_losses, teacher_grads, projected_teacher_grads, local_Gt, Gt
 
         all_teacher_qry_reps = all_teacher_qry_reps.detach()
         all_teacher_pos_reps = all_teacher_pos_reps.detach()
@@ -332,19 +338,27 @@ class GVENDILoss(nn.Module):
         grad_loss = torch.zeros_like(contrastive_loss)
 
         if self.args.use_distill_grad_loss:
+            local_b = student_qry_reps.size(0)
+            start = self.process_rank * local_b
+            end = start + local_b
+            local_student_losses = student_losses[start:end]
+
             student_grads = self._extract_grads(
-                student_losses,
+                local_student_losses,
                 self.student_grad_params,
                 create_graph=True
             )
 
             # Project the gradients
             projected_student_grads = self._stu_rademacher_proj(student_grads)
-            projected_student_grads = F.normalize(
+            local_Gs = F.normalize(
                 projected_student_grads.float(), p=2, dim=-1, eps=1e-8
             )
 
-            Gs = F.normalize(projected_student_grads, dim=-1, eps=1e-8)
+            if self.world_size > 1:
+                Gs = self._dist_gather_tensor(local_Gs)
+            else:
+                Gs = local_Gs
 
             # Gradient Gram matrices
             Ks = Gs @ Gs.T
