@@ -1,5 +1,5 @@
 #1 +120
-#BORD
+#VLM_Embed_Gvendi
 #v2
 
 # kill -9 780730 780731
@@ -26,12 +26,12 @@ export NCCL_DEBUG=WARN
 # cd ./unified-ie
 # bash ./project_commands.sh
 
-# cd ./VLM_Embed_Gvendi
+cd ./VLM_Embed_Gvendi
 # python json_filter.py ./MMEB-eval_outputs ./MMEB-evaloutputs-json --overwrite
-# bash ./project_commands.sh
+bash ./project_commands.sh
 
-cd ./BORD
-OS_VDKL_GPU_IDS=6,7 bash ./project_commands.sh
+# cd ./BORD
+# OS_VDKL_GPU_IDS=6,7 bash ./project_commands.sh
 # bash ./project_commands_qwen_coder.sh
 
 # cd ./OS_VDKL
@@ -41,8 +41,8 @@ OS_VDKL_GPU_IDS=6,7 bash ./project_commands.sh
 # cd ./MRL-text
 # bash ./project_commands.sh
 
-cd ./opsd
-bash ./project_commands.sh
+# cd ./opsd
+# bash ./project_commands.sh
 
 # cd ./adfp
 # bash ./project_commands.sh
