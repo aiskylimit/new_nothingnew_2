@@ -1,5 +1,5 @@
-#1 +90+120
-#na26-info
+#1 +50
+#cat-utilitity
 #v2
 
 
@@ -23,9 +23,9 @@ export NCCL_DEBUG=WARN
 
 # CUDA_VISIBLE_DEVICES=0,1,2,3,4,5,6,7 python ./talas_vlm_embed/multi_gpu_v2.py
 
-# cd ./fai
+cd ./fai
 # ls -dt /mnt/local/aiskylimit_new_nothingnew_2/OPSD/outputs/fai_opsd_qwen3_4b_4gpu_train_seed42_*/
-# bash ./project_commands.sh --cat_last8 --model 4b
+bash ./project_commands.sh --cat_last8 --model 4b --cat-utility-aware
 
 # cd ./unified-ie
 # bash ./project_commands.sh
@@ -56,4 +56,4 @@ export NCCL_DEBUG=WARN
 
 # # cd ./na26
 # cd ./na26 && bash ./project_commands.sh
-cd ./na26 && bash ./info.sh
+# cd ./na26 && bash ./info.sh
