@@ -2,7 +2,7 @@
 # na26 gate-0 pilot: teacher sampling -> student SFT (2 families x 4 sources x 3 seeds) -> eval sampling -> metrics.
 # Shares GPUs with other users: every GPU step first waits for enough free memory and never touches other processes.
 set -uo pipefail
-source /mnt/local/uvenvs/na26/bin/activate
+source /mnt/local/uvenvs/na26b/bin/activate
 export HF_HUB_OFFLINE=1 TRANSFORMERS_OFFLINE=1 HF_DATASETS_OFFLINE=1 TOKENIZERS_PARALLELISM=false
 export VLLM_WORKER_MULTIPROC_METHOD=spawn
 cd "$(dirname "$0")"
@@ -44,7 +44,7 @@ step() {  # $1 gpu, $2 log name, rest = command; output to its own log, last lin
   CUDA_VISIBLE_DEVICES=$g "$@" > "$LOG/$name.log" 2>&1
   local rc=$?
   echo "[$(date -u +%H:%M:%S)] $name rc=$rc :: $(grep -E '^(gen|sft|metrics|prep):' "$LOG/$name.log" | tail -1)"
-  [ $rc -ne 0 ] && tail -5 "$LOG/$name.log"
+  [ $rc -ne 0 ] && { grep -E "Error|error:|ERROR|CUDA|out of memory|No such|not found|Exception" "$LOG/$name.log" | grep -vE "^\s*File " | tail -15; tail -3 "$LOG/$name.log"; }
   return $rc
 }
 

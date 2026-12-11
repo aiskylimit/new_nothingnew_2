@@ -1,5 +1,5 @@
-#2 -f-/mnt/local/aiskylimit_new_nothingnew_2/na26/logs/ +a
-#na26-log
+#i na26b.txt
+#na26-env
 #v2
 
 
