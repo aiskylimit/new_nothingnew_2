@@ -19,6 +19,7 @@ echo "na26 start $(date -u +%FT%TZ) gpus=$G1,$G2 minfree=${MINFREE}MiB vllm_mem=
 nvidia-smi --query-gpu=index,memory.used,memory.free,utilization.gpu --format=csv
 pip freeze > "$LOG/pip_freeze.txt" 2>/dev/null
 python -c "import sys, torch, vllm, transformers; print('env', sys.version.split()[0], 'torch', torch.__version__, 'cuda', torch.version.cuda, 'vllm', vllm.__version__, 'transformers', transformers.__version__)" || { echo "env broken"; exit 1; }
+python -c "import importlib.metadata as m; print('pkgs', *[f'{p}={m.version(p)}' for p in ('kernels','protobuf','sentencepiece','tokenizers')])" 2>&1 | tail -1
 miss=0
 for d in Qwen3-8B Olmo-3-7B-Instruct granite-3.3-8b-instruct Qwen3-1.7B-Base SmolLM2-1.7B deberta-v3-large deberta-v3-large-generation-similarity Qwen3-Embedding-0.6B all-mpnet-base-v2; do
   [ -f "$BASE/models/$d/config.json" ] || [ -f "$BASE/models/$d/tokenizer_config.json" ] || { echo "missing model $d"; ls "$BASE/models/$d" 2>&1 | head -3; miss=1; }
