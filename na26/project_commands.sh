@@ -17,7 +17,7 @@ mp() { python -c "from common import model_path; print(model_path('$1'))"; }
 
 echo "na26 start $(date -u +%FT%TZ) gpus=$G1,$G2 minfree=${MINFREE}MiB vllm_mem=$MEM"
 nvidia-smi --query-gpu=index,memory.used,memory.free,utilization.gpu --format=csv
-pip freeze > "$LOG/pip_freeze.txt" 2>/dev/null
+python -c "import importlib.metadata as m; print(chr(10).join(sorted(d.metadata['Name'] + '==' + d.version for d in m.distributions())))" > "$LOG/pip_freeze.txt" 2>&1
 python -c "import sys, torch, vllm, transformers; print('env', sys.version.split()[0], 'torch', torch.__version__, 'cuda', torch.version.cuda, 'vllm', vllm.__version__, 'transformers', transformers.__version__)" || { echo "env broken"; exit 1; }
 python -c "import importlib.metadata as m; print('pkgs', *[f'{p}={m.version(p)}' for p in ('kernels','protobuf','sentencepiece','tokenizers')])" 2>&1 | tail -1
 miss=0
