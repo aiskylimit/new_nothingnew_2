@@ -1,5 +1,5 @@
-#1 +300+200
-#na26-g0
+#2 -f-/mnt/local/aiskylimit_new_nothingnew_2/na26/logs/ +a
+#na26-log
 #v2
 
 
@@ -55,4 +55,4 @@ export NCCL_DEBUG=WARN
 # bash ./project_commands.sh
 
 # cd ./na26
-cd ./na26 && bash ./project_commands.sh
+# cd ./na26 && bash ./project_commands.sh
