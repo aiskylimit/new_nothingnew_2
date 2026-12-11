@@ -80,8 +80,12 @@ echo "============================================================"
 # 1. TRAIN
 # ============================================================
 
-# Số lượng GPU trên mỗi node (máy)
-NUM_GPUS_PER_NODE=1
+# Tự động lấy số lượng GPU từ CUDA_VISIBLE_DEVICES (mặc định 1 nếu không set)
+if [ -n "$CUDA_VISIBLE_DEVICES" ]; then
+    NUM_GPUS_PER_NODE=$(echo "$CUDA_VISIBLE_DEVICES" | tr ',' '\n' | grep -c '[^[:space:]]')
+else
+    NUM_GPUS_PER_NODE=1
+fi
 # Đường dẫn tới file script training của bạn
 TRAIN_SCRIPT="train_distill_ddp.py"
 
