@@ -169,11 +169,12 @@ T0=$(date +%s)
 stage() { echo; echo "==================== [$(date '+%F %T') | +$(( $(date +%s) - T0 ))s] $* ===================="; }
 
 sync_small_results() {
-    mkdir -p "${RUN_RESULTS_DIR}/phase1" "${RUN_RESULTS_DIR}/cache" "${RUN_RESULTS_DIR}/phase2"
+    mkdir -p "${RUN_RESULTS_DIR}/phase1" "${RUN_RESULTS_DIR}/cache" "${RUN_RESULTS_DIR}/phase2" "${RUN_RESULTS_DIR}/eval_summary"
     for f in log.txt train_metrics.jsonl val_metrics.jsonl val_scores.json time_estimate.json args.json; do
         [ -f "${P1_DIR}/${f}" ] && cp -f "${P1_DIR}/${f}" "${RUN_RESULTS_DIR}/phase1/${f}" || true
         [ -f "${P2_DIR}/${f}" ] && cp -f "${P2_DIR}/${f}" "${RUN_RESULTS_DIR}/phase2/${f}" || true
     done
+    [ -f "${SAVED_MODEL_DIR}/best/best_step.txt" ] && cp -f "${SAVED_MODEL_DIR}/best/best_step.txt" "${RUN_RESULTS_DIR}/phase2/best_step.txt" || true
     for f in manifest.json bridge_diagnostics.json selection.json phase1_step.txt; do
         [ -f "${CACHE}/${f}" ] && cp -f "${CACHE}/${f}" "${RUN_RESULTS_DIR}/cache/${f}" || true
     done
@@ -186,6 +187,11 @@ sync_small_results() {
             for vf in log.txt val_metrics.jsonl; do
                 [ -f "${d}/${vf}" ] && cp -f "${d}/${vf}" "${RUN_RESULTS_DIR}/cache/val/${cname}/${vf}" || true
             done
+        done
+    fi
+    if [ -n "${EVAL_SAVE_ROOT:-}" ] && [ -d "${EVAL_SAVE_ROOT}/_summary" ]; then
+        for sf in "${EVAL_SAVE_ROOT}/_summary"/*"${RUN_TAG}"*.txt; do
+            [ -f "${sf}" ] && cp -f "${sf}" "${RUN_RESULTS_DIR}/eval_summary/$(basename "${sf}")" || true
         done
     fi
 }
@@ -276,6 +282,68 @@ echo "Bridge: Subspace Sum lambdas=${SUM_LAMBDAS} | include_ties=${INCLUDE_TIES}
 echo "P2: full-param | batch=${BATCH} (${GPUS}x${MICRO_BS_P2}x${GRAD_ACC_P2}) | lr=${LR_P2} | epochs=${P2_EPOCHS} | beta=${RKL_BETA} (${RKL_SCHEDULE})"
 echo "Eval: suite=${EVAL_SUITE} | all_candidates=${EVAL_ALL_CANDIDATES} | all_sums=${EVAL_ALL_SUMS} | VLLM_WORKER_MULTIPROC_METHOD=${VLLM_WORKER_MULTIPROC_METHOD}"
 
+# Save complete self-contained run_config.json for reproducible analysis
+python - "${RUN_RESULTS_DIR}/run_config.json" <<PY
+import json, os, subprocess, sys
+def _git_rev():
+    try:
+        return subprocess.check_output(["git", "rev-parse", "--short", "HEAD"], stderr=subprocess.DEVNULL).decode().strip()
+    except Exception:
+        return None
+cfg = {
+    "run_name": "${RUN_NAME}",
+    "run_tag": "${RUN_TAG}",
+    "rel": "${REL}",
+    "preset": "${PRESET_FILE##*/}",
+    "family": "${FAMILY}",
+    "protocol": "${PROTOCOL}",
+    "git_rev": _git_rev(),
+    "gpus": int("${GPUS}"),
+    "seed": int("${SEED}"),
+    "batch": int("${BATCH}"),
+    "skip_phase1": "${SKIP_PHASE1:-0}" == "1",
+    "reuse_p1_run": "${REUSE_P1_RUN:-}",
+    "phase1": {
+        "freeze_base": "${P1_FREEZE_BASE}" == "1",
+        "K": int("${K}"),
+        "rank": int("${RANK}"),
+        "alpha": float("${ALPHA}"),
+        "dropout": float("${LORA_DROPOUT}"),
+        "init_scale": float("${INIT_SCALE}"),
+        "layers": "${LAYERS}",
+        "targets": "${TARGETS}",
+        "vocab_mode": "${VOCAB_MODE}",
+        "top_m": int("${TOP_M}"),
+        "jsd_scope": "${JSD_SCOPE}",
+        "gamma_max": float("${GAMMA_MAX}"),
+        "gamma_warmup_ratio": float("${GAMMA_WARMUP_RATIO}"),
+        "ortho_mode": "${ORTHO_MODE}",
+        "mu_ortho": float("${MU_ORTHO}"),
+        "lr": float("${LR_P1}"),
+        "epochs": int("${P1_EPOCHS}"),
+    },
+    "bridge": {
+        "sum_lambdas": "${SUM_LAMBDAS}",
+        "include_ties": "${INCLUDE_TIES}" == "1",
+        "ties_density": float("${TIES_DENSITY}"),
+        "ties_lambda": float("${TIES_LAMBDA}"),
+        "p2_init": "${P2_INIT}",
+        "p2_anchor": "${P2_ANCHOR}",
+    },
+    "phase2": {
+        "lr": float("${LR_P2}"),
+        "epochs": int("${P2_EPOCHS}"),
+        "rkl_beta": float("${RKL_BETA}"),
+        "rkl_schedule": "${RKL_SCHEDULE}",
+        "expert_temp": float("${EXPERT_TEMP}"),
+        "student_temp": float("${STUDENT_TEMP}"),
+    },
+}
+with open(sys.argv[1], "w", encoding="utf-8") as handle:
+    json.dump(cfg, handle, indent=2)
+    handle.write("\n")
+PY
+
 # ------------------------------------------------------------------ 0. verify & prepare offline assets
 stage "0/6 verify offline assets & prepare data (${FAMILY})"
 if [ "${FAMILY}" = "gpt2" ]; then
@@ -303,12 +371,86 @@ fi
 
 # ------------------------------------------------------------------ 1. phase 1 (BORD K Bi-Orthogonal LoRAs)
 SKIP_PHASE1="${SKIP_PHASE1:-0}"
+REUSE_P1_RUN="${REUSE_P1_RUN:-}"
 if [ "${SKIP_PHASE1}" = "1" ]; then
     stage "1-3/6 SKIP_PHASE1=1 (direct 1-phase baseline B1)"
     P2_MODEL="${STUDENT_INIT}"
     RKL_TARGET=""
     P2_ANCHOR="teacher"
 else
+    # Optional: reuse an identical completed Phase-1 + Bridge from a source run (e.g. A6/A7/B2 reusing MAIN)
+    if [ -n "${REUSE_P1_RUN}" ] && [ ! -f "${CACHE}/.merged" ]; then
+        if [ "${FAMILY}" = "gpt2" ]; then
+            SRC_REL="0.1B_1.5B#bord/${PROTOCOL}_${REUSE_P1_RUN}"
+            SRC_RUN_TAG="${PROTOCOL}_${REUSE_P1_RUN}"
+        else
+            SRC_REL="1.5B_7B#bord/${REUSE_P1_RUN}"
+            SRC_RUN_TAG="${REUSE_P1_RUN}"
+        fi
+        SRC_RUN_DIR="${TRAIN_ROOT}/${SRC_REL}"
+        if [ -f "${SRC_RUN_DIR}/phase1/.done" ] && [ -f "${SRC_RUN_DIR}/cache/.merged" ] && [ -f "${SRC_RUN_DIR}/cache/phase1_step.txt" ]; then
+            stage "1-2/6 reusing identical Phase-1 & Bridge cache from ${SRC_RUN_TAG}"
+            SRC_STEP=$(tr -d '[:space:]' < "${SRC_RUN_DIR}/cache/phase1_step.txt")
+            for f in log.txt train_metrics.jsonl val_metrics.jsonl val_scores.json time_estimate.json args.json; do
+                [ -f "${SRC_RUN_DIR}/phase1/${f}" ] && cp -f "${SRC_RUN_DIR}/phase1/${f}" "${P1_DIR}/${f}" || true
+            done
+            ln -sfn "${SRC_RUN_DIR}/phase1/${SRC_STEP}" "${P1_DIR}/${SRC_STEP}"
+            [ -d "${SRC_RUN_DIR}/phase1/final" ] && ln -sfn "${SRC_RUN_DIR}/phase1/final" "${P1_DIR}/final" || true
+            touch "${P1_DIR}/.done"
+
+            cp -f "${SRC_RUN_DIR}/cache/bridge_diagnostics.json" "${CACHE}/bridge_diagnostics.json"
+            cp -f "${SRC_RUN_DIR}/cache/phase1_step.txt" "${CACHE}/phase1_step.txt"
+            if [ -d "${SRC_RUN_DIR}/cache/val" ]; then
+                mkdir -p "${CACHE}/val"
+                cp -a "${SRC_RUN_DIR}/cache/val/." "${CACHE}/val/"
+            fi
+            python - "${SRC_RUN_DIR}/cache/manifest.json" "${CACHE}" "${P1_DIR}/${SRC_STEP}" <<'PY'
+import json, os, sys
+src_manifest, dst_cache, dst_p1_ckpt = sys.argv[1], os.path.abspath(sys.argv[2]), os.path.abspath(sys.argv[3])
+m = json.load(open(src_manifest, encoding="utf-8"))
+m["phase1_ckpt"] = dst_p1_ckpt
+m["bridge_diagnostics"] = os.path.join(dst_cache, "bridge_diagnostics.json")
+for sec in ("experts", "merged_sums"):
+    for name, info in m.get(sec, {}).items():
+        src_p = info["path"]
+        dst_p = os.path.join(dst_cache, name)
+        if os.path.islink(dst_p) or os.path.exists(dst_p):
+            if os.path.islink(dst_p):
+                os.unlink(dst_p)
+        if not os.path.exists(dst_p):
+            os.symlink(src_p, dst_p)
+        info["path"] = dst_p
+if "merged_ties" in m:
+    src_p = m["merged_ties"]["path"]
+    dst_p = os.path.join(dst_cache, "merged_ties")
+    if os.path.islink(dst_p):
+        os.unlink(dst_p)
+    if not os.path.exists(dst_p):
+        os.symlink(src_p, dst_p)
+    m["merged_ties"]["path"] = dst_p
+with open(os.path.join(dst_cache, "manifest.json"), "w", encoding="utf-8") as handle:
+    json.dump(m, handle, indent=2)
+    handle.write("\n")
+PY
+            touch "${CACHE}/.merged"
+            # Also copy cached GPT-2 eval summaries for identical Phase-1 candidates (Base/Experts/Sums/TIES)
+            if [ "${FAMILY}" = "gpt2" ] && [ -d "${EVAL_SAVE_ROOT}/_summary" ]; then
+                SRC_SUM_PREFIX="${SRC_REL//\//_}"
+                DST_SUM_PREFIX="${REL//\//_}"
+                for suffix in base_student cache_expert0 cache_expert1 cache_expert2 cache_merged_sum_invK cache_merged_sum_invSqrtK cache_merged_sum_0p8 cache_merged_sum_1p0 cache_merged_ties; do
+                    if [ -f "${EVAL_SAVE_ROOT}/_summary/${SRC_SUM_PREFIX}_${suffix}.txt" ] && [ ! -f "${EVAL_SAVE_ROOT}/_summary/${DST_SUM_PREFIX}_${suffix}.txt" ]; then
+                        cp -f "${EVAL_SAVE_ROOT}/_summary/${SRC_SUM_PREFIX}_${suffix}.txt" "${EVAL_SAVE_ROOT}/_summary/${DST_SUM_PREFIX}_${suffix}.txt"
+                    fi
+                    if [ -f "${RESULTS_ROOT}/${SRC_RUN_TAG}/logs/5_eval_${SRC_SUM_PREFIX}_${suffix}.log" ] && [ ! -f "${LOG_DIR}/5_eval_${DST_SUM_PREFIX}_${suffix}.log" ]; then
+                        cp -f "${RESULTS_ROOT}/${SRC_RUN_TAG}/logs/5_eval_${SRC_SUM_PREFIX}_${suffix}.log" "${LOG_DIR}/5_eval_${DST_SUM_PREFIX}_${suffix}.log"
+                    fi
+                done
+            fi
+        else
+            echo "[warn] REUSE_P1_RUN=${REUSE_P1_RUN} source not completed yet (${SRC_RUN_DIR}); running Phase 1 from scratch."
+        fi
+    fi
+
     if [ ! -f "${P1_DIR}/.done" ]; then
         stage "1/6 phase 1: BORD K=${K} Bi-Orthogonal LoRA experts (vocab=${VOCAB_MODE}, gamma=${GAMMA_MAX}, mu=${MU_ORTHO})"
         build_common_args "${LR_P1}" "${MICRO_BS_P1}" "${GRAD_ACC_P1}" "${WARMUP_RATIO_P1}"
@@ -497,8 +639,14 @@ else:
     REPORT_EXTRA=()
     [ -f "${CACHE}/bridge_diagnostics.json" ] && REPORT_EXTRA+=(--bridge-diagnostics "${CACHE}/bridge_diagnostics.json")
     [ -f "${CACHE}/selection.json" ] && REPORT_EXTRA+=(--selection-json "${CACHE}/selection.json")
+    [ -f "${CACHE}/phase1_step.txt" ] && REPORT_EXTRA+=(--phase1-step-file "${CACHE}/phase1_step.txt")
     [ -f "${P1_DIR}/train_metrics.jsonl" ] && REPORT_EXTRA+=(--phase1-metrics "${P1_DIR}/train_metrics.jsonl")
+    [ -f "${P1_DIR}/val_scores.json" ] && REPORT_EXTRA+=(--phase1-val-scores "${P1_DIR}/val_scores.json")
     [ -f "${P2_DIR}/train_metrics.jsonl" ] && REPORT_EXTRA+=(--phase2-metrics "${P2_DIR}/train_metrics.jsonl")
+    [ -f "${P2_DIR}/val_scores.json" ] && REPORT_EXTRA+=(--phase2-val-scores "${P2_DIR}/val_scores.json")
+    [ -n "${P2_BEST:-}" ] && REPORT_EXTRA+=(--phase2-best-step "${P2_BEST}")
+    [ -d "${LOG_DIR}" ] && REPORT_EXTRA+=(--eval-logs-dir "${LOG_DIR}")
+    [ -f "${RUN_RESULTS_DIR}/run_config.json" ] && REPORT_EXTRA+=(--run-config "${RUN_RESULTS_DIR}/run_config.json")
 
     python tools/bord_report.py \
         --protocol "${PROTOCOL}" \

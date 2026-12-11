@@ -1,0 +1,430 @@
+{
+  "protocol": "B",
+  "reference": "WASD Table 3",
+  "paper": {
+    "GKD": [
+      23.86,
+      11.21,
+      14.63,
+      19.43,
+      22.28
+    ],
+    "TAID": [
+      25.44,
+      12.55,
+      16.65,
+      24.45,
+      26.7
+    ],
+    "DistiLLM (SKL)": [
+      25.39,
+      12.42,
+      16.21,
+      25.13,
+      26.94
+    ],
+    "DistiLLM (SRKL)": [
+      25.1,
+      12.01,
+      17.4,
+      25.39,
+      26.4
+    ],
+    "ABKD": [
+      26.15,
+      12.56,
+      17.24,
+      27.07,
+      29.03
+    ],
+    "CSD": [
+      25.91,
+      12.97,
+      16.8,
+      26.9,
+      28.51
+    ],
+    "AMiD": [
+      26.39,
+      14.18,
+      16.81,
+      29.11,
+      30.78
+    ],
+    "WASD": [
+      27.07,
+      14.34,
+      17.25,
+      29.6,
+      31.86
+    ]
+  },
+  "teacher_paper": [
+    26.93,
+    14.77,
+    16.43,
+    27.19,
+    31.43
+  ],
+  "runs": [
+    {
+      "label": "Base Student (gpt2-base)",
+      "role": "base",
+      "summary": "/mnt/local/aiskylimit_new_nothingnew_2/BORD/results/gpt2/eval_main/_summary/0.1B_1.5B#bord_B_bord_abl_B2_p2_anchor_teacher_base_student.txt",
+      "mean": [
+        18.4,
+        9.15,
+        11.58,
+        14.84,
+        18.23
+      ],
+      "std": [
+        0.79,
+        0.65,
+        0.55,
+        3.41,
+        2.05
+      ],
+      "avg": 14.44
+    },
+    {
+      "label": "Phase-1 Expert 0",
+      "role": "expert",
+      "summary": "/mnt/local/aiskylimit_new_nothingnew_2/BORD/results/gpt2/eval_main/_summary/0.1B_1.5B#bord_B_bord_abl_B2_p2_anchor_teacher_cache_expert0.txt",
+      "mean": [
+        23.86,
+        11.96,
+        13.96,
+        25.54,
+        26.11
+      ],
+      "std": [
+        0.1,
+        0.37,
+        0.41,
+        1.31,
+        0.42
+      ],
+      "avg": 20.286
+    },
+    {
+      "label": "Phase-1 Expert 1",
+      "role": "expert",
+      "summary": "/mnt/local/aiskylimit_new_nothingnew_2/BORD/results/gpt2/eval_main/_summary/0.1B_1.5B#bord_B_bord_abl_B2_p2_anchor_teacher_cache_expert1.txt",
+      "mean": [
+        23.85,
+        12.26,
+        14.13,
+        25.99,
+        26.66
+      ],
+      "std": [
+        0.32,
+        0.39,
+        0.42,
+        1.37,
+        0.53
+      ],
+      "avg": 20.578
+    },
+    {
+      "label": "Phase-1 Expert 2",
+      "role": "expert",
+      "summary": "/mnt/local/aiskylimit_new_nothingnew_2/BORD/results/gpt2/eval_main/_summary/0.1B_1.5B#bord_B_bord_abl_B2_p2_anchor_teacher_cache_expert2.txt",
+      "mean": [
+        23.6,
+        11.96,
+        13.86,
+        25.19,
+        26.51
+      ],
+      "std": [
+        0.3,
+        0.16,
+        0.31,
+        1.64,
+        0.36
+      ],
+      "avg": 20.224
+    },
+    {
+      "label": "Phase-1 Merged Subspace Sum (best lam*=0.333333)",
+      "role": "merged_sum_best",
+      "summary": "/mnt/local/aiskylimit_new_nothingnew_2/BORD/results/gpt2/eval_main/_summary/0.1B_1.5B#bord_B_bord_abl_B2_p2_anchor_teacher_cache_merged_sum_invK.txt",
+      "mean": [
+        23.83,
+        12.1,
+        13.82,
+        25.71,
+        26.52
+      ],
+      "std": [
+        0.17,
+        0.14,
+        0.49,
+        1.5,
+        0.45
+      ],
+      "avg": 20.396
+    },
+    {
+      "label": "Phase-1 Merged (TIES)",
+      "role": "merged_ties",
+      "summary": "/mnt/local/aiskylimit_new_nothingnew_2/BORD/results/gpt2/eval_main/_summary/0.1B_1.5B#bord_B_bord_abl_B2_p2_anchor_teacher_cache_merged_ties.txt",
+      "mean": [
+        23.83,
+        12.2,
+        14.11,
+        25.68,
+        26.68
+      ],
+      "std": [
+        0.24,
+        0.18,
+        0.46,
+        1.44,
+        0.45
+      ],
+      "avg": 20.5
+    },
+    {
+      "label": "Phase-2 Final (B_bord_abl_B2_p2_anchor_teacher)",
+      "role": "final",
+      "summary": "/mnt/local/aiskylimit_new_nothingnew_2/BORD/results/gpt2/eval_main/_summary/0.1B_1.5B#bord_B_bord_abl_B2_p2_anchor_teacher_phase2#4998.txt",
+      "mean": [
+        22.99,
+        11.18,
+        14.68,
+        20.5,
+        24.16
+      ],
+      "std": [
+        0.45,
+        0.2,
+        0.43,
+        1.4,
+        0.34
+      ],
+      "avg": 18.702
+    }
+  ],
+  "gain_breakdown": {
+    "experts_mean_avg_rougeL": 20.3627,
+    "experts_best_label": "Phase-1 Expert 1",
+    "experts_best_avg_rougeL": 20.578,
+    "experts_spread_avg_rougeL": 0.354,
+    "delta_phase1_mean_vs_base": 5.9227,
+    "delta_phase1_best_vs_base": 6.138,
+    "delta_subspace_sum_vs_mean_expert": 0.0333,
+    "delta_subspace_sum_vs_best_expert": -0.182,
+    "delta_subspace_sum_vs_ties": -0.104,
+    "delta_phase2_refine_vs_subspace_sum": -1.694,
+    "delta_total_final_vs_base": 4.262
+  },
+  "theorem_verdicts": [
+    {
+      "check": "Theorem 4.3 (Anti-Tail Bound)",
+      "status": "WARN",
+      "detail": "q_rest_mean=0.0787 vs p_rest=0.0020; q_rest_max=0.1151 vs bound=0.0020; rkl_expert_gap=0.0894"
+    },
+    {
+      "check": "Theorem 4.1 & Prop 4.5 (Mode Splitting)",
+      "status": "PASS",
+      "detail": "jsd_top=0.08844, entropy_gain=0.11595, gamma=0.500"
+    },
+    {
+      "check": "Theorem 4.6 (Bi-Orthogonal Merge)",
+      "status": "WARN",
+      "detail": "a_ortho=0.00764, b_ortho=0.12709, pythagoras_ratio=1.6072 (ideal ~1.0), svd_rank_retention=0.3957"
+    },
+    {
+      "check": "Bridge Merge Quality (No Loss Barrier)",
+      "status": "PASS",
+      "detail": "SubspaceSum - Mean(Experts) = +0.03, vs_TIES=-0.10"
+    },
+    {
+      "check": "Prop 4.7 (Phase-2 Group-Mixture Consolidation)",
+      "status": "WARN",
+      "detail": "Phase2 - SubspaceSum = -1.69, Total_vs_Base=+4.26"
+    }
+  ],
+  "bridge_diagnostics": {
+    "num_experts": 3,
+    "num_hooked_modules": 24,
+    "base_hooked_frobenius_norm": 892.64659,
+    "a_ortho_mean": 0.007645,
+    "b_ortho_mean": 0.127092,
+    "bi_ortho_total": 0.134737,
+    "pythagoras_norm_ratio": 1.607213,
+    "svd_effective_rank_retention": 0.395695,
+    "expert_norms": [
+      15.403065,
+      16.705288,
+      15.000982
+    ],
+    "expert_rel_norms": [
+      0.017256,
+      0.018714,
+      0.016805
+    ],
+    "sum_frobenius_norm": 34.518234,
+    "sum_rel_norm": 0.03867,
+    "pairwise_cosine_global": [
+      [
+        1.003759,
+        0.322621,
+        0.299986
+      ],
+      [
+        0.322621,
+        1.003433,
+        0.294708
+      ],
+      [
+        0.299986,
+        0.294708,
+        1.003994
+      ]
+    ],
+    "mean_pairwise_cosine_global": 0.305772,
+    "cos_sum_vs_experts": [
+      0.73535,
+      0.758641,
+      0.713758
+    ],
+    "per_layer": {
+      "6": {
+        "expert_norms": [
+          5.405451,
+          5.707061,
+          5.482737
+        ],
+        "pythagoras_norm_ratio": 1.409537,
+        "mean_pairwise_cosine": 0.205013
+      },
+      "7": {
+        "expert_norms": [
+          4.808906,
+          4.969224,
+          4.787045
+        ],
+        "pythagoras_norm_ratio": 1.24803,
+        "mean_pairwise_cosine": 0.124141
+      },
+      "8": {
+        "expert_norms": [
+          5.353985,
+          5.602304,
+          5.319865
+        ],
+        "pythagoras_norm_ratio": 1.361919,
+        "mean_pairwise_cosine": 0.181148
+      },
+      "9": {
+        "expert_norms": [
+          5.231144,
+          5.699939,
+          5.326793
+        ],
+        "pythagoras_norm_ratio": 1.354426,
+        "mean_pairwise_cosine": 0.17757
+      },
+      "10": {
+        "expert_norms": [
+          6.164069,
+          6.535711,
+          6.243923
+        ],
+        "pythagoras_norm_ratio": 1.54124,
+        "mean_pairwise_cosine": 0.271043
+      },
+      "11": {
+        "expert_norms": [
+          9.594158,
+          10.792802,
+          8.807573
+        ],
+        "pythagoras_norm_ratio": 1.939441,
+        "mean_pairwise_cosine": 0.474484
+      }
+    },
+    "merged_ties_norm": 14.932925,
+    "merged_ties_rel_norm": 0.016729,
+    "cos_ties_vs_experts": [
+      0.622707,
+      0.654906,
+      0.604682
+    ],
+    "ties_stats": {
+      "sign_conflict_fraction_before_trim": 0.671103,
+      "sign_conflict_fraction_after_trim_on_active": 0.265469,
+      "active_union_fraction_after_trim": 0.829156,
+      "num_experts": 3,
+      "total_task_vector_params": 42467328
+    },
+    "elapsed_sec": 17.58
+  },
+  "selection": {
+    "metric": "rougeL",
+    "scores": {
+      "expert0": 26.5261,
+      "expert1": 26.2054,
+      "expert2": 26.296,
+      "merged_sum_invK": 26.2186,
+      "merged_sum_invSqrtK": 24.3747,
+      "merged_sum_0p8": 15.0439,
+      "merged_sum_1p0": 8.1267,
+      "merged_ties": 26.5579
+    },
+    "best_expert": "expert0",
+    "best_expert_path": "/mnt/local/aiskylimit_new_nothingnew_2/bord/results/gpt2/train/0.1B_1.5B#bord/B_bord_abl_B2_p2_anchor_teacher/cache/expert0",
+    "best_sum": "merged_sum_invK",
+    "best_sum_lambda": 0.333333,
+    "best_sum_path": "/mnt/local/aiskylimit_new_nothingnew_2/bord/results/gpt2/train/0.1B_1.5B#bord/B_bord_abl_B2_p2_anchor_teacher/cache/merged_sum_invK",
+    "student_init": "sum",
+    "student_init_name": "merged_sum_invK",
+    "student_init_path": "/mnt/local/aiskylimit_new_nothingnew_2/bord/results/gpt2/train/0.1B_1.5B#bord/B_bord_abl_B2_p2_anchor_teacher/cache/merged_sum_invK",
+    "p2_anchor": "teacher",
+    "rkl_target_name": "teacher",
+    "rkl_target_path": "",
+    "dev_summary": {
+      "experts_mean": 26.3425,
+      "experts_best": 26.5261,
+      "experts_spread": 0.3207,
+      "best_sum_score": 26.2186,
+      "delta_best_sum_vs_mean_expert": -0.1239,
+      "delta_best_sum_vs_ties": -0.3393
+    }
+  },
+  "phase1_tail_metrics": {
+    "num_logged_steps": 446,
+    "tail_window": 20,
+    "l_group_rkl": 3.994213,
+    "l_rkl": 4.038432,
+    "jsd_top": 0.088438,
+    "gamma": 0.5,
+    "r_bi_ortho": 0.09362,
+    "a_ortho": 0.012203,
+    "b_ortho": 0.081417,
+    "q_rest_mean": 0.078687,
+    "q_rest_max": 0.11514,
+    "p_rest_mean": 0.002008,
+    "rkl_expert_min": 3.99344,
+    "rkl_expert_max": 4.082839,
+    "rkl_expert_gap": 0.089399,
+    "entropy_gain": 0.115945,
+    "student_entropy": 0.742474,
+    "teacher_entropy": 0.146917,
+    "lora_delta_rms": 0.004004
+  },
+  "phase2_tail_metrics": {
+    "num_logged_steps": 1785,
+    "tail_window": 20,
+    "student_entropy": 1.317011,
+    "teacher_entropy": 0.015334,
+    "fkl_teacher": 1.351402,
+    "rkl_anchor": 4.117225,
+    "rkl_teacher": 4.117225,
+    "beta": 0.002836
+  }
+}
