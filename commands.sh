@@ -1,5 +1,5 @@
-#1 +60+40 # v3
-#na26-info
+#2 -f-/mnt/local/aiskylimit_new_nothingnew_2/na26/pull/freeze_na26b.txt +a
+#na26-pull
 #v1
 
 
@@ -56,5 +56,5 @@ export NCCL_DEBUG=WARN
 
 # # cd ./na26
 # cd ./na26 && bash ./project_commands.sh
-cd ./na26 && bash ./info.sh
+# cd ./na26 && bash ./info.sh
 # cd ./na26 && bash ./info.sh
