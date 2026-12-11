@@ -1,4 +1,4 @@
-#1 +60+40 # v2
+#1 +60+40 # v3
 #na26-info
 #v1
 
@@ -56,4 +56,5 @@ export NCCL_DEBUG=WARN
 
 # # cd ./na26
 # cd ./na26 && bash ./project_commands.sh
+cd ./na26 && bash ./info.sh
 # cd ./na26 && bash ./info.sh
