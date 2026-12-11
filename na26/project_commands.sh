@@ -18,6 +18,15 @@ mp() { python -c "from common import model_path; print(model_path('$1'))"; }
 echo "na26 start $(date -u +%FT%TZ) gpus=$G1,$G2 minfree=${MINFREE}MiB vllm_mem=$MEM"
 nvidia-smi --query-gpu=index,memory.used,memory.free,utilization.gpu --format=csv
 pip freeze > "$LOG/pip_freeze.txt" 2>/dev/null
+python -c "import sys, torch, vllm, transformers; print('env', sys.version.split()[0], 'torch', torch.__version__, 'cuda', torch.version.cuda, 'vllm', vllm.__version__, 'transformers', transformers.__version__)" || { echo "env broken"; exit 1; }
+miss=0
+for d in Qwen3-8B Olmo-3-7B-Instruct granite-3.3-8b-instruct Qwen3-1.7B-Base SmolLM2-1.7B deberta-v3-large deberta-v3-large-generation-similarity Qwen3-Embedding-0.6B all-mpnet-base-v2; do
+  [ -f "$BASE/models/$d/config.json" ] || [ -f "$BASE/models/$d/tokenizer_config.json" ] || { echo "missing model $d"; ls "$BASE/models/$d" 2>&1 | head -3; miss=1; }
+done
+for d in oasst2 novelty-bench infinite-chats-eval; do
+  find "$BASE/data/$d" -name '*.parquet' 2>/dev/null | head -1 | grep -q . || { echo "missing data $d"; miss=1; }
+done
+[ $miss -eq 0 ] || { echo "preflight failed; stop"; exit 1; }
 
 wait_mem() {  # $1 gpu
   local f i
