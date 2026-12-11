@@ -1,4 +1,4 @@
-#1 +50
+#3
 #opsd8b-seed44
 #v1
 
@@ -45,8 +45,8 @@ export NCCL_DEBUG=WARN
 # cd ./MRL-text
 # bash ./project_commands.sh
 
-cd ./opsd
-bash ./project_commands.sh
+# cd ./opsd
+# bash ./project_commands.sh
 
 # cd ./adfp
 # bash ./project_commands.sh
