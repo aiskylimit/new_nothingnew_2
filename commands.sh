@@ -1,5 +1,5 @@
-#2 -0-10 +a
-#opsd8b-seed43
+#1 +120
+#BORD
 #v2
 
 # kill -9 780730 780731
@@ -30,8 +30,8 @@ export NCCL_DEBUG=WARN
 # python json_filter.py ./MMEB-eval_outputs ./MMEB-evaloutputs-json --overwrite
 # bash ./project_commands.sh
 
-# cd ./BORD
-# OS_VDKL_GPU_IDS=6,7 bash ./project_commands.sh
+cd ./BORD
+OS_VDKL_GPU_IDS=6,7 bash ./project_commands.sh
 # bash ./project_commands_qwen_coder.sh
 
 # cd ./OS_VDKL
