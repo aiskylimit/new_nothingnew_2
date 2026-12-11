@@ -9,6 +9,8 @@ Joint objective over encoder parameters theta and Flag basis U:
 where L_reg is either:
   - `rsd` (default): Cross-Dimensional Relational Self-Distillation (KL from stop_grad(S_full)
     to each truncated prefix S_{m_k} with softmax temperature `rsd_temp`),
+  - `rsd_scaled`: Temperature-normalized RSD: (tau_d / tau)^2 * KL(P_full(tau_d) || P_k(tau_d)),
+    decoupling softness tau_d from gradient magnitude so lambda_rsd stays fixed (e.g. 1.0),
   - `rsd_jsd`: Full-row Jensen-Shannon Divergence variant of RSD (bounded, symmetric),
   - `cka`: Centered Kernel Alignment (1 - Linear CKA on cross-similarity & query Gram matrices,
     zero temperature hyperparameter),
@@ -37,7 +39,7 @@ VALID_U_INITS = ("random", "cayley", "identity")
 VALID_U_SCHEDULERS = ("constant", "cosine", "coupled")
 VALID_U_OPTIMIZERS = ("rms_momentum", "sgd")
 VALID_RETRACTIONS = ("newton_schulz", "eigh")
-VALID_REG_TYPES = ("rsd", "rsd_jsd", "cka", "nrsd", "nrsd_gram", "ausd")
+VALID_REG_TYPES = ("rsd", "rsd_scaled", "rsd_jsd", "cka", "nrsd", "nrsd_gram", "ausd")
 
 
 @contextmanager
@@ -347,13 +349,14 @@ class FlagMRL3Basis(nn.Module):
             logs: Dict[str, torch.Tensor] = {}
 
             use_rsd = self.reg_type == "rsd" and self.lambda_rsd > 0.0 and len(self.prefix_dims) > 0
+            use_rsd_scaled = self.reg_type == "rsd_scaled" and self.lambda_rsd > 0.0 and len(self.prefix_dims) > 0
             use_rsd_jsd = self.reg_type == "rsd_jsd" and self.lambda_rsd > 0.0 and len(self.prefix_dims) > 0
             use_cka = self.reg_type == "cka" and self.lambda_rsd > 0.0 and len(self.prefix_dims) > 0
             use_nrsd = self.reg_type == "nrsd" and self.lambda_rsd > 0.0 and len(self.prefix_dims) > 0
             use_nrsd_gram = self.reg_type == "nrsd_gram" and self.lambda_rsd > 0.0 and len(self.prefix_dims) > 0
             use_ausd = self.reg_type == "ausd" and self.lambda_ausd > 0.0 and len(self.prefix_dims) > 0
             use_energy = self.lambda_energy > 0.0 and len(self.prefix_dims) > 0
-            collect_cos = use_rsd or use_rsd_jsd or use_cka or use_nrsd or use_nrsd_gram or use_ausd
+            collect_cos = use_rsd or use_rsd_scaled or use_rsd_jsd or use_cka or use_nrsd or use_nrsd_gram or use_ausd
             collect_qq = use_nrsd_gram or use_cka
             prefix_cos_list: List[torch.Tensor] = []
             cos_full: Optional[torch.Tensor] = None
@@ -414,6 +417,17 @@ class FlagMRL3Basis(nn.Module):
                         for cos_m in prefix_cos_list
                     ]
                     loss_reg = torch.stack(reg_terms).mean()
+                    loss_total = loss_nce_total + self.lambda_rsd * loss_reg
+                elif use_rsd_scaled:
+                    inv_td = 1.0 / self.rsd_temp
+                    temp_scale = (self.rsd_temp / self.tau) ** 2
+                    with torch.no_grad():
+                        p_teacher = F.softmax(cos_teacher * inv_td, dim=-1)
+                    reg_terms = [
+                        F.kl_div(F.log_softmax(cos_m * inv_td, dim=-1), p_teacher, reduction="batchmean")
+                        for cos_m in prefix_cos_list
+                    ]
+                    loss_reg = temp_scale * torch.stack(reg_terms).mean()
                     loss_total = loss_nce_total + self.lambda_rsd * loss_reg
                 elif use_rsd_jsd:
                     inv_td = 1.0 / self.rsd_temp

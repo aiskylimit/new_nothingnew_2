@@ -495,9 +495,9 @@ def parse_args(argv=None):
     # Flag-Manifold Riemannian optimization: L_NCE + RSD or AUSD regularizer
     parser.add_argument("--lr_u", type=float, default=0.05, help="Step size for basis U")
     parser.add_argument("--u_optimizer", choices=list(VALID_U_OPTIMIZERS), default="rms_momentum", help="Basis update rule: rms_momentum or plain Riemannian sgd")
-    parser.add_argument("--reg_type", choices=list(VALID_REG_TYPES), default="rsd", help="Regularizer type: rsd (KL), rsd_jsd (JSD), cka (Linear CKA), nrsd (off-diag KL), nrsd_gram (NRSD + query Gram KL), or ausd (joint MSE)")
-    parser.add_argument("--lambda_rsd", type=float, default=4.0, help="Weight on RSD/RSD-JSD/CKA/NRSD/NRSD-Gram loss (0 disables)")
-    parser.add_argument("--rsd_temp", type=float, default=0.1, help="Softmax temperature for rsd/rsd_jsd/nrsd/nrsd_gram")
+    parser.add_argument("--reg_type", choices=list(VALID_REG_TYPES), default="rsd", help="Regularizer type: rsd (KL), rsd_scaled ((tau_d/tau)^2 KL), rsd_jsd (JSD), cka (Linear CKA), nrsd (off-diag KL), nrsd_gram (NRSD + query Gram KL), or ausd (joint MSE)")
+    parser.add_argument("--lambda_rsd", type=float, default=4.0, help="Weight on RSD/RSD-scaled/RSD-JSD/CKA/NRSD/NRSD-Gram loss (0 disables)")
+    parser.add_argument("--rsd_temp", type=float, default=0.1, help="Softmax temperature for rsd/rsd_scaled/rsd_jsd/nrsd/nrsd_gram")
     parser.add_argument("--lambda_ausd", type=float, default=0.0, help="Weight on AUSD loss when --reg_type=ausd (0 disables)")
     parser.add_argument("--lambda_energy", type=float, default=0.0, help="Weight on stop-grad Flag-PCA energy concentration on U (0 disables)")
     parser.add_argument("--beta1_u", type=float, default=0.9, help="First-moment decay for Riemannian momentum")
