@@ -15,3 +15,4 @@ pyyaml==6.0.3
 tqdm==4.70.0
 sentencepiece
 protobuf>=7.36
+kernels>=0.12.0,<0.13
