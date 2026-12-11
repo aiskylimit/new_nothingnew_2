@@ -67,6 +67,10 @@ class CustomScriptArguments(ScriptArguments):
             "aliases": ["-cat-supress"],
         },
     )
+    cat_utility_aware: bool = field(
+        default=False,
+        metadata={"help": "Allocate the CAT budget greedily by each donor's expected grounding gain."},
+    )
     presence_penalty: float = field(
         default=0.0,
         metadata={
@@ -135,7 +139,7 @@ if __name__ == "__main__":
         raise ValueError("Choose only one of --cat_last4, --cat_last8 and --cat_full_layer.")
     script_args.cat = any((
         script_args.cat, script_args.cat_last4, script_args.cat_last8, script_args.cat_full_layer,
-        script_args.cat_suppress,
+        script_args.cat_suppress, script_args.cat_utility_aware,
     ))
     if script_args.cat and script_args.fai_last4:
         raise ValueError("--cat and --fai_last4 cannot be used together.")
@@ -267,6 +271,8 @@ if __name__ == "__main__":
         method = "FAI"
         if script_args.cat:
             name = "CAT-Suppress" if script_args.cat_suppress else "CAT"
+            if script_args.cat_utility_aware:
+                name += " Utility-Aware"
             method = f"{name} (intra-reference, beta=1, rho={CAT_RHO})"
         print(f"Teacher {method} enabled (donor lambda={script_args.fai_lambda}, "
               f"fai_last4={script_args.fai_last4}).", flush=True)
@@ -295,6 +301,7 @@ if __name__ == "__main__":
         cat_last8=script_args.cat_last8,
         cat_full_layer=script_args.cat_full_layer,
         cat_suppress=script_args.cat_suppress,
+        cat_utility_aware=script_args.cat_utility_aware,
     )
 
     if trainer.is_world_process_zero():

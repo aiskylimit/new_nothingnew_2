@@ -2,16 +2,17 @@
 set -e
 
 usage() {
-    echo "Usage: bash $0 [--cat|--cat_last4|--cat_last8|--cat_full_layer|--fai_last4] [--cat-suppress] [--model 1.7b|4b] [training-output-dir]"
+    echo "Usage: bash $0 [--cat|--cat_last4|--cat_last8|--cat_full_layer|--fai_last4] [--cat-suppress] [--cat-utility-aware] [--model 1.7b|4b|8b] [training-output-dir]"
     echo "No argument: train FAI-OPSD Qwen3-4B (seed 42, lambda 5 by default), then evaluate."
     echo "Use --cat for CAT v2 transport (lambda 1 by default, training only)."
     echo "Use --cat_last4 to apply CAT v2 only in the teacher's final four layers (lambda 5 by default)."
     echo "Use --cat_last8 to apply CAT v2 only in the teacher's final eight layers (lambda 5 by default)."
     echo "Use --cat_full_layer for CAT v2 across the teacher (layer 1 initializes donors; lambda 5 by default)."
     echo "Use --cat-suppress (alias -cat-supress) to drop CAT donor mass without renormalizing. Pairs with CAT layer flags."
+    echo "Use --cat-utility-aware to spend the CAT budget on donors in descending expected grounding gain."
     echo "Use --fai_last4 to apply FAI only in the teacher's final four layers (lambda 5 by default, training only)."
     echo "Pass the directory printed as 'Training output:' to evaluate an existing run only."
-    echo "Training and each evaluation use GPUs 0,1."
+    echo "Training and each evaluation use GPUs 2,3."
 }
 
 export CAT=0
@@ -19,6 +20,7 @@ export CAT_LAST4=0
 export CAT_LAST8=0
 export CAT_FULL_LAYER=0
 export CAT_SUPPRESS=0
+export CAT_UTILITY_AWARE=0
 export FAI_LAST4="${FAI_LAST4:-0}"
 model_size=""
 existing_run=""
@@ -30,11 +32,12 @@ while (( $# )); do
         --cat_last8) export CAT=1 CAT_LAST8=1 ;;
         --cat_full_layer) export CAT=1 CAT_FULL_LAYER=1 ;;
         --cat-suppress|--cat_suppress|-cat-supress) export CAT=1 CAT_SUPPRESS=1 ;;
+        --cat-utility-aware|--cat_utility_aware) export CAT=1 CAT_UTILITY_AWARE=1 ;;
         --fai_last4) export FAI_LAST4=1 ;;
         --model)
             case "${2:-}" in
-                1.7b|4b) model_size="$2"; shift ;;
-                *) echo "--model requires 1.7b or 4b." >&2; exit 2 ;;
+                1.7b|4b|8b) model_size="$2"; shift ;;
+                *) echo "--model requires 1.7b, 4b, or 8b." >&2; exit 2 ;;
             esac
             ;;
         -*) usage >&2; exit 2 ;;
@@ -63,11 +66,13 @@ if [[ -n "${existing_run}" ]]; then
         exit 2
     fi
     if [[ -z "${model_size}" ]]; then
-        if [[ -d "${existing_run}/opsd/opsd_qwen3_1.7b_paper" ]]; then
-            model_size=1.7b
-        else
-            model_size=4b
-        fi
+        for candidate in 1.7b 4b 8b; do
+            if [[ -d "${existing_run}/opsd/opsd_qwen3_${candidate}_paper" ]]; then
+                model_size="${candidate}"
+                break
+            fi
+        done
+        model_size="${model_size:-4b}"
     fi
     if [[ ! -d "${existing_run}/opsd/opsd_qwen3_${model_size}_paper" ]]; then
         echo "Expected ${existing_run}/opsd/opsd_qwen3_${model_size}_paper." >&2
@@ -86,7 +91,7 @@ export MODEL_ROOT="${BASE_DIR}/models"
 export PREPARED_DATA_ROOT="${BASE_DIR}/data/processed"
 export HF_HOME="${BASE_DIR}/.cache/huggingface"
 
-export CUDA_VISIBLE_DEVICES="0,1"
+export CUDA_VISIBLE_DEVICES="2,3"
 export EVAL_TENSOR_PARALLEL_SIZE=2
 export GPU_MEMORY_UTILIZATION=0.9
 EVAL_BENCHMARKS=(aime25 aime26 hmmt25)
@@ -106,7 +111,6 @@ export OVERWRITE_EVAL=0
 
 if [[ -z "${existing_run}" ]]; then
     export SEED=42
-    if [[ "${CAT_LAST8}" == 1 ]]; then export SEED=44; fi
     export NUM_PROCESSES=2
     export PER_DEVICE_BATCH_4B=8
     export GRADIENT_ACCUMULATION_4B=2
@@ -118,6 +122,7 @@ if [[ -z "${existing_run}" ]]; then
     if [[ "${CAT_LAST4}" == 1 ]]; then method_tag=cat_v2_last4; default_lambda=5.0; fi
     if [[ "${CAT_LAST8}" == 1 ]]; then method_tag=cat_v2_last8; default_lambda=5.0; fi
     if [[ "${CAT_FULL_LAYER}" == 1 ]]; then method_tag=cat_v2_full_layer; default_lambda=5.0; fi
+    if [[ "${CAT_UTILITY_AWARE}" == 1 ]]; then method_tag="${method_tag}_utility_aware"; fi
     if [[ "${CAT_SUPPRESS}" == 1 ]]; then method_tag="${method_tag}_suppress"; fi
     if [[ "${FAI_LAST4}" == 1 ]]; then method_tag=fai_last4; fi
     export FAI_LAMBDA="${FAI_LAMBDA:-${default_lambda}}"

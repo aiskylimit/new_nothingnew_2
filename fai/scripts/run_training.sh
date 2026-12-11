@@ -189,6 +189,9 @@ case "${METHOD}" in
         if [[ "${CAT_SUPPRESS:-0}" == "1" ]]; then
             METHOD_ARGS+=(--cat_suppress)
         fi
+        if [[ "${CAT_UTILITY_AWARE:-0}" == "1" ]]; then
+            METHOD_ARGS+=(--cat_utility_aware)
+        fi
         if [[ "${FAI_LAST4:-0}" == "1" ]]; then
             METHOD_ARGS+=(--fai_last4)
         fi

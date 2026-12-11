@@ -136,12 +136,14 @@ class OPSDTrainer(SFTTrainer):
         cat_last8: bool = False,
         cat_full_layer: bool = False,
         cat_suppress: bool = False,
+        cat_utility_aware: bool = False,
     ):
         if sum((cat_last4, cat_last8, cat_full_layer)) > 1:
             raise ValueError("Choose only one of --cat_last4, --cat_last8 and --cat_full_layer.")
-        cat = cat or cat_last4 or cat_last8 or cat_full_layer or cat_suppress
+        cat = cat or cat_last4 or cat_last8 or cat_full_layer or cat_suppress or cat_utility_aware
         self.cat_full_layer = cat_full_layer
         self.cat_suppress = cat_suppress
+        self.cat_utility_aware = cat_utility_aware
         self.cat_last_layers = 8 if cat_last8 else 4 if cat_last4 else 0
         if fai_lambda is None:
             fai_lambda = 1.0 if cat and not (self.cat_last_layers or cat_full_layer) else 5.0
@@ -734,6 +736,7 @@ class OPSDTrainer(SFTTrainer):
                 fai_last4=self.fai_last4,
                 cat_last_layers=self.cat_last_layers,
                 cat_suppress=self.cat_suppress,
+                cat_utility_aware=self.cat_utility_aware,
             ) as fai_stats:
                 outputs_teacher = model(
                     input_ids=inputs["teacher_input_ids"],
@@ -1532,7 +1535,8 @@ class OPSDTrainer(SFTTrainer):
         serializer = serialize_cat_stats if self.cat else serialize_stats
         if self.cat:
             record = serializer(stats, self.state.global_step, self.fai_lambda, cat_last_layers=self.cat_last_layers,
-                                cat_full_layer=self.cat_full_layer, cat_suppress=self.cat_suppress)
+                                cat_full_layer=self.cat_full_layer, cat_suppress=self.cat_suppress,
+                                cat_utility_aware=self.cat_utility_aware)
         else:
             record = serializer(stats, self.state.global_step, self.fai_lambda,
                                 fai_last4=self.fai_last4)
@@ -1544,6 +1548,12 @@ class OPSDTrainer(SFTTrainer):
         path.parent.mkdir(parents=True, exist_ok=True)
         with path.open("a", encoding="utf-8") as handle:
             handle.write(json.dumps(record, allow_nan=False) + "\n")
+        if self.cat:
+            for key in ("binding_rate", "mean_utility_gain_proportional",
+                        "mean_utility_gain_utility_aware", "mean_utility_gain_improvement"):
+                value = record.get(key)
+                if value is not None:
+                    logs[f"cat/{key}"] = value
         action = "suppressed" if self.cat_suppress else "transported"
         keys = ((f"{action}_attention_mass", f"{action}_reference_mass_ratio",
                  "infeasible_donor_fraction", "mean_abs_reference_mass_error") if self.cat else

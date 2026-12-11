@@ -118,6 +118,8 @@ Use `bash fai/project_commands.sh --cat_full_layer` for CAT across all teacher l
 
 Use `bash fai/project_commands.sh --cat-suppress` (alias `-cat-supress`) for CAT-Suppress. For a matched ablation, add `--cat-suppress` to the same CAT command and keep the model, layer selection, and lambda fixed. On identical attention and grounding inputs, both modes select the same feasible donors and compute the same capped removal. CAT-Suppress discards that mass without redistributing or renormalizing, so the attention row sum drops by exactly the removed mass. Runs have a `_suppress` tag and `cat_stats.jsonl` identifies the method as `cat_suppress`.
 
+Add `--cat-utility-aware` to a CAT command to allocate the same budget by expected grounding gain. For each head and query, CAT ranks feasible donors by the grounding gain expected under their existing transport distribution and fills each donor's capacity in that order, with a partial allocation at the budget boundary. The flag pairs with CAT layer presets and CAT-Suppress. Runs have a `_utility_aware` tag.
+
 
 Server commands (run after provisioning the environment, models, and datasets):
 
@@ -142,6 +144,8 @@ bash fai/project_commands.sh /absolute/path/to/training-output-dir
 - Histogram-approximated quantiles of diagonal self-attention, the threshold, and the candidate score (`reference_position × diagonal`). `candidate_fraction_by_lambda` estimates coverage at thresholds `0.5, 1, 2, 5, 10, 20, 50` **on the current run's hidden states**. These candidates are for the next layer; this does not predict what a full run under another lambda will do.
 
 CAT writes `cat_stats.jsonl` instead, also beside the checkpoints and controlled by `FAI_LOG_STATS`. Per layer it records transported mass (absolute and relative to reference mass), the fraction of query heads that transport, feasible and infeasible donor edges, reference mass before and after transport, numerical conservation errors, and grounding gain. Mass statistics refer to the FP32 post-softmax transport, before the cast to the model dtype. Step, lambda, beta, rho, and mean reference and valid rollout lengths are recorded per window. Teacher log-probability shifts against an unmodified teacher are not logged; that comparison requires a separate forward.
+
+Each CAT logging window records `binding_rows`, `feasible_rows`, and `binding_rate` per layer and across layers. A head/query row counts as binding when feasible donor mass exceeds the cap by more than `1e-8`. The denominator counts rows with positive feasible donor mass. Utility-aware runs also record `mean_utility_gain_proportional`, `mean_utility_gain_utility_aware`, and `mean_utility_gain_improvement` over those same feasible rows. Both gains use the same attention row and donor utilities. In a suppression run these are allocation objectives under the transport distribution, while `mean_grounding_gain` measures the actual change after dropping mass. The trainer logs the pooled metrics under `cat/`.
 
 ## Historical Upstream Results
 
