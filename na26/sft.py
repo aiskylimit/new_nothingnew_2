@@ -1,5 +1,6 @@
 """Full fine-tune of a base student on (prompt, answer) pairs; loss on the answer only."""
 import argparse
+import json
 import math
 import os
 import random
@@ -13,9 +14,18 @@ from common import plain_prompt, read_jsonl
 
 def load_pairs(prompts_path, source, teacher_gen):
     rows = read_jsonl(prompts_path)
+    keep_path = os.path.join(os.path.dirname(prompts_path), "sft_keep.json")
+    if os.path.exists(keep_path):
+        keep = set(json.load(open(keep_path)))
+        rows = [r for r in rows if r["id"] in keep]
     if source == "human":
         return [(r["prompt"], r["human"]) for r in rows]
-    gen = {g["id"]: g["samples"][0] for g in read_jsonl(teacher_gen)}
+    gen = {}
+    for g in read_jsonl(teacher_gen):  # first complete (not length-truncated) sample
+        for t, f in zip(g["samples"], g["finish"]):
+            if f != "length" and t:
+                gen[g["id"]] = t
+                break
     return [(r["prompt"], gen[r["id"]]) for r in rows if gen.get(r["id"])]
 
 

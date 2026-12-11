@@ -1,5 +1,5 @@
-#2 -f-_run-2026-12-11_13-32-45-na26-g0.log +80 # 1796999393
-#na26-log
+#1 +600+60
+#na26-g0b
 #v2
 
 
@@ -55,4 +55,5 @@ export NCCL_DEBUG=WARN
 # bash ./project_commands.sh
 
 # cd ./na26
+screen -ls | awk '/[.]na26-g0[[:space:]]/{print $1}' | xargs -r -I{} screen -S {} -X quit
 cd ./na26 && bash ./project_commands.sh

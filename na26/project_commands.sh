@@ -11,8 +11,8 @@ BASE=/mnt/local/aiskylimit_new_nothingnew_2/na26
 OUT=$BASE/out; LOG=$BASE/logs; CK=$BASE/ckpt
 mkdir -p "$OUT/eval" "$OUT/teacher" "$OUT/metrics" "$LOG" "$CK"
 IFS=, read -r G1 G2 <<< "${NA26_GPUS:-6,7}"
-MINFREE=${NA26_MINFREE_MIB:-70000}
-MEM=${NA26_VLLM_MEM:-0.35}
+MINFREE=${NA26_MINFREE_MIB:-55000}
+MEM=${NA26_VLLM_MEM:-0.25}
 mp() { python -c "from common import model_path; print(model_path('$1'))"; }
 
 echo "na26 start $(date -u +%FT%TZ) gpus=$G1,$G2 minfree=${MINFREE}MiB vllm_mem=$MEM"
@@ -89,6 +89,7 @@ wait
 for k in qwen3_8b olmo3_7b granite33_8b; do
   [ -f "$OUT/teacher/$k.sft.jsonl" ] || { echo "missing teacher samples $k; stop"; exit 1; }
 done
+python keep.py > "$LOG/keep.log" 2>&1; cat "$LOG/keep.log"
 
 # 3) students: one family per GPU
 student_lane qwen3_1p7b "$G1" &
