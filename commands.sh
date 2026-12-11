@@ -1,4 +1,4 @@
-#2 -f-/mnt/local/aiskylimit_new_nothingnew_2/OPSD/results/seed42/opsd_baseline_qwen3_4b_2gpu_20261206_134729_235373/raw/qwen3-4b/opsd/75/aime26.json +a
+#2 -f-/mnt/local/aiskylimit_new_nothingnew_2/OPSD/results/seed42/opsd_baseline_qwen3_4b_2gpu_20261206_134729_235373/raw/qwen3-4b/opsd/75/hmmt25.json +2000
 #cat-log
 #v2
 
