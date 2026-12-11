@@ -1,5 +1,5 @@
-#i na26b.txt
-#na26-env
+#1 +420+120
+#na26-g0
 #v2
 
 
@@ -55,4 +55,4 @@ export NCCL_DEBUG=WARN
 # bash ./project_commands.sh
 
 # cd ./na26
-# cd ./na26 && bash ./project_commands.sh
+cd ./na26 && bash ./project_commands.sh
