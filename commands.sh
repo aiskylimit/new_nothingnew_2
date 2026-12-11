@@ -1,5 +1,5 @@
-#2 -f-/mnt/local/aiskylimit_new_nothingnew_2/na26/pull/na26_g0_eval.tar.gz +a
-#na26-pull
+#i na26b.txt # v2
+#na26-env
 #v2
 
 
