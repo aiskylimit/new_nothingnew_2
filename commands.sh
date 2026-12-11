@@ -1,5 +1,5 @@
-#1 +900+40
-#na26-g0c
+#1 +50
+#log
 #v2
 
 
@@ -54,5 +54,5 @@ export NCCL_DEBUG=WARN
 # cd ./grit
 # bash ./project_commands.sh
 
-# cd ./na26
-cd ./na26 && bash ./project_commands.sh
+# # cd ./na26
+# cd ./na26 && bash ./project_commands.sh
