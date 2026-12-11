@@ -1,5 +1,5 @@
-#2 -4 +a
-#cat-last8-seed44
+#i na26.txt
+#na26-env
 #v1
 
 
