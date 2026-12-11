@@ -1,0 +1,104 @@
+#!/usr/bin/env bash
+# na26 gate-0 pilot: teacher sampling -> student SFT (2 families x 4 sources x 3 seeds) -> eval sampling -> metrics.
+# Shares GPUs with other users: every GPU step first waits for enough free memory and never touches other processes.
+set -uo pipefail
+source /mnt/local/uvenvs/na26/bin/activate
+export HF_HUB_OFFLINE=1 TRANSFORMERS_OFFLINE=1 HF_DATASETS_OFFLINE=1 TOKENIZERS_PARALLELISM=false
+export VLLM_WORKER_MULTIPROC_METHOD=spawn
+cd "$(dirname "$0")"
+
+BASE=/mnt/local/aiskylimit_new_nothingnew_2/na26
+OUT=$BASE/out; LOG=$BASE/logs; CK=$BASE/ckpt
+mkdir -p "$OUT/eval" "$OUT/teacher" "$OUT/metrics" "$LOG" "$CK"
+IFS=, read -r G1 G2 <<< "${NA26_GPUS:-6,7}"
+MINFREE=${NA26_MINFREE_MIB:-70000}
+MEM=${NA26_VLLM_MEM:-0.35}
+mp() { python -c "from common import model_path; print(model_path('$1'))"; }
+
+echo "na26 start $(date -u +%FT%TZ) gpus=$G1,$G2 minfree=${MINFREE}MiB vllm_mem=$MEM"
+nvidia-smi --query-gpu=index,memory.used,memory.free,utilization.gpu --format=csv
+pip freeze > "$LOG/pip_freeze.txt" 2>/dev/null
+
+wait_mem() {  # $1 gpu
+  local f i
+  for i in $(seq 1 60); do
+    f=$(nvidia-smi --query-gpu=memory.free --format=csv,noheader,nounits -i "$1" | tr -d ' ')
+    [ "${f:-0}" -ge "$MINFREE" ] && return 0
+    echo "gpu$1 free ${f}MiB < ${MINFREE}MiB, waiting ($i/60)"; sleep 30
+  done
+  echo "gpu$1: not enough free memory after 30 min, stopping this lane"; return 1
+}
+
+step() {  # $1 gpu, $2 log name, rest = command; output to its own log, last lines to stdout
+  local g=$1 name=$2; shift 2
+  wait_mem "$g" || return 1
+  CUDA_VISIBLE_DEVICES=$g "$@" > "$LOG/$name.log" 2>&1
+  local rc=$?
+  echo "[$(date -u +%H:%M:%S)] $name rc=$rc :: $(grep -E '^(gen|sft|metrics|prep):' "$LOG/$name.log" | tail -1)"
+  [ $rc -ne 0 ] && tail -5 "$LOG/$name.log"
+  return $rc
+}
+
+teacher() {  # $1 key, $2 gpu
+  local m; m=$(mp "$1")
+  step "$2" "gen_sft_$1" python gen.py --model "$m" --prompts "$OUT/prompts/sft.jsonl" --out "$OUT/teacher/$1.sft.jsonl" \
+       --mode chat --n 8 --temp 1.0 --top_p 0.95 --max_new 512 --seed 0 --mem "$MEM" || return 1
+  step "$2" "gen_eval_T_$1" python gen.py --model "$m" --prompts "$OUT/prompts/eval.jsonl" --out "$OUT/eval/T_$1.jsonl" \
+       --mode chat --n 8 --temp 1.0 --top_p 1.0 --max_new 256 --seed 0 --mem "$MEM"
+}
+
+base_eval() {  # $1 student key, $2 gpu
+  step "$2" "gen_eval_B_$1" python gen.py --model "$(mp "$1")" --prompts "$OUT/prompts/eval.jsonl" --out "$OUT/eval/B_$1.jsonl" \
+       --mode plain --n 8 --temp 1.0 --top_p 1.0 --max_new 256 --seed 0 --mem "$MEM"
+}
+
+student_lane() {  # $1 student key, $2 gpu
+  local st=$1 g=$2 src sd name tg
+  for sd in 0 1 2; do
+    for src in human qwen3_8b olmo3_7b granite33_8b; do
+      name="S_${st}__${src}__s${sd}"
+      [ -f "$OUT/eval/$name.jsonl" ] && { echo "skip $name"; continue; }
+      tg=""; [ "$src" != human ] && tg="$OUT/teacher/$src.sft.jsonl"
+      step "$g" "sft_$name" python sft.py --student "$(mp "$st")" --prompts "$OUT/prompts/sft.jsonl" --source "$src" \
+           --teacher_gen "$tg" --out "$CK/$name" --seed "$sd" || continue
+      step "$g" "gen_eval_$name" python gen.py --model "$CK/$name" --prompts "$OUT/prompts/eval.jsonl" --out "$OUT/eval/$name.jsonl" \
+           --mode plain --n 8 --temp 1.0 --top_p 1.0 --max_new 256 --seed "$sd" --mem "$MEM" \
+        && rm -rf -- "${CK:?}/$name"
+    done
+  done
+}
+
+# 1) prompts
+[ -f "$OUT/prompts/eval.jsonl" ] || python prep.py --n_sft 3000 --seed 0 > "$LOG/prep.log" 2>&1
+tail -1 "$LOG/prep.log"
+[ -f "$OUT/prompts/sft.jsonl" ] || { echo "prep failed"; tail -20 "$LOG/prep.log"; exit 1; }
+
+# 2) teachers + base students (two GPUs in parallel)
+( teacher qwen3_8b "$G1"; teacher granite33_8b "$G1" ) &
+( teacher olmo3_7b "$G2"; base_eval qwen3_1p7b "$G2"; base_eval smollm2_1p7b "$G2" ) &
+wait
+for k in qwen3_8b olmo3_7b granite33_8b; do
+  [ -f "$OUT/teacher/$k.sft.jsonl" ] || { echo "missing teacher samples $k; stop"; exit 1; }
+done
+
+# 3) students: one family per GPU
+student_lane qwen3_1p7b "$G1" &
+student_lane smollm2_1p7b "$G2" &
+wait
+
+# 4) metrics + package for pulling
+step "$G1" metrics python metrics.py --bs 512
+mkdir -p "$BASE/pull"
+tar -czf "$BASE/pull/na26_g0_eval.tar.gz" -C "$OUT" eval prompts/eval.jsonl
+cp "$OUT/metrics/metrics.json" "$BASE/pull/" 2>/dev/null
+ls -la "$BASE/pull"
+python - <<'EOF'
+import json
+r = json.load(open("/mnt/local/aiskylimit_new_nothingnew_2/na26/out/metrics/metrics.json"))
+for m, v in sorted(r["models"].items()):
+    print(f"{m:40s} distinct {v['distinct']:.2f} d2 {v['distinct2']:.3f} " + " ".join(f"{k[:6]} {x:.3f}" for k, x in v["intra_emb"].items()))
+for p in r["pairs"]:
+    print(f"{p['head']:22s} <- {p['other']:40s} match {p['match']:.3f} rL {p['rougeL']:.3f} " + " ".join(f"{k[:6]} {x:.3f}" for k, x in p["emb"].items()))
+print("null", r["null"])
+EOF
+echo "na26 done $(date -u +%FT%TZ)"

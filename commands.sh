@@ -1,4 +1,19 @@
-#i na26.txt # v2
+#d
+#datasets
+--hf-dataset OpenAssistant/oasst2 /mnt/local/@PROJECT@/na26/data/oasst2
+--hf-dataset yimingzhang/novelty-bench /mnt/local/@PROJECT@/na26/data/novelty-bench
+--hf-dataset liweijiang/infinite-chats-eval /mnt/local/@PROJECT@/na26/data/infinite-chats-eval
+#models
+--hf Qwen/Qwen3-8B /mnt/local/@PROJECT@/na26/models/Qwen3-8B
+--hf allenai/Olmo-3-7B-Instruct /mnt/local/@PROJECT@/na26/models/Olmo-3-7B-Instruct
+--hf ibm-granite/granite-3.3-8b-instruct /mnt/local/@PROJECT@/na26/models/granite-3.3-8b-instruct
+--hf Qwen/Qwen3-1.7B-Base /mnt/local/@PROJECT@/na26/models/Qwen3-1.7B-Base
+--hf HuggingFaceTB/SmolLM2-1.7B /mnt/local/@PROJECT@/na26/models/SmolLM2-1.7B
+--hf microsoft/deberta-v3-large /mnt/local/@PROJECT@/na26/models/deberta-v3-large
+--hf yimingzhang/deberta-v3-large-generation-similarity /mnt/local/@PROJECT@/na26/models/deberta-v3-large-generation-similarity
+--hf Qwen/Qwen3-Embedding-0.6B /mnt/local/@PROJECT@/na26/models/Qwen3-Embedding-0.6B
+--hf sentence-transformers/all-mpnet-base-v2 /mnt/local/@PROJECT@/na26/models/all-mpnet-base-v2
+
 #na26-env
 #v1
 
