@@ -1,5 +1,5 @@
-#2 -3 +a
-#cat-last8-seed44
+#2 -f-/mnt/local/aiskylimit_new_nothingnew_2/OPSD/results/eval_seed42/cat_v2_last8_opsd_qwen3_4b_2gpu_train_seed42_lambda5.0_20261208_233850_554572/raw/qwen3-4b/opsd/25/aime25.json +a
+#cat-log
 #v2
 
 # kill -9 780730 780731
@@ -20,7 +20,7 @@ export NCCL_DEBUG=WARN
 # CUDA_VISIBLE_DEVICES=0,1,2,3,4,5,6,7 python ./talas_vlm_embed/multi_gpu_v2.py
 
 # cd ./fai
-# # ls -dt /mnt/local/aiskylimit_new_nothingnew_2/OPSD/outputs/fai_opsd_qwen3_4b_4gpu_train_seed42_*/
+# ls -dt /mnt/local/aiskylimit_new_nothingnew_2/OPSD/outputs/fai_opsd_qwen3_4b_4gpu_train_seed42_*/
 # bash ./project_commands.sh --cat_last8 --model 4b
 
 # cd ./unified-ie
