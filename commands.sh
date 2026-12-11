@@ -1,4 +1,4 @@
-#i na26b.txt # v3
+#3
 #na26-env
 #v2
 
