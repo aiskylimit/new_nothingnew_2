@@ -31,8 +31,16 @@ def clean(text, mode):
 
 def run_vllm(model, prompts, n, temp, top_p, max_new, seed, mem):
     from vllm import LLM, SamplingParams
-    llm = LLM(model=model, dtype="bfloat16", seed=seed, gpu_memory_utilization=mem,
-              max_model_len=2048, enforce_eager=False, trust_remote_code=False)
+    kw = dict(model=model, dtype="bfloat16", seed=seed, gpu_memory_utilization=mem,
+              max_model_len=2048, enforce_eager=True, trust_remote_code=False)
+    # FLASH_ATTN + eager: avoids flashinfer JIT builds (system nvcc older than the cu13 headers on the box)
+    try:
+        llm = LLM(**kw, attention_backend="FLASH_ATTN")
+    except TypeError as exc:
+        if "attention_backend" not in str(exc):
+            raise
+        os.environ.setdefault("VLLM_ATTENTION_BACKEND", "FLASH_ATTN")
+        llm = LLM(**kw)
     sp = SamplingParams(n=n, temperature=temp, top_p=top_p, max_tokens=max_new, seed=seed,
                         stop=None)
     res = llm.generate(prompts, sp)
