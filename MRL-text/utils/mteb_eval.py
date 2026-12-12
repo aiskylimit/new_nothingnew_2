@@ -137,7 +137,7 @@ class MatryoshkaEncoder:
         self._raw_cache = None
 
         if self._use_basis_cache:
-            # FlagMRL-2: precompute e @ U once in FP32 GPU chunks; dim < d slices prefix, dim == d uses raw e.
+            # Precompute e @ U once in FP32 GPU chunks; dim < d slices prefix, dim == d uses raw e.
             U_mat = self.model.basis.U.detach().to(device=device, dtype=torch.float32)
             proj_chunks = []
             with torch.autocast(device_type=device.type, enabled=False):
@@ -595,24 +595,6 @@ def evaluate(checkpoint_dir=None, *, method="mrl", model_name=None, model_key=No
             matryoshka_dims = model.basis.m_dims
     elif (checkpoint and method == "flag_mrl_3") or configuration.get("method") == "flag_mrl_3":
         raise ValueError("FlagMRL-3 evaluation requires a checkpoint with flagmrl3_config.json and flagmrl3_basis.pt.")
-    elif checkpoint and (checkpoint / "flagmrl2_config.json").is_file():
-        from FlagMRL2.model import FlagMRL2TextModel
-
-        model = FlagMRL2TextModel.from_pretrained(checkpoint, local_files_only=True)
-        source = str(checkpoint)
-        pooling = pooling or model.embedding_pooling
-        if matryoshka_dims is None:
-            matryoshka_dims = model.basis.m_dims
-    elif (checkpoint and method == "flag_mrl_2") or configuration.get("method") == "flag_mrl_2":
-        raise ValueError("FlagMRL-2 evaluation requires a checkpoint with flagmrl2_config.json and flagmrl2_basis.pt.")
-    elif checkpoint and (checkpoint / "flag_config.json").is_file():
-        from FlagMRL.model import FlagTextModel
-
-        model = FlagTextModel.from_pretrained(checkpoint, local_files_only=True)
-        source = str(checkpoint)
-        pooling = pooling or model.embedding_pooling
-        if matryoshka_dims is None:
-            matryoshka_dims = model.projector.dims
     else:
         if not checkpoint and not model_name:
             if not model_key:

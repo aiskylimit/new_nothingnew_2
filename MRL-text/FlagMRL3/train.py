@@ -1,4 +1,4 @@
-"""Single-GPU text embedding training for FlagMRL-3 (Flag-Manifold InfoNCE + RSD / AUSD)."""
+"""Single-GPU text embedding training for FlagMRL-3 (Flag-Manifold InfoNCE + RSD)."""
 
 import argparse
 import faulthandler
@@ -19,13 +19,9 @@ import torch
 
 from FlagMRL3.config import MODEL_CONFIGS
 from FlagMRL3.flagmrl_3 import (
-    VALID_REG_TYPES,
     VALID_RETRACTIONS,
     VALID_U_INITS,
-    VALID_U_OPTIMIZERS,
-    VALID_U_SCHEDULERS,
     FlagMRL3Basis,
-    compute_u_lr,
     orthogonal_distance,
     resolve_dims,
 )
@@ -49,12 +45,12 @@ def validate_args(args) -> None:
         val = getattr(args, name)
         if not math.isfinite(val) or val <= 0.0:
             raise ValueError(f"{name} must be positive and finite.")
-    for name in ("lr_u", "lambda_rsd", "lambda_ausd", "lambda_energy", "weight_decay"):
+    for name in ("lr_u", "lambda_rsd", "weight_decay"):
         val = getattr(args, name)
         if not math.isfinite(val) or val < 0.0:
             raise ValueError(f"{name} must be nonnegative and finite.")
-    if not (0.0 <= args.beta1_u < 1.0 and 0.0 <= args.beta2_u < 1.0):
-        raise ValueError("beta1_u and beta2_u must lie in [0, 1).")
+    if args.pca_samples < 2:
+        raise ValueError("pca_samples must be at least 2.")
     if args.log_every < 1:
         raise ValueError("log_every >= 1 is required.")
     if args.lr_scheduler_type == "cosine_with_min_lr" and (
@@ -127,17 +123,44 @@ def build_encoder_optimizer(encoder: torch.nn.Module, lr: float, weight_decay: f
     )
 
 
+@torch.no_grad()
+def calibrate_pca_basis(
+    model: FlagMRL3TextModel,
+    loader,
+    device: torch.device,
+    amp_dtype: torch.dtype,
+    amp_enabled: bool,
+    max_pairs: int,
+    logger: logging.Logger,
+) -> None:
+    model.eval()
+    chunks = []
+    collected = 0
+    for batch in loader:
+        q_inputs = batch_inputs(batch, 1, device)
+        p_inputs = batch_inputs(batch, 2, device)
+        with torch.autocast(device_type=device.type, dtype=amp_dtype, enabled=amp_enabled):
+            e_q = model.encode(q_inputs)
+            e_p = model.encode(p_inputs)
+        chunks.append(e_q.float().cpu())
+        chunks.append(e_p.float().cpu())
+        collected += int(e_q.size(0))
+        if collected >= max_pairs:
+            break
+    all_emb = torch.cat(chunks, dim=0)
+    model.basis.init_from_embeddings(all_emb)
+    logger.info("PCA basis initialized from %d embeddings (%d pairs)", all_emb.size(0), collected)
+
+
 def flush_step_metrics(
     pending: List[dict],
     log_handle,
     *,
-    reg_type: str,
     log_every: int,
     scaler_enabled: bool,
     skipped_steps: int,
     logger: logging.Logger,
 ) -> float:
-    """Transfer buffered GPU scalar metrics in one `.cpu()` call, write JSONL, and log progress."""
     if not pending:
         return 0.0
     flat_tensors = [t for rec in pending for t in rec["tensors"]]
@@ -174,14 +197,13 @@ def flush_step_metrics(
 
         if rec["batch_in_epoch"] % log_every == 0:
             logger.info(
-                "epoch=%d batch=%d loss=%.6f nce=%.6f %s=%.5f eta_u=%.4f u_delta=%.5f "
+                "epoch=%d batch=%d loss=%.6f nce=%.6f rsd=%.5f eta_u=%.4f u_delta=%.5f "
                 "u_from_init=%.4f u_from_eye=%.4f lr=%.3g optimizer_steps=%d skipped=%d",
                 rec["epoch"],
                 rec["batch_in_epoch"],
                 loss_val,
                 values.get("enc/nce_total", loss_val),
-                reg_type,
-                values.get("enc/reg_loss", 0.0),
+                values.get("enc/rsd_loss", 0.0),
                 values.get("flag/eta_u", 0.0),
                 values.get("flag/u_delta", 0.0),
                 values.get("flag/u_from_init", 0.0),
@@ -215,17 +237,12 @@ def train(args) -> FlagMRL3TextModel:
 
     model_name = resolve_local_model(args.model_name or MODEL_CONFIGS[args.model_key]["model_name"])
     logger.info(
-        "Model: %s | method: flag_mrl_3 | u_init: %s | u_opt: %s | lr_u: %s (%s) | reg_type: %s (lam_rsd=%s, rsd_temp=%s, lam_ausd=%s, lam_energy=%s) | data: %s | output: %s",
+        "Model: %s | method: flag_mrl_3 | u_init: %s | lr_u: %s | rsd: (lam=%s, temp=%s) | data: %s | output: %s",
         model_name,
         args.u_init,
-        args.u_optimizer,
         args.lr_u,
-        args.u_scheduler,
-        args.reg_type,
         args.lambda_rsd,
         args.rsd_temp,
-        args.lambda_ausd,
-        args.lambda_energy,
         args.data_path or DATASET_NAME,
         output_dir,
     )
@@ -253,14 +270,8 @@ def train(args) -> FlagMRL3TextModel:
         m_dims=m_dims,
         tau=args.temperature,
         lr_u=args.lr_u,
-        u_optimizer=args.u_optimizer,
-        reg_type=args.reg_type,
         lambda_rsd=args.lambda_rsd,
         rsd_temp=args.rsd_temp,
-        lambda_ausd=args.lambda_ausd,
-        lambda_energy=args.lambda_energy,
-        beta1_u=args.beta1_u,
-        beta2_u=args.beta2_u,
         eps=args.basis_eps,
         u_init=args.u_init,
         retraction=args.retraction,
@@ -268,16 +279,19 @@ def train(args) -> FlagMRL3TextModel:
     ).to(device)
     model = FlagMRL3TextModel(encoder, basis, pooling=args.pooling)
 
+    amp_enabled = precision != "fp32"
+    amp_dtype = torch.bfloat16 if precision == "bf16" else torch.float16
+    scaler = torch.amp.GradScaler("cuda", enabled=precision == "fp16")
+
+    if args.u_init == "pca":
+        calibrate_pca_basis(model, loader, device, amp_dtype, amp_enabled, args.pca_samples, logger)
+
     optimizer = build_encoder_optimizer(encoder, args.lr, args.weight_decay)
     steps_per_epoch = len(loader) - int(len(loader.dataset) % args.batch_size == 1)
     total_steps = steps_per_epoch * args.epochs
     scheduler, warmup_steps = build_scheduler(
         optimizer, total_steps, args, scheduler_type=args.lr_scheduler_type, min_lr=args.min_lr
     )
-
-    amp_enabled = precision != "fp32"
-    amp_dtype = torch.bfloat16 if precision == "bf16" else torch.float16
-    scaler = torch.amp.GradScaler("cuda", enabled=precision == "fp16")
 
     logger.info("Examples: %d | batches/epoch: %d | optimizer steps planned: %d", len(loader.dataset), steps_per_epoch, total_steps)
     logger.info(
@@ -314,6 +328,7 @@ def train(args) -> FlagMRL3TextModel:
     skipped_steps = 0
     total_samples = 0
     train_step_seconds = 0.0
+    eta_u = float(args.lr_u)
 
     with (output_dir / "training_metrics.jsonl").open("w", encoding="utf-8") as log_file:
         for epoch in range(args.epochs):
@@ -330,15 +345,6 @@ def train(args) -> FlagMRL3TextModel:
                     continue
 
                 global_step += 1
-                enc_lr_scale = float(optimizer.param_groups[0]["lr"]) / max(float(args.lr), 1e-12)
-                eta_u = compute_u_lr(
-                    args.lr_u,
-                    global_step - 1,
-                    total_steps,
-                    scheduler_type=args.u_scheduler,
-                    encoder_lr_scale=enc_lr_scale,
-                )
-
                 optimizer.zero_grad(set_to_none=True)
                 with torch.autocast(device_type=device.type, dtype=amp_dtype, enabled=amp_enabled):
                     e_q = model.encode(q_inputs)
@@ -397,7 +403,6 @@ def train(args) -> FlagMRL3TextModel:
                     loss_sum += flush_step_metrics(
                         pending_metrics,
                         log_file,
-                        reg_type=args.reg_type,
                         log_every=args.log_every,
                         scaler_enabled=scaler.is_enabled(),
                         skipped_steps=skipped_steps,
@@ -407,7 +412,6 @@ def train(args) -> FlagMRL3TextModel:
             loss_sum += flush_step_metrics(
                 pending_metrics,
                 log_file,
-                reg_type=args.reg_type,
                 log_every=args.log_every,
                 scaler_enabled=scaler.is_enabled(),
                 skipped_steps=skipped_steps,
@@ -417,7 +421,6 @@ def train(args) -> FlagMRL3TextModel:
                 torch.cuda.synchronize(device)
             train_step_seconds += perf_counter() - epoch_start
 
-            logger.info("Saving checkpoint for epoch %d; stack traces every 120s if saving stalls", epoch + 1)
             faulthandler.dump_traceback_later(120, repeat=True)
             try:
                 model.save_pretrained(output_dir, tokenizer, logger=logger)
@@ -478,7 +481,7 @@ def parse_args(argv=None):
 
     add_training_data_args(parser)
     parser.add_argument("--output_dir", default="checkpoints/FlagMRL3")
-    parser.add_argument("--epochs", type=int, default=2)
+    parser.add_argument("--epochs", type=int, default=1)
     parser.add_argument("--batch_size", type=int, default=64)
     parser.add_argument("--lr", type=float, default=2e-5)
     parser.add_argument("--weight_decay", type=float, default=0.01)
@@ -492,18 +495,12 @@ def parse_args(argv=None):
     parser.add_argument("--matryoshka_dims", type=int, nargs="+", default=None)
     parser.add_argument("--temperature", type=float, default=0.05)
 
-    # Flag-Manifold Riemannian optimization: L_NCE + RSD or AUSD regularizer
-    parser.add_argument("--lr_u", type=float, default=0.05, help="Step size for basis U")
-    parser.add_argument("--u_optimizer", choices=list(VALID_U_OPTIMIZERS), default="rms_momentum", help="Basis update rule: rms_momentum or plain Riemannian sgd")
-    parser.add_argument("--reg_type", choices=list(VALID_REG_TYPES), default="rsd", help="Regularizer type: rsd (KL), rsd_scaled ((tau_d/tau)^2 KL), rsd_jsd (JSD), cka (Linear CKA), nrsd (off-diag KL), nrsd_gram (NRSD + query Gram KL), or ausd (joint MSE)")
-    parser.add_argument("--lambda_rsd", type=float, default=4.0, help="Weight on RSD/RSD-scaled/RSD-JSD/CKA/NRSD/NRSD-Gram loss (0 disables)")
-    parser.add_argument("--rsd_temp", type=float, default=0.1, help="Softmax temperature for rsd/rsd_scaled/rsd_jsd/nrsd/nrsd_gram")
-    parser.add_argument("--lambda_ausd", type=float, default=0.0, help="Weight on AUSD loss when --reg_type=ausd (0 disables)")
-    parser.add_argument("--lambda_energy", type=float, default=0.0, help="Weight on stop-grad Flag-PCA energy concentration on U (0 disables)")
-    parser.add_argument("--beta1_u", type=float, default=0.9, help="First-moment decay for Riemannian momentum")
-    parser.add_argument("--beta2_u", type=float, default=0.999, help="Second-moment decay for scalar RMS scaling")
-    parser.add_argument("--u_init", choices=list(VALID_U_INITS), default="random", help="Basis initialization: random (Haar), cayley (Lie-algebra SO(d)), or identity")
-    parser.add_argument("--u_scheduler", choices=list(VALID_U_SCHEDULERS), default="constant")
+    # Flag-Manifold Riemannian SGD + RSD
+    parser.add_argument("--u_init", choices=list(VALID_U_INITS), default="random")
+    parser.add_argument("--pca_samples", type=int, default=4096)
+    parser.add_argument("--lr_u", type=float, default=0.05)
+    parser.add_argument("--lambda_rsd", type=float, default=3.0)
+    parser.add_argument("--rsd_temp", type=float, default=0.1)
     parser.add_argument("--retraction", choices=list(VALID_RETRACTIONS), default="newton_schulz")
     parser.add_argument("--basis_eps", type=float, default=1e-8)
 

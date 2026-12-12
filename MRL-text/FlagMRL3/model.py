@@ -9,7 +9,7 @@ import torch
 from torch import nn
 from transformers import AutoConfig, AutoModel
 
-from FlagMRL3.flagmrl_3 import VALID_REG_TYPES, VALID_U_INITS, FlagMRL3Basis, orthogonality_error
+from FlagMRL3.flagmrl_3 import VALID_U_INITS, FlagMRL3Basis, orthogonality_error
 from utils.pooling import mean_pooling
 
 VALID_POOLINGS = ("cls", "mean")
@@ -19,7 +19,6 @@ MAX_CHECKPOINT_ORTH_ERROR = 1e-3
 
 
 def _load_compatible_config(model_path, *, trust_remote_code: bool = True):
-    """Load AutoConfig and backfill legacy attributes (e.g. rope_theta for gte-Qwen2 on transformers>=5)."""
     config = AutoConfig.from_pretrained(
         model_path, local_files_only=True, trust_remote_code=trust_remote_code
     )
@@ -37,7 +36,6 @@ def _load_compatible_config(model_path, *, trust_remote_code: bool = True):
 
 
 def load_pretrained_encoder(model_path, *, fp32: bool = False, **kwargs) -> nn.Module:
-    """Load a local Hugging Face encoder offline without dtype deprecation warnings."""
     kwargs["local_files_only"] = True
     kwargs.setdefault("trust_remote_code", True)
     kwargs.setdefault("use_kernels", False)
@@ -54,7 +52,6 @@ def load_pretrained_encoder(model_path, *, fp32: bool = False, **kwargs) -> nn.M
 
 
 def pool_hidden(hidden: torch.Tensor, attention_mask: Optional[torch.Tensor], pooling: str) -> torch.Tensor:
-    """Pool token hidden states into FP32 sentence representations."""
     if pooling == "cls":
         return hidden[:, 0, :].float()
     if pooling == "mean":
@@ -117,11 +114,7 @@ class FlagMRL3TextModel(nn.Module):
             "m_dims": self.basis.m_dims,
             "tau": self.basis.tau,
             "lr_u": self.basis.lr_u,
-            "u_optimizer": self.basis.u_optimizer,
-            "reg_type": self.basis.reg_type,
-            "lambda_ausd": self.basis.lambda_ausd,
             "lambda_rsd": self.basis.lambda_rsd,
-            "lambda_energy": self.basis.lambda_energy,
             "rsd_temp": self.basis.rsd_temp,
             "eps": self.basis.eps,
             "u_init": self.basis.u_init,
@@ -142,9 +135,6 @@ class FlagMRL3TextModel(nn.Module):
         if encoder.config.hidden_size != metadata["dim"]:
             raise ValueError("Encoder hidden size does not match the saved FlagMRL-3 basis.")
 
-        reg_type = metadata.get("reg_type", "rsd")
-        if reg_type not in VALID_REG_TYPES:
-            reg_type = "ausd" if reg_type == "ausd_joint" else "rsd"
         u_init = metadata.get("u_init", "random")
         if u_init not in VALID_U_INITS:
             u_init = "random"
@@ -154,12 +144,8 @@ class FlagMRL3TextModel(nn.Module):
             m_dims=metadata["m_dims"],
             tau=metadata["tau"],
             lr_u=metadata["lr_u"],
-            u_optimizer=metadata.get("u_optimizer", "rms_momentum"),
-            reg_type=reg_type,
             lambda_rsd=metadata.get("lambda_rsd", 0.0),
             rsd_temp=metadata.get("rsd_temp", 0.1),
-            lambda_ausd=metadata.get("lambda_ausd", 0.0),
-            lambda_energy=metadata.get("lambda_energy", 0.0),
             eps=metadata["eps"],
             u_init=u_init,
             retraction=metadata.get("retraction", "newton_schulz"),
@@ -174,6 +160,6 @@ class FlagMRL3TextModel(nn.Module):
         ):
             raise ValueError("Invalid FlagMRL-3 orthogonal basis in checkpoint.")
 
-        basis.load_state_dict(state, strict=True)
+        basis.load_state_dict({"U": U_saved}, strict=True)
         basis.U_init.copy_(basis.U)
         return cls(encoder, basis, pooling=metadata["pooling"]).eval()
