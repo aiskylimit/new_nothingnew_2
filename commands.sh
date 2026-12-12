@@ -3,9 +3,6 @@
 #v1
 
 
-#v1
-
-
 # kill -9 780730 780731
 # sleep 15
 nvidia-smi
