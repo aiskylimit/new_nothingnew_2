@@ -45,7 +45,7 @@ def validate_args(args) -> None:
         val = getattr(args, name)
         if not math.isfinite(val) or val <= 0.0:
             raise ValueError(f"{name} must be positive and finite.")
-    for name in ("lr_u", "lambda_rsd", "weight_decay"):
+    for name in ("lr_u", "lambda_rsd", "lambda_decorr", "weight_decay"):
         val = getattr(args, name)
         if not math.isfinite(val) or val < 0.0:
             raise ValueError(f"{name} must be nonnegative and finite.")
@@ -272,6 +272,8 @@ def train(args) -> FlagMRL3TextModel:
         lr_u=args.lr_u,
         lambda_rsd=args.lambda_rsd,
         rsd_temp=args.rsd_temp,
+        residual_block_sg=args.residual_block_sg,
+        lambda_decorr=args.lambda_decorr,
         eps=args.basis_eps,
         u_init=args.u_init,
         retraction=args.retraction,
@@ -501,6 +503,8 @@ def parse_args(argv=None):
     parser.add_argument("--lr_u", type=float, default=0.05)
     parser.add_argument("--lambda_rsd", type=float, default=3.0)
     parser.add_argument("--rsd_temp", type=float, default=0.1)
+    parser.add_argument("--residual_block_sg", action="store_true")
+    parser.add_argument("--lambda_decorr", type=float, default=0.0)
     parser.add_argument("--retraction", choices=list(VALID_RETRACTIONS), default="newton_schulz")
     parser.add_argument("--basis_eps", type=float, default=1e-8)
 

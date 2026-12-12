@@ -106,6 +106,8 @@ class FlagMRL3Basis(nn.Module):
         lr_u: float = 0.05,
         lambda_rsd: float = 3.0,
         rsd_temp: float = 0.1,
+        residual_block_sg: bool = False,
+        lambda_decorr: float = 0.0,
         eps: float = 1e-8,
         u_init: str = "random",
         retraction: str = "newton_schulz",
@@ -126,6 +128,8 @@ class FlagMRL3Basis(nn.Module):
             raise ValueError(f"lambda_rsd must be nonnegative and finite, got {lambda_rsd}.")
         if not math.isfinite(rsd_temp) or rsd_temp <= 0.0:
             raise ValueError(f"rsd_temp must be positive and finite, got {rsd_temp}.")
+        if not math.isfinite(lambda_decorr) or lambda_decorr < 0.0:
+            raise ValueError(f"lambda_decorr must be nonnegative and finite, got {lambda_decorr}.")
         if not math.isfinite(eps) or eps <= 0.0:
             raise ValueError(f"eps must be positive and finite, got {eps}.")
         if u_init not in VALID_U_INITS:
@@ -140,6 +144,8 @@ class FlagMRL3Basis(nn.Module):
         self.lr_u = float(lr_u)
         self.lambda_rsd = float(lambda_rsd)
         self.rsd_temp = float(rsd_temp)
+        self.residual_block_sg = bool(residual_block_sg)
+        self.lambda_decorr = float(lambda_decorr)
         self.eps = float(eps)
         self.u_init = u_init
         self.retraction = retraction
@@ -149,6 +155,8 @@ class FlagMRL3Basis(nn.Module):
         for m_k in self.m_dims:
             self._flag_blocks.append((prev, m_k))
             prev = m_k
+        intra_count = sum((e - b) * (e - b) for b, e in self._flag_blocks)
+        self._cross_block_count = max(dim * dim - intra_count, 1)
 
         init_u = _sample_haar_orthogonal(dim, seed) if u_init == "random" else torch.eye(dim, dtype=torch.float32)
         self.register_buffer("U", init_u, persistent=True)
@@ -220,6 +228,10 @@ class FlagMRL3Basis(nn.Module):
                 blk_np = zp_blk.square().sum(dim=-1, keepdim=True)
                 if prev == 0:
                     dot, nq_sq, np_sq = blk_dot, blk_nq, blk_np
+                elif self.residual_block_sg:
+                    dot = dot.detach() + blk_dot
+                    nq_sq = nq_sq.detach() + blk_nq
+                    np_sq = np_sq.detach() + blk_np
                 else:
                     dot = dot + blk_dot
                     nq_sq = nq_sq + blk_nq
@@ -257,8 +269,22 @@ class FlagMRL3Basis(nn.Module):
                 loss_rsd = torch.stack(rsd_terms).mean()
                 loss_total = loss_nce_total + self.lambda_rsd * loss_rsd
 
+            loss_decorr = torch.zeros((), device=q_f.device, dtype=torch.float32)
+            if self.lambda_decorr > 0.0 and len(self._flag_blocks) > 1:
+                Z = torch.cat([z_q, z_p], dim=0)
+                Z_c = Z - Z.mean(dim=0, keepdim=True)
+                Z_std = Z_c.square().mean(dim=0, keepdim=True).clamp_min(eps_sq).sqrt()
+                Z_n = Z_c / Z_std
+                corr = (Z_n.T @ Z_n) / float(Z_n.size(0))
+                cross_sq = corr.square().sum()
+                for s_beg, s_end in self._flag_blocks:
+                    cross_sq = cross_sq - corr[s_beg:s_end, s_beg:s_end].square().sum()
+                loss_decorr = cross_sq.clamp_min(0.0) / float(self._cross_block_count)
+                loss_total = loss_total + self.lambda_decorr * loss_decorr
+
             logs["enc/nce_total"] = loss_nce_total.detach()
             logs["enc/rsd_loss"] = loss_rsd.detach()
+            logs["enc/decorr_loss"] = loss_decorr.detach()
             logs["enc/loss_total"] = loss_total.detach()
         return loss_total, logs, U_leaf
 
