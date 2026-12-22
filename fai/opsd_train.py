@@ -84,6 +84,10 @@ class CustomScriptArguments(ScriptArguments):
             "help": "Let the teacher model first rationalize (generate rationalization explictly) about the given reasoning first then act as teacher."
         },
     )
+    rollout_batch_per_step: bool = field(
+        default=False,
+        metadata={"help": "Generate one vLLM rollout batch per optimizer step, without changing training micro-batches."},
+    )
     top_k_loss: int = field(
         default=0,
         metadata={
@@ -287,6 +291,7 @@ if __name__ == "__main__":
         use_thinking_machines_loss=script_args.use_tinker_loss,
         fixed_teacher=script_args.fixed_teacher,
         reason_first=script_args.reason_first,
+        rollout_batch_per_step=script_args.rollout_batch_per_step,
         top_k_loss=script_args.top_k_loss if script_args.top_k_loss > 0 else None,
         jsd_token_clip=script_args.jsd_token_clip if script_args.jsd_token_clip > 0 else None,
         use_ema_teacher=script_args.use_ema_teacher,
