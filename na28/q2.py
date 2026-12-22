@@ -3,7 +3,7 @@ import torch
 import exp_a
 from common import A_SUFFIX, B_H, B_SHORT_MAX_NEW, B_SUFFIX, B_TOP_P, OUT, STOP_IDS, chat_ids, check_vord, finalize, h, load_tok, model_path, norm_answer, out_ok, read_jsonl, vord_path, write_jsonl
 PRE = 'Q: How many days are in a week? A: seven\nQ: What is the capital of Japan? A: Tokyo\nQ: What color is fresh snow? A: white\n'
-CELLS = ['c1', 'c3', 'c4', 'c6', 'c9', 'c6a', 'c6b', 'c4a', 'c4b']
+CELLS = ['c1', 'c3', 'c4', 'c6', 'c9']
 REPS = list(range(8, 24))
 
 

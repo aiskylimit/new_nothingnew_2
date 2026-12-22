@@ -1,7 +1,5 @@
-#d
-#datasets
---url https://huggingface.co/datasets/allenai/ai2_arc/resolve/210d026faf9955653af8916fad021475a3f00453/ARC-Challenge/train-00000-of-00001.parquet /mnt/local/@PROJECT@/na27/x/arc
---url https://huggingface.co/datasets/allenai/openbookqa/resolve/388097ea7776314e93a529163e0fea805b8a6454/main/train-00000-of-00001.parquet /mnt/local/@PROJECT@/na27/x/obqa
+#1 +60+60 # 1797959986
+#na27-r2
 
 # #d
 # #datasets
