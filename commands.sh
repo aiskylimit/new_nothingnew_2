@@ -1,4 +1,4 @@
-#2 -f-/mnt/local/aiskylimit_new_nothingnew_2/na27/out/r1/logs/main.log +400 # 1797956390
+#2 -f-/mnt/local/aiskylimit_new_nothingnew_2/na27/out/r1/logs/main.log,/mnt/local/aiskylimit_new_nothingnew_2/na27/out/r1/logs/judge_files.log,/mnt/local/aiskylimit_new_nothingnew_2/na27/out/r1/manifest/deadline.json +400 # 1797957774
 #na27-log
 
 # #d
