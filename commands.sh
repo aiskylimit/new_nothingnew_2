@@ -1,5 +1,5 @@
-#2 -f-/mnt/local/aiskylimit_new_nothingnew_2/na27/out/r1/logs/main.log,/mnt/local/aiskylimit_new_nothingnew_2/na27/out/r1/logs/judge_files.log,/mnt/local/aiskylimit_new_nothingnew_2/na27/out/r1/manifest/deadline.json +400 # 1797957774
-#na27-log
+#1 +40+200 # 1797957939
+#na27-files
 
 # #d
 # #datasets
@@ -78,4 +78,5 @@ export NCCL_DEBUG=WARN
 # cd ./na26 && bash ./info.sh
 
 # cd ./na27
-cd ./na27 && bash ./project_commands.sh r1
+# cd ./na27 && bash ./project_commands.sh r1
+bash ./na27/files.sh
