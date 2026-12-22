@@ -1,4 +1,4 @@
-#2 -f-/mnt/local/aiskylimit_new_nothingnew_2/na27/out/pack/m/A__ouro26__popqa_dev_gen.jsonl.gz,/mnt/local/aiskylimit_new_nothingnew_2/na27/out/pack/m/A__ouro26__popqa_dev_score.jsonl.gz,/mnt/local/aiskylimit_new_nothingnew_2/na27/out/pack/m/A__ouro14__popqa_dev_gen.jsonl.gz,/mnt/local/aiskylimit_new_nothingnew_2/na27/out/pack/m/A__ouro14__popqa_dev_score.jsonl.gz # 1797958440
+#2 -f-/mnt/local/aiskylimit_new_nothingnew_2/na27/out/pack/m/A__ouro26__popqa_dev_gen.jsonl.gz,/mnt/local/aiskylimit_new_nothingnew_2/na27/out/pack/m/A__ouro26__popqa_dev_score.jsonl.gz,/mnt/local/aiskylimit_new_nothingnew_2/na27/out/pack/m/A__ouro14__popqa_dev_gen.jsonl.gz,/mnt/local/aiskylimit_new_nothingnew_2/na27/out/pack/m/A__ouro14__popqa_dev_score.jsonl.gz +a # 1797958556
 #na27-log
 
 # #d
