@@ -122,6 +122,7 @@ class OPSDTrainer(SFTTrainer):
         use_thinking_machines_loss: bool = False,
         fixed_teacher: bool = False,
         reason_first: bool = False,
+        rollout_batch_per_step: bool = False,
         top_k_loss: int | None = None,
         jsd_token_clip: float | None = None,
         use_ema_teacher: bool = False,
@@ -217,6 +218,10 @@ class OPSDTrainer(SFTTrainer):
         self.use_thinking_machines_loss = use_thinking_machines_loss
         self.fixed_teacher = fixed_teacher
         self.reason_first = reason_first
+        self.rollout_batch_per_step = rollout_batch_per_step
+        self._step_rollout_batches = []
+        self._step_rollout_completions = []
+        self._step_rollout_index = 0
         self.top_k_loss = top_k_loss
         self.jsd_token_clip = jsd_token_clip
         self.use_ema_teacher = use_ema_teacher
@@ -305,6 +310,18 @@ class OPSDTrainer(SFTTrainer):
         self._metrics = {"train": defaultdict(list), "eval": defaultdict(list)}
         self._total_train_tokens = 0
         self.use_vllm = args.use_vllm
+        if rollout_batch_per_step and (
+            not self.use_vllm
+            or args.vllm_mode != "colocate"
+            or self.accelerator.num_processes != 1
+            or args.vllm_tensor_parallel_size != 1
+            or args.vllm_sync_frequency != 1
+            or self.reason_first
+        ):
+            raise ValueError(
+                "rollout_batch_per_step requires single-process colocated vLLM (TP=1), "
+                "vLLM weight sync every optimizer step, and reason_first=False."
+            )
         if self.use_vllm:
             if not is_vllm_available():
                 raise ImportError(
@@ -915,33 +932,14 @@ class OPSDTrainer(SFTTrainer):
 
         return generated_tokens, new_attention_mask, new_labels
 
-    @profiling_decorator
-    def _generate_on_policy_outputs_vllm(self, inputs, generation_config, pad_token_id=None):
-        """Generate on-policy outputs from student prompts using vLLM."""
+    def _decode_vllm_student_prompts(self, inputs):
+        original = self.processing_class.batch_decode(inputs["student_prompts"], skip_special_tokens=False)
+        pad_token = self.processing_class.pad_token
+        clean = [prompt.replace(pad_token, "") for prompt in original] if pad_token else original
+        return clean, original
+
+    def _sample_vllm_completion_ids(self, prompts_text_for_vllm, generation_config):
         import time
-
-        device = self.accelerator.device
-
-        prompts_text_for_vllm = self.processing_class.batch_decode(
-            inputs["student_prompts"],
-            skip_special_tokens=False,
-        )
-        # Remove padding token text if it appears, as vLLM expects clean prompts
-        if self.processing_class.pad_token:
-            prompts_text_for_vllm = [
-                p.replace(self.processing_class.pad_token, "") for p in prompts_text_for_vllm
-            ]
-
-        # Also decode prompts WITH special tokens for logging
-        prompts_text_with_special = self.processing_class.batch_decode(
-            inputs["student_prompts"],
-            skip_special_tokens=False,
-        )
-
-        # system_prompt = "Please reason step by step, and put your final answer within \\boxed{}."
-        # target_system_prompt = "You are Qwen, created by Alibaba Cloud. You are a helpful assistant."
-        # prompts_text = [p.replace(target_system_prompt, system_prompt) for p in prompts_text]
-        # Add system prompt to prompts
 
         max_completion_length = generation_config.max_new_tokens
         temperature = generation_config.temperature
@@ -1036,6 +1034,57 @@ class OPSDTrainer(SFTTrainer):
         print(
             f"vLLM generation done - elapsed time: {elapsed_time:.2f}s, prompts: {num_prompts}, total tokens: {total_completion_tokens}, avg length: {avg_completion_length:.1f}, speed: {tokens_per_sec:.1f} tok/s"
         )
+        return completion_ids
+
+    def get_batch_samples(self, epoch_iterator, num_batches, device):
+        batches, num_items = super().get_batch_samples(epoch_iterator, num_batches, device)
+        if self.rollout_batch_per_step:
+            if self._step_rollout_batches:
+                raise RuntimeError("Previous optimizer step left unconsumed rollouts.")
+            self._step_rollout_batches = list(batches)
+        return batches, num_items
+
+    def _take_step_rollouts(self, inputs):
+        index = self._step_rollout_index
+        batches = self._step_rollout_batches
+        if index >= len(batches) or batches[index] is not inputs:
+            raise RuntimeError("vLLM rollout order diverged from the optimizer-step micro-batches.")
+        if index == 0:
+            prompt_groups = [self._decode_vllm_student_prompts(batch)[0] for batch in batches]
+            prompts = [prompt for group in prompt_groups for prompt in group]
+            # Wait for training_step: Trainer has restored checkpoint RNG state and called on_step_begin.
+            if self._last_vllm_sync_step != self.state.global_step:
+                self._move_model_to_vllm()
+                self._last_vllm_sync_step = self.state.global_step
+            self._wake_vllm_if_needed()
+            completion_ids = self._sample_vllm_completion_ids(prompts, self.generation_config)
+            if len(completion_ids) != len(prompts):
+                raise RuntimeError(f"Expected {len(prompts)} vLLM completion(s), got {len(completion_ids)}.")
+            offset = 0
+            for group in prompt_groups:
+                end = offset + len(group)
+                self._step_rollout_completions.append(completion_ids[offset:end])
+                offset = end
+
+        completion_ids = self._step_rollout_completions[index]
+        self._step_rollout_index += 1
+        if self._step_rollout_index == len(batches):
+            self._step_rollout_index = 0
+            self._step_rollout_batches.clear()
+            self._step_rollout_completions.clear()
+        return completion_ids
+
+    @profiling_decorator
+    def _generate_on_policy_outputs_vllm(self, inputs, generation_config, pad_token_id=None):
+        """Attach vLLM completions using the original training micro-batch layout."""
+        device = self.accelerator.device
+        prompts_text_for_vllm, prompts_text_with_special = self._decode_vllm_student_prompts(inputs)
+        max_completion_length = generation_config.max_new_tokens
+        if self.rollout_batch_per_step:
+            completion_ids = self._take_step_rollouts(inputs)
+        else:
+            self._wake_vllm_if_needed()
+            completion_ids = self._sample_vllm_completion_ids(prompts_text_for_vllm, generation_config)
 
         # We need to combine prompt and completion for new_input_ids
         # Tokenize prompts again to get prompt_ids on the correct device and format
@@ -1427,7 +1476,6 @@ class OPSDTrainer(SFTTrainer):
 
         # === GENERATION PHASE ===
         if self.use_vllm:
-            self._wake_vllm_if_needed()
             result = self._generate_on_policy_outputs_vllm(
                 inputs, self.generation_config, self.processing_class.pad_token_id
             )

@@ -201,6 +201,9 @@ case "${METHOD}" in
         if [[ -n "${FAI_LAMBDA:-}" ]]; then
             METHOD_ARGS+=(--fai_lambda "${FAI_LAMBDA}")
         fi
+        if [[ "${ROLLOUT_BATCH_PER_STEP:-0}" == 1 ]]; then
+            METHOD_ARGS+=(--rollout_batch_per_step)
+        fi
         ;;
     *)
         echo "Unsupported method: ${METHOD}. Expected sft, grpo, or opsd." >&2
