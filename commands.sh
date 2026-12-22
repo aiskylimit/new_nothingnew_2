@@ -1,13 +1,5 @@
-#d
-#datasets
---url https://huggingface.co/datasets/yimingzhang/novelty-bench/resolve/8d78adfc3896716724c6d8a8ad202bc77b8e3dff/data/wildchat-00000-of-00001.parquet /mnt/local/@PROJECT@/na27/x/a1
---url https://huggingface.co/datasets/OpenAssistant/oasst2/resolve/179dd21fc55192153d94adb0e0ce8f69e222bf75/data/validation-00000-of-00001-1deeef95c3248fe0.parquet /mnt/local/@PROJECT@/na27/x/a2
---url https://raw.githubusercontent.com/iesl/protoqa-data/c6c5696cd0cc18d990499a431c2923cef8003104/data/dev/dev.crowdsourced.jsonl /mnt/local/@PROJECT@/na27/x/a3
-#models
---url https://huggingface.co/mistralai/Mistral-Small-3.1-24B-Instruct-2503/resolve/6422280d08bb8453a133c022ef110d6fdef41559/tekken.json /mnt/local/@PROJECT@/na27/x/b1
---url https://huggingface.co/mistralai/Mistral-Small-3.1-24B-Instruct-2503/resolve/6422280d08bb8453a133c022ef110d6fdef41559/config.json /mnt/local/@PROJECT@/na27/x/b2
---url https://huggingface.co/mistralai/Mistral-Small-3.1-24B-Instruct-2503/resolve/6422280d08bb8453a133c022ef110d6fdef41559/generation_config.json /mnt/local/@PROJECT@/na27/x/b3
---url https://huggingface.co/mistralai/Mistral-Small-3.1-24B-Instruct-2503/resolve/6422280d08bb8453a133c022ef110d6fdef41559/consolidated.safetensors /mnt/local/@PROJECT@/na27/x/b4
+#1 +75+200 # 1797932289
+#na27-r1
 
 # #d
 # #datasets
@@ -84,3 +76,7 @@ export NCCL_DEBUG=WARN
 # cd ./na26 && bash ./project_commands.sh
 # cd ./na26 && bash ./info.sh
 # cd ./na26 && bash ./info.sh
+
+# cd ./na27
+bash ./na27/who.sh
+cd ./na27 && bash ./project_commands.sh r1
