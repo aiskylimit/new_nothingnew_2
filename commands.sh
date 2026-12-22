@@ -1,5 +1,5 @@
-#1 +8+60 # 1797959185
-#na27-b
+#2 -f-/mnt/local/aiskylimit_new_nothingnew_2/na27/out/pack/t/bs.tar.gz +a # 1797959356
+#na27-log
 
 # #d
 # #datasets
