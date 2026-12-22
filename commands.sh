@@ -1,4 +1,4 @@
-#2 -f-/mnt/local/aiskylimit_new_nothingnew_2/na27/out/r1/logs/main.log +400 # 1797958390
+#2 -f-/mnt/local/aiskylimit_new_nothingnew_2/na27/out/pack/m/A__ouro26__popqa_dev_gen.jsonl.gz,/mnt/local/aiskylimit_new_nothingnew_2/na27/out/pack/m/A__ouro26__popqa_dev_score.jsonl.gz,/mnt/local/aiskylimit_new_nothingnew_2/na27/out/pack/m/A__ouro14__popqa_dev_gen.jsonl.gz,/mnt/local/aiskylimit_new_nothingnew_2/na27/out/pack/m/A__ouro14__popqa_dev_score.jsonl.gz # 1797958440
 #na27-log
 
 # #d
@@ -79,4 +79,4 @@ export NCCL_DEBUG=WARN
 
 # cd ./na27
 # cd ./na27 && bash ./project_commands.sh r1
-bash ./na27/files.sh
+# bash ./na27/files.sh
