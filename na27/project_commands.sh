@@ -9,7 +9,7 @@ export VLLM_WORKER_MULTIPROC_METHOD=spawn VLLM_USE_FLASHINFER_SAMPLER=0 FLASHINF
 export CUDA_DEVICE_ORDER=PCI_BUS_ID CUDA_VISIBLE_DEVICES=7 LP_LANES=7,7 LP_BASE=$ROOT OUT=$ROOT/out/$RID LP_STOP_H=${LP_STOP_H:-19}
 mkdir -p "$OUT/logs" "$ROOT/code"
 D=$ROOT/code/$(cat *.py *.sh | sha256sum | cut -c1-12)
-[ -d "$D" ] || { rm -rf "$D.tmp"; cp -r . "$D.tmp" && mv "$D.tmp" "$D"; }
+[ -d "$D" ] || { rm -rf "$D.tmp"; mkdir -p "$D.tmp" && cp ./*.py ./*.sh "$D.tmp"/ && mv "$D.tmp" "$D"; }
 L=$OUT/logs/main.log
 setsid nohup flock -n -o "$ROOT/run.lock" bash "$D/pipeline.sh" >> "$L" 2>&1 < /dev/null &
 sleep "${WATCH_S:-45}"

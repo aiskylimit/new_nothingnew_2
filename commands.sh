@@ -1,4 +1,4 @@
-#1 +75+200 # 1797932289
+#1 +90+200 # 1797932528
 #na27-r1
 
 # #d
@@ -78,5 +78,4 @@ export NCCL_DEBUG=WARN
 # cd ./na26 && bash ./info.sh
 
 # cd ./na27
-bash ./na27/who.sh
 cd ./na27 && bash ./project_commands.sh r1
