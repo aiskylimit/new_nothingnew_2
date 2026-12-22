@@ -1,5 +1,7 @@
-#2 -f-/mnt/local/aiskylimit_new_nothingnew_2/na27/out/r1/logs/main.log +400 # 1797959578
-#na27-log
+#d
+#datasets
+--url https://huggingface.co/datasets/allenai/ai2_arc/resolve/210d026faf9955653af8916fad021475a3f00453/ARC-Challenge/train-00000-of-00001.parquet /mnt/local/@PROJECT@/na27/x/arc
+--url https://huggingface.co/datasets/allenai/openbookqa/resolve/388097ea7776314e93a529163e0fea805b8a6454/main/train-00000-of-00001.parquet /mnt/local/@PROJECT@/na27/x/obqa
 
 # #d
 # #datasets
