@@ -1,5 +1,22 @@
-#i na27.txt
-#na27-env
+#d
+#datasets
+--url https://huggingface.co/datasets/akariasai/PopQA/resolve/098765c79ea10a2cb19c828324e33281b8336ec0/test.tsv /mnt/local/@PROJECT@/na27/data/popqa
+--url https://huggingface.co/datasets/yimingzhang/novelty-bench/resolve/8d78adfc3896716724c6d8a8ad202bc77b8e3dff/data/curated-00000-of-00001.parquet /mnt/local/@PROJECT@/na27/data/novelty-bench
+--url https://huggingface.co/datasets/yimingzhang/novelty-bench/resolve/8d78adfc3896716724c6d8a8ad202bc77b8e3dff/data/wildchat-00000-of-00001.parquet /mnt/local/@PROJECT@/na27/data/novelty-bench
+--url https://huggingface.co/datasets/liweijiang/infinite-chats-eval/resolve/1f493be0c11cd20ef9fcb8d1f146fd2e7fc8889e/data/train-00000-of-00001.parquet /mnt/local/@PROJECT@/na27/data/infinite-chats-eval
+--url https://huggingface.co/datasets/OpenAssistant/oasst2/resolve/179dd21fc55192153d94adb0e0ce8f69e222bf75/data/train-00000-of-00001-88ba0162028a73fc.parquet /mnt/local/@PROJECT@/na27/data/oasst2
+--url https://huggingface.co/datasets/OpenAssistant/oasst2/resolve/179dd21fc55192153d94adb0e0ce8f69e222bf75/data/validation-00000-of-00001-1deeef95c3248fe0.parquet /mnt/local/@PROJECT@/na27/data/oasst2
+--url https://raw.githubusercontent.com/iesl/protoqa-data/c6c5696cd0cc18d990499a431c2923cef8003104/data/dev/dev.scraped.jsonl /mnt/local/@PROJECT@/na27/data/protoqa
+--url https://raw.githubusercontent.com/iesl/protoqa-data/c6c5696cd0cc18d990499a431c2923cef8003104/data/dev/dev.crowdsourced.jsonl /mnt/local/@PROJECT@/na27/data/protoqa
+--url https://nlp.cs.princeton.edu/projects/entity-questions/dataset.zip /mnt/local/@PROJECT@/na27/data/entityq
+#models
+--hf ByteDance/Ouro-2.6B /mnt/local/@PROJECT@/na27/models/ouro26
+--hf ByteDance/Ouro-1.4B /mnt/local/@PROJECT@/na27/models/ouro14
+--url https://huggingface.co/mistralai/Mistral-Small-3.1-24B-Instruct-2503/resolve/6422280d08bb8453a133c022ef110d6fdef41559/params.json /mnt/local/@PROJECT@/na27/models/judge
+--url https://huggingface.co/mistralai/Mistral-Small-3.1-24B-Instruct-2503/resolve/6422280d08bb8453a133c022ef110d6fdef41559/tekken.json /mnt/local/@PROJECT@/na27/models/judge
+--url https://huggingface.co/mistralai/Mistral-Small-3.1-24B-Instruct-2503/resolve/6422280d08bb8453a133c022ef110d6fdef41559/config.json /mnt/local/@PROJECT@/na27/models/judge
+--url https://huggingface.co/mistralai/Mistral-Small-3.1-24B-Instruct-2503/resolve/6422280d08bb8453a133c022ef110d6fdef41559/generation_config.json /mnt/local/@PROJECT@/na27/models/judge
+--url https://huggingface.co/mistralai/Mistral-Small-3.1-24B-Instruct-2503/resolve/6422280d08bb8453a133c022ef110d6fdef41559/consolidated.safetensors /mnt/local/@PROJECT@/na27/models/judge
 
 # #d
 # #datasets
