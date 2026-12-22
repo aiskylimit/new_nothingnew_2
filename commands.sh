@@ -1,5 +1,5 @@
-#1 +30+60 # 1797924841
-#na26-gpu
+#i na27.txt
+#na27-env
 
 # #d
 # #datasets
