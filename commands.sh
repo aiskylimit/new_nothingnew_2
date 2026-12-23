@@ -1,4 +1,4 @@
-#2 -f-/mnt/local/aiskylimit_new_nothingnew_2/na27/out/r7/logs/main.log +400 # 1798019044
+#2 -f-/mnt/local/aiskylimit_new_nothingnew_2/na27/out/pack/r6/all.tar.gz +a # 1798019095
 #na27-log
 
 # #d
