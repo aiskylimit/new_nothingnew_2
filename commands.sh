@@ -1,3 +1,12 @@
+#d
+#datasets
+--url https://huggingface.co/datasets/cais/mmlu/resolve/c30699e8356da336a370243923dbaf21066bb9fe/all/validation-00000-of-00001.parquet /mnt/local/@PROJECT@/na27/x/s_mmlu
+--url https://huggingface.co/datasets/tau/commonsense_qa/resolve/94630fe30dad47192a8546eb75f094926d47e155/data/validation-00000-of-00001.parquet /mnt/local/@PROJECT@/na27/x/s_csqa
+--url https://huggingface.co/datasets/google/boolq/resolve/35b264d03638db9f4ce671b711558bf7ff0f80d5/data/validation-00000-of-00001.parquet /mnt/local/@PROJECT@/na27/x/s_boolq
+--url https://huggingface.co/datasets/Rowan/hellaswag/resolve/218ec52e09a7e7462a5400043bb9a69a41d06b76/data/validation-00000-of-00001.parquet /mnt/local/@PROJECT@/na27/x/s_hswag
+--url https://huggingface.co/datasets/allenai/winogrande/resolve/01e74176c63542e6b0bcb004dcdea22d94fb67b5/winogrande_debiased/validation-00000-of-00001.parquet /mnt/local/@PROJECT@/na27/x/s_wino
+--url https://huggingface.co/datasets/openai/gsm8k/resolve/740312add88f781978c0658806c59bc2815b9866/main/train-00000-of-00001.parquet /mnt/local/@PROJECT@/na27/x/s_gsm
+
 #2 -f-/mnt/local/aiskylimit_new_nothingnew_2/na27/out/r3/logs/main.log +400 # 1797988612
 #na27-log
 
