@@ -1,5 +1,5 @@
-#1 +60
-#na27-r7
+#2 -f-/mnt/local/aiskylimit_new_nothingnew_2/na27/out/r6/logs/ouro26_c.log,/mnt/local/aiskylimit_new_nothingnew_2/na27/out/r6/logs/ouro14_c.log +a # 1798018599
+#na27-log
 
 # #d
 # #datasets
