@@ -1,5 +1,5 @@
-#1 +60
-#na27-chk
+#i na27.txt
+#na27-env
 
 # #d
 # #datasets
@@ -84,4 +84,3 @@ export NCCL_DEBUG=WARN
 # cd ./na32 && bash ./project_commands.sh r6
 # cd ./na32 && bash ./parts.sh r5
 # cd ./na33 && bash ./project_commands.sh r7
-O=/mnt/local/aiskylimit_new_nothingnew_2; date -u; hostname; uptime; df -h /mnt/local | tail -1; ls -la --time-style=full-iso /mnt/local $O $O/na27 $O/na27/out $O/na27/models $O/na27/data $O/na33 $O/na34 /mnt/local/uvenvs 2>&1 | cut -c1-150; ls -d /mnt/local/uvenvs/na27/bin/python; pgrep -af 'q9.py|q10.py|project_commands' | cut -c1-160
