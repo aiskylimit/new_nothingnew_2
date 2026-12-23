@@ -1,5 +1,5 @@
-#2 -f-/mnt/local/aiskylimit_new_nothingnew_2/na27/out/pack/r6/all.tar.gz +a # 1798019095
-#na27-log
+#1 +60
+#na27-r8
 
 # #d
 # #datasets
@@ -83,4 +83,5 @@ export NCCL_DEBUG=WARN
 # bash ./na27/bundle.sh bs B__ouro26__protoqa B__ouro14__protoqa A__ouro26__popqa_dev A__ouro14__popqa_dev manifest
 # cd ./na32 && bash ./project_commands.sh r6
 # cd ./na32 && bash ./parts.sh r5
-cd ./na33 && bash ./project_commands.sh r7
+# cd ./na33 && bash ./project_commands.sh r7
+cd ./na34 && bash ./project_commands.sh r8
