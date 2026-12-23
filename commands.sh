@@ -1,11 +1,5 @@
-#d
-#datasets
---url https://raw.githubusercontent.com/nelson-liu/lost-in-the-middle/29b8a6d042ce29abccee3db1a73171a107d7e6af/qa_data/10_total_documents/nq-open-10_total_documents_gold_at_0.jsonl.gz /mnt/local/@PROJECT@/na27/x/nqd
---url https://raw.githubusercontent.com/nelson-liu/lost-in-the-middle/29b8a6d042ce29abccee3db1a73171a107d7e6af/qa_data/10_total_documents/nq-open-10_total_documents_gold_at_4.jsonl.gz /mnt/local/@PROJECT@/na27/x/nqd
---url https://raw.githubusercontent.com/nelson-liu/lost-in-the-middle/29b8a6d042ce29abccee3db1a73171a107d7e6af/qa_data/10_total_documents/nq-open-10_total_documents_gold_at_9.jsonl.gz /mnt/local/@PROJECT@/na27/x/nqd
-
-#2 -f-/mnt/local/aiskylimit_new_nothingnew_2/na27/out/pack/t/r2a.tar.gz,/mnt/local/aiskylimit_new_nothingnew_2/na27/out/pack/t/r2f.tar.gz +a # 1797987852
-#na27-log
+#1 +60+60 # 1797988430
+#na27-r3
 
 # #d
 # #datasets
@@ -87,4 +81,4 @@ export NCCL_DEBUG=WARN
 # cd ./na27 && bash ./project_commands.sh r1
 # bash ./na27/files.sh
 # bash ./na27/bundle.sh bs B__ouro26__protoqa B__ouro14__protoqa A__ouro26__popqa_dev A__ouro14__popqa_dev manifest
-cd ./na28 && bash ./parts.sh r2
+cd ./na29 && bash ./project_commands.sh r3
