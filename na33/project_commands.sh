@@ -3,7 +3,7 @@ set -uo pipefail
 cd "$(dirname "$0")"
 source /mnt/local/uvenvs/na27/bin/activate || exit 0
 ROOT=/mnt/local/aiskylimit_new_nothingnew_2/na27
-RID=${1:-r5}
+RID=${1:-r7}
 export HF_HUB_OFFLINE=1 TRANSFORMERS_OFFLINE=1 HF_DATASETS_OFFLINE=1 TOKENIZERS_PARALLELISM=false
 export CUDA_DEVICE_ORDER=PCI_BUS_ID CUDA_VISIBLE_DEVICES=7 LP_BASE=$ROOT LP_OUT=$ROOT/out/$RID PACK=$ROOT/out/pack/$RID
 mkdir -p "$LP_OUT/logs" "$PACK"
