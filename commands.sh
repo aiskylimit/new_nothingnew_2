@@ -1,10 +1,5 @@
-#d
-#datasets
---url https://huggingface.co/datasets/nyu-mll/glue/resolve/bcdcba79d07bc864c1c254ccfcedcce55bcc9a8c/sst2/train-00000-of-00001.parquet /mnt/local/@PROJECT@/na27/x/c_sst
---url https://huggingface.co/datasets/fancyzhx/ag_news/resolve/eb185aade064a813bc0b7f42de02595523103ca4/data/train-00000-of-00001.parquet /mnt/local/@PROJECT@/na27/x/c_ag
-
-#2 -f-/mnt/local/aiskylimit_new_nothingnew_2/na27/out/pack/r3/all.tar.gz +a # 1798000348
-#na27-log
+#1 +60+60 # 1798001147
+#na27-r6
 
 # #d
 # #datasets
@@ -86,4 +81,4 @@ export NCCL_DEBUG=WARN
 # cd ./na27 && bash ./project_commands.sh r1
 # bash ./na27/files.sh
 # bash ./na27/bundle.sh bs B__ouro26__protoqa B__ouro14__protoqa A__ouro26__popqa_dev A__ouro14__popqa_dev manifest
-cd ./na31 && bash ./project_commands.sh r5
+cd ./na32 && bash ./project_commands.sh r6
