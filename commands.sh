@@ -1,5 +1,5 @@
-#2 -f-/mnt/local/aiskylimit_new_nothingnew_2/na27/out/r7/logs/main.log +400 # 1798040535
-#na27-log
+#1 +60
+#na27-chk
 
 # #d
 # #datasets
@@ -84,4 +84,4 @@ export NCCL_DEBUG=WARN
 # cd ./na32 && bash ./project_commands.sh r6
 # cd ./na32 && bash ./parts.sh r5
 # cd ./na33 && bash ./project_commands.sh r7
-cd ./na34 && bash ./project_commands.sh r8
+O=/mnt/local/aiskylimit_new_nothingnew_2/na27/out/r7; date -u; ls -la --time-style=full-iso $O/g/* | cut -c30-; for p in $(pgrep -f "q9.py --model"); do ps -o pid,etimes,cputimes,pcpu,stat,args -p $p | tail -1 | cut -c1-120; done; nvidia-smi pmon -i 7 -c 8 -s um; nvidia-smi --query-gpu=index,utilization.gpu,memory.used,clocks.sm,clocks_event_reasons.active --format=csv -i 7; for p in $(pgrep -f "q9.py --model"); do ps -o pid,cputimes -p $p | tail -1; done; pgrep -af run.lock | cut -c1-110; tail -c 300 $O/logs/ouro26_g.log
