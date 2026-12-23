@@ -1,3 +1,10 @@
+#d
+#models
+--hf Qwen/Qwen2.5-1.5B-Instruct /mnt/local/@PROJECT@/na27/models/dense14
+--hf Qwen/Qwen2.5-3B-Instruct /mnt/local/@PROJECT@/na27/models/dense26
+#datasets
+--url https://rome.baulab.info/data/dsets/counterfact.json /mnt/local/@PROJECT@/na27/x/cf
+
 #2 -f-/mnt/local/aiskylimit_new_nothingnew_2/na27/out/r3/logs/main.log +400 # 1797989630
 #na27-log
 
