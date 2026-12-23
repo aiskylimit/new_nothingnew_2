@@ -1,5 +1,5 @@
-#1 +60+60 # 1798001759
-#na27-r6
+#2 -f-/mnt/local/aiskylimit_new_nothingnew_2/na27/out/r4/logs/main.log +400 # 1798002281
+#na27-log
 
 # #d
 # #datasets
