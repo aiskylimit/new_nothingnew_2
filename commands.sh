@@ -1,5 +1,5 @@
-#2 -f-/mnt/local/aiskylimit_new_nothingnew_2/na27/out/r2/logs/main.log +400 # 1797967763
-#na27-log
+#1 +8+60 # 1797987690
+#na27-b
 
 # #d
 # #datasets
@@ -81,4 +81,4 @@ export NCCL_DEBUG=WARN
 # cd ./na27 && bash ./project_commands.sh r1
 # bash ./na27/files.sh
 # bash ./na27/bundle.sh bs B__ouro26__protoqa B__ouro14__protoqa A__ouro26__popqa_dev A__ouro14__popqa_dev manifest
-cd ./na28 && bash ./project_commands.sh r2
+cd ./na28 && bash ./parts.sh r2
