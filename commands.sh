@@ -1,5 +1,5 @@
-#1 +8+60 # 1797987690
-#na27-b
+#2 -f-/mnt/local/aiskylimit_new_nothingnew_2/na27/out/pack/t/r2a.tar.gz,/mnt/local/aiskylimit_new_nothingnew_2/na27/out/pack/t/r2f.tar.gz +a # 1797987852
+#na27-log
 
 # #d
 # #datasets
