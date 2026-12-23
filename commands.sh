@@ -1,12 +1,5 @@
-#d
-#models
---hf Qwen/Qwen2.5-1.5B-Instruct /mnt/local/@PROJECT@/na27/models/dense14
---hf Qwen/Qwen2.5-3B-Instruct /mnt/local/@PROJECT@/na27/models/dense26
-#datasets
---url https://rome.baulab.info/data/dsets/counterfact.json /mnt/local/@PROJECT@/na27/x/cf
-
-#2 -f-/mnt/local/aiskylimit_new_nothingnew_2/na27/out/r3/logs/main.log +400 # 1797989630
-#na27-log
+#1 +60+60 # 1797990804
+#na27-r5
 
 # #d
 # #datasets
@@ -88,4 +81,4 @@ export NCCL_DEBUG=WARN
 # cd ./na27 && bash ./project_commands.sh r1
 # bash ./na27/files.sh
 # bash ./na27/bundle.sh bs B__ouro26__protoqa B__ouro14__protoqa A__ouro26__popqa_dev A__ouro14__popqa_dev manifest
-cd ./na30 && bash ./project_commands.sh r4
+cd ./na31 && bash ./project_commands.sh r5
