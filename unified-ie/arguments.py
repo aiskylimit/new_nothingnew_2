@@ -90,6 +90,19 @@ def add_data_args(parser: argparse.ArgumentParser):
                             "root; the dataset with the fewest rows per share is kept whole), chosen once with --seed, "
                             "the rest dropped. Epochs then run over the subset as usual, so no row is repeated more "
                             "than in full-data training (unlike --balance-alpha)")
+    group.add_argument("--train-rows", type=str, default=None,
+                       help="JSON file with \"rows\": the train.jsonl rows to train on, in order "
+                            "(tools/build_selection.py); the rest are dropped")
+    group.add_argument("--curriculum-epochs", type=int, default=0,
+                       help="the first K epochs walk the train rows in stored order (easy to hard with "
+                            "--train-rows), the later ones are shuffled (CurriculumSampler)")
+    group.add_argument("--curriculum-buckets", type=int, default=0,
+                       help="with --curriculum-epochs: cut the stored order into B equal parts (easy .. hard) and "
+                            "shuffle inside each part every epoch; 0 = walk the stored order as is")
+    group.add_argument("--curriculum-mix", type=str, default=None,
+                       help="with --curriculum-buckets B: per dataset, the percent of its rows in each part, e.g. "
+                            "bc5cdr=50-30-20,phee=30-30-40,ddi=20-40-40; rows are dealt at random every epoch, "
+                            "no stored order (CurriculumSampler)")
     group.add_argument("--dynamic-pad", action="store_true",
                        help="pad each batch to its longest row (rounded up to 64) instead of --max-length; "
                             "ignored with the span loss or --student-gen")
@@ -160,15 +173,40 @@ def add_hp_args(parser: argparse.ArgumentParser):
                        help="constant: loss = (1 - kd_ratio) CE + kd_ratio KD; anneal: BAM teacher annealing "
                             "(Clark et al. 2019), the KD weight falls linearly from 1 to 0 over training and "
                             "--kd-ratio is ignored")
-    group.add_argument("--kd-token-weight", type=str, default="none", choices=["none", "teacher"],
+    group.add_argument("--kd-token-weight", type=str, default="none",
+                       choices=["none", "teacher", "trust", "trust_bern", "trust_hard"],
                        help="none: every label token gets the KD weight; teacher: token t gets kd_ratio * w_t with "
                             "w_t = the teacher's probability of the gold token, and its CE gets the rest, "
-                            "(1 - kd_ratio * w_t) CE_t + kd_ratio * w_t KD_t (fkl and sfkl only)")
-    group.add_argument("--mto", type=str, default="none", choices=["none", "equal", "famo", "nashmtl", "fairgrad"],
+                            "(1 - kd_ratio * w_t) CE_t + kd_ratio * w_t KD_t (fkl, sfkl, rkl, srkl and csd only); trust: the "
+                            "same with w_t = min(p_T(gold) / p_S(gold), 1) (TrOPD's trust region on gold tokens); "
+                            "trust_bern: w_t a 0/1 draw with that probability; trust_hard: w_t = 1 where "
+                            "p_T(gold) >= p_S(gold), else 0")
+    group.add_argument("--trust-power", type=float, default=1.0,
+                       help="trust / trust_bern: w_t = min(p_T(gold) / p_S(gold), 1) ** power")
+    group.add_argument("--kd-gap", type=str, default="none", choices=["none", "dev", "test"],
+                       help="none: one --kd-ratio for every row; dev / test: one KD ratio per source dataset (= per "
+                            "teacher), --kd-ratio until the first evaluation, then set after every evaluation from the "
+                            "student's F1 gap to that dataset's teacher on that split (mto.GapKD). test is an oracle: "
+                            "the student sees test scores while training, a go / no-go check, not a result")
+    group.add_argument("--kd-gap-min", type=float, default=0.5, help="--kd-gap: KD ratio of a dataset with no gap")
+    group.add_argument("--kd-gap-max", type=float, default=0.9,
+                       help="--kd-gap: KD ratio of a dataset whose relative gap is --kd-gap-ref or more")
+    group.add_argument("--kd-gap-ref", type=float, default=0.1,
+                       help="--kd-gap: relative gap (teacher F1 - student F1) / teacher F1 that gets --kd-gap-max")
+    group.add_argument("--mto", type=str, default="none",
+                       choices=["none", "equal", "famo", "nashmtl", "fairgrad", "amtl"],
                        help="task weighting (mto.py): none = one token mean over the batch (as before); equal = "
                             "mean of the per-task losses (ee, ner, re); famo = FAMO (Liu et al. 2023) weights; "
                             "nashmtl = Nash-MTL (Navon et al. 2022), fairgrad = FairGrad (Ban and Ji 2024): "
-                            "weights from the task gradients, one extra backward pass per task")
+                            "weights from the task gradients, one extra backward pass per task; amtl = "
+                            "Achievement-based MTL (Yun and Cho 2023): weights from each task's dev score over its "
+                            "teacher's, set after every dev evaluation, weighted geometric mean of the task losses")
+    group.add_argument("--amtl-potential", type=str, default=None,
+                       help="amtl: task potentials as dev scores in %%, e.g. \"ee=76.2,ner=89.4,re=45.0\"; default: "
+                            "read from the --teacher-peft-paths teachers' log.txt (mean over a task's teachers)")
+    group.add_argument("--amtl-focusing", type=float, default=2.0, help="amtl: focusing factor (authors' default 2)")
+    group.add_argument("--amtl-margin", type=float, default=0.05,
+                       help="amtl: potential = teacher score x (1 + margin) (authors' default 0.05)")
     group.add_argument("--fairgrad-alpha", type=float, default=2.0,
                        help="FairGrad: alpha of the alpha-fair utility (1 = the Nash-MTL condition)")
     group.add_argument("--famo-lr", type=float, default=0.025, help="FAMO: Adam LR of the task logits")

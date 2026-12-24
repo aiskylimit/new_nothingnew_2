@@ -42,6 +42,8 @@ class LMTrainDataset(Dataset):
                     self.raw = [self.raw[i] for i in self.keep]
                 if split == "train" and getattr(args, "subset_alpha", None) is not None:
                     self.take_subset(args.subset_alpha, args.seed)
+                if split == "train" and getattr(args, "train_rows", None) is not None:
+                    self.take_rows(args.train_rows)
                 self.answers = [x["response"] if isinstance(x["response"], list) else [x["response"]] for x in self.raw]
                 self.full_texts = [x["prompt"] + x["response"] for x in self.raw]
                 self.offset_mapping = [tokenizer(text, return_offsets_mapping=True, truncation=True, 
@@ -77,6 +79,21 @@ class LMTrainDataset(Dataset):
         self.raw = [self.raw[i] for i in chosen]
         print_rank(f"--subset-alpha {alpha}: train rows " + ", ".join(
             f"{d} {quota[d]}/{len(groups[d])}" for d in sorted(groups)) + f" (total {len(chosen)})")
+
+    def take_rows(self, path):
+        """--train-rows: train on the rows of train.jsonl listed in the JSON file (key "rows"), in that
+        order (tools/build_selection.py writes them easy to hard), and drop the rest."""
+        assert self.keep is None and getattr(self.args, "subset_alpha", None) is None,             "--train-rows excludes --datasets and --subset-alpha"
+        with open(path) as f:
+            rows = json.load(f)["rows"]
+        assert len(set(rows)) == len(rows), f"{path} lists a row twice"
+        self.keep = rows
+        self.raw = [self.raw[i] for i in rows]
+        counts = {}
+        for x in self.raw:
+            counts[x["dataset"]] = counts.get(x["dataset"], 0) + 1
+        print_rank(f"--train-rows {path}: " + ", ".join(f"{d} {n}" for d, n in sorted(counts.items()))
+                   + f" (total {len(rows)})")
 
     def get_span_offsets(self):
         """Per row, the (start, end) characters in prompt + response of every span the span loss compares:
@@ -476,6 +493,70 @@ class BalancedSampler(torch.utils.data.Sampler):
             os.makedirs(self.log_dir, exist_ok=True)
             with open(os.path.join(self.log_dir, f"epoch_{self.epoch}_indices.json"), "w") as f:
                 json.dump(indices, f)
+        return iter(indices[self.rank::self.num_replicas])
+
+    def __len__(self):
+        return self.num_samples
+
+
+class CurriculumSampler(torch.utils.data.Sampler):
+    """--curriculum-epochs K: epochs 0 .. K-1 walk the train rows in their stored order (--train-rows
+    writes them easy to hard), later epochs are shuffled as DistributedSampler(shuffle=True,
+    drop_last=True) would. Rows are split across ranks by stride.
+    --curriculum-buckets B: a curriculum epoch cuts the stored order into B equal consecutive parts (easy,
+    ..., hard) and shuffles the rows inside each part, a new shuffle every epoch; the parts still come
+    easy to hard.
+    --curriculum-mix "bc5cdr=50-30-20,phee=30-30-40,ddi=20-40-40": the parts are no longer cut from the
+    stored order. Every curriculum epoch deals each dataset's rows at random into the B parts by its
+    percentages (bc5cdr: 50% of its rows to part 1, 30% to part 2, 20% to part 3), so every row is seen once
+    per epoch; each part is then shuffled and the parts run 1, ..., B."""
+
+    def __init__(self, dataset, epochs, rank, num_replicas, seed=0, buckets=0, mix=None):
+        self.n, self.curriculum_epochs, self.buckets = len(dataset), epochs, buckets
+        self.rank, self.num_replicas, self.seed, self.epoch = rank, num_replicas, seed, 0
+        self.num_samples = self.n // num_replicas
+        self.groups = None
+        if mix:
+            self.shares = {d: [int(x) for x in v.split("-")] for d, v in (kv.split("=") for kv in mix.split(","))}
+            assert all(len(v) == buckets and sum(v) == 100 for v in self.shares.values()), \
+                f"--curriculum-mix {mix}: every dataset needs {buckets} (--curriculum-buckets) percentages summing to 100"
+            self.groups = {}
+            for i, x in enumerate(dataset.raw[:self.n]):
+                self.groups.setdefault(x["dataset"], []).append(i)
+            assert set(self.groups) <= set(self.shares), f"--curriculum-mix {mix} misses {set(self.groups) - set(self.shares)}"
+            sizes = [[len(rows) * c // 100 for c in self.cumulative(d)] for d, rows in sorted(self.groups.items())]
+            print_rank(f"CurriculumSampler mix: rows per part " + "; ".join(
+                f"{d} " + "/".join(str(c[b + 1] - c[b]) for b in range(buckets))
+                for d, c in zip(sorted(self.groups), sizes)))
+
+    def cumulative(self, d):
+        c = [0]
+        for x in self.shares[d]:
+            c.append(c[-1] + x)
+        return c
+
+    def set_epoch(self, epoch):
+        self.epoch = epoch
+
+    def __iter__(self):
+        indices = list(range(self.n))
+        g = torch.Generator()
+        g.manual_seed(self.seed + self.epoch)
+        if self.epoch >= self.curriculum_epochs:
+            indices = torch.randperm(self.n, generator=g).tolist()
+        elif self.groups is not None:
+            parts = [[] for _ in range(self.buckets)]
+            for d, rows in sorted(self.groups.items()):
+                rows = [rows[i] for i in torch.randperm(len(rows), generator=g).tolist()]
+                c = [len(rows) * x // 100 for x in self.cumulative(d)]
+                for b in range(self.buckets):
+                    parts[b] += rows[c[b]:c[b + 1]]
+            indices = [p[i] for p in parts for i in torch.randperm(len(p), generator=g).tolist()]
+        elif self.buckets > 1:
+            cuts = [self.n * b // self.buckets for b in range(self.buckets + 1)]
+            indices = [cuts[b] + i for b in range(self.buckets)
+                       for i in torch.randperm(cuts[b + 1] - cuts[b], generator=g).tolist()]
+        indices = indices[:self.num_samples * self.num_replicas]
         return iter(indices[self.rank::self.num_replicas])
 
     def __len__(self):

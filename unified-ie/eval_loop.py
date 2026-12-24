@@ -118,6 +118,7 @@ def score_responses(args, responses, references, rows, split, epoch):
             res[task], scores[task] = score_responses(args, [responses[i] for i in idx], [references[i] for i in idx],
                                                       [rows[i] for i in idx], split, epoch)
         res["mean_task_score"] = sum(scores.values()) / len(scores)
+        res["task_scores"] = scores
         line = (f"RESULT {split} epoch {epoch} | tasks   | " + " | ".join(f"{t} {100 * s:.2f}" for t, s in scores.items())
                 + f" | mean {100 * res['mean_task_score']:.2f}")
         print_rank(line)
@@ -148,7 +149,22 @@ def score_responses(args, responses, references, rows, split, epoch):
     return res, score
 
 
-def evaluate(args, tokenizer, model, dataset, split, epoch, device, adaptive_threshold=None):
+def scores_by_dataset(res):
+    """{source dataset: F1 in [0, 1]} from score_responses' metrics, in the metric the dev score uses: trigger (EE),
+    triple (RE), entity (NER). Empty without per-dataset scores (EE without --label-map)."""
+    parts = [res[t] for t in res["task_scores"]] if "task_scores" in res else [res]
+    out = {}
+    for r in parts:
+        for ds, m in r.get("by_dataset", {}).items():
+            if isinstance(m, dict):
+                out[ds] = m[next(k for k in ("trigger", "triple", "entity") if k in m)]["f1"]
+    return out
+
+
+def evaluate(args, tokenizer, model, dataset, split, epoch, device, adaptive_threshold=None, task_scores=None,
+             dataset_scores=None):
+    """task_scores: a dict that gets {task: score} of a split with several tasks (rank 0 only, --mto amtl);
+    dataset_scores: a dict that gets {source dataset: score} (rank 0 only, --kd-gap)"""
     dp_world_size = dist.get_world_size()
     loss_func = nn.CrossEntropyLoss()
     print_rank("dp size", dp_world_size)
@@ -184,6 +200,10 @@ def evaluate(args, tokenizer, model, dataset, split, epoch, device, adaptive_thr
             references = dataset.answers[:len(dataset)]
             responses = responses[:len(references)]
             res, score[0] = score_responses(args, responses, references, dataset.raw[:len(dataset)], split, epoch)
+            if task_scores is not None:
+                task_scores.update(res.get("task_scores", {}))
+            if dataset_scores is not None:
+                dataset_scores.update(scores_by_dataset(res))
             eval_dir = os.path.join(args.save, "eval", str(epoch))
             os.makedirs(eval_dir, exist_ok=True)
             with open(os.path.join(eval_dir, f"{split}_answers.jsonl"), "w") as f:
@@ -200,10 +220,14 @@ def evaluate(args, tokenizer, model, dataset, split, epoch, device, adaptive_thr
     return all_loss / step, score.item()
 
 
-def evaluate_dev_and_test(args, tokenizer, model, dataset, epoch, device, best, adaptive_threshold=None):
+def evaluate_dev_and_test(args, tokenizer, model, dataset, epoch, device, best, adaptive_threshold=None,
+                          task_scores=None, dataset_scores=None):
     """Dev every time; test every time (--eval-gen-mode every) or only when the dev score beats the best
-    so far (best). Returns (dev loss, new best score)."""
-    dev_loss, dev_score = evaluate(args, tokenizer, model, dataset["dev"], "dev", epoch, device, adaptive_threshold)
+    so far (best). Returns (dev loss, new best score). task_scores: filled with the dev {task: score};
+    dataset_scores = {"dev": {}, "test": {}}: filled with each split's {source dataset: score}."""
+    split_scores = lambda s: None if dataset_scores is None else dataset_scores[s]
+    dev_loss, dev_score = evaluate(args, tokenizer, model, dataset["dev"], "dev", epoch, device, adaptive_threshold,
+                                   task_scores, split_scores("dev"))
     improved = dev_score > best
     if improved:
         best = dev_score
@@ -211,5 +235,5 @@ def evaluate_dev_and_test(args, tokenizer, model, dataset, epoch, device, best, 
         print_rank(line)
         save_rank(line, os.path.join(args.save, "log.txt"))
     if args.eval_gen_mode == "every" or improved:
-        evaluate(args, tokenizer, model, dataset["test"], "test", epoch, device)
+        evaluate(args, tokenizer, model, dataset["test"], "test", epoch, device, dataset_scores=split_scores("test"))
     return dev_loss, best

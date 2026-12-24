@@ -28,7 +28,7 @@ from torch.optim.lr_scheduler import CosineAnnealingLR
 
 from arguments import get_args
 
-from data_utils.lm_datasets import LMTrainDataset, label_window, BalancedSampler, balanced_quota
+from data_utils.lm_datasets import LMTrainDataset, label_window, BalancedSampler, CurriculumSampler, balanced_quota
 from data_utils.data_utils import LLMDataset
 from utils import get_optimizer_params, get_optimizer_params_peft, print_args, initialize
 from utils import print_rank, get_rank
@@ -45,7 +45,7 @@ from rouge_metric import compute_metrics
 
 from peft import PeftModel
 from eval_loop import check_gen_backend, evaluate, evaluate_dev_and_test
-from mto import TaskWeighting, task_rows
+from mto import GapKD, TaskWeighting, task_rows, teacher_potential
 
 torch.set_num_threads(4)
 
@@ -229,17 +229,39 @@ def teacher_gold_prob(teacher_logits, label):
         return logp.exp() * (label != -100)
 
 
+def trust_weight(teacher_logits, logits, label, mode, power=1.0):
+    """--kd-token-weight trust / trust_bern: w_t = min(p_T(y_t) / p_S(y_t), 1) for the gold token y_t, the
+    acceptance rule of speculative decoding as TrOPD (arXiv 2606.01249) uses it, here on gold tokens: where the
+    teacher trusts the gold token less than the student does, its KD weight drops and CE takes over. trust_bern
+    draws a 0/1 mask with that probability (TrOPD's form); trust_hard = 1 where p_T(y_t) >= p_S(y_t), else 0.
+    --trust-power p raises the soft weight to p (p > 1 cuts KD harder). 0 where the label is -100; no gradient."""
+    with torch.no_grad():
+        idx = label.clamp(min=0).unsqueeze(-1)
+        t, s = teacher_logits.float(), logits.float()
+        logp_t = t.gather(-1, idx).squeeze(-1) - torch.logsumexp(t, dim=-1)
+        logp_s = s.gather(-1, idx).squeeze(-1) - torch.logsumexp(s, dim=-1)
+        if mode == "trust_hard":
+            w = (logp_t >= logp_s).float()
+        else:
+            w = (power * (logp_t - logp_s).clamp(max=0)).exp()
+            if mode == "trust_bern":
+                w = torch.bernoulli(w)
+        return w * (label != -100)
+
+
 def get_distil_loss(args, teacher_logits, no_model_batch, logits, token_weight=None):
     if args.model_parallel:
         raise NotImplementedError
-    elif token_weight is not None and not ("sfkl" in args.type or "fkl" in args.type or args.type == "kd"):
-        raise NotImplementedError("--kd-token-weight works with fkl and sfkl only")
+    elif token_weight is not None and not ("sfkl" in args.type or "fkl" in args.type or args.type == "kd"
+                                           or "csd" in args.type or "rkl" in args.type):
+        raise NotImplementedError("--kd-token-weight works with fkl, sfkl, rkl, srkl and csd only")
     else:
         if "sfkl" in args.type:
             distil_loss = skewed_forward_kl(logits, teacher_logits, no_model_batch, lam=args.skew_alpha,
                                             token_weight=token_weight)
         elif "srkl" in args.type:
-            distil_loss = skewed_reverse_kl(logits, teacher_logits, no_model_batch, lam=args.skew_alpha)
+            distil_loss = skewed_reverse_kl(logits, teacher_logits, no_model_batch, lam=args.skew_alpha,
+                                            token_weight=token_weight)
         elif "jsd" in args.type:
             distil_loss = js_distance(logits, teacher_logits, no_model_batch)
         elif "tvd" in args.type:
@@ -247,9 +269,9 @@ def get_distil_loss(args, teacher_logits, no_model_batch, logits, token_weight=N
         elif "fkl" in args.type or args.type == "kd":
             distil_loss = forward_kl(logits, teacher_logits, no_model_batch, token_weight=token_weight)
         elif "rkl" in args.type:
-            distil_loss = reverse_kl(logits, teacher_logits, no_model_batch)
+            distil_loss = reverse_kl(logits, teacher_logits, no_model_batch, token_weight=token_weight)
         elif "csd" in args.type:
-            distil_loss = csd(logits, teacher_logits, no_model_batch)
+            distil_loss = csd(logits, teacher_logits, no_model_batch, token_weight=token_weight)
         elif "amid" in args.type:
             distil_loss = amid(logits, teacher_logits, no_model_batch, args)
         elif "no" in args.type:
@@ -585,6 +607,10 @@ def finetune(args, tokenizer: AutoTokenizer, model: deepspeed.DeepSpeedEngine, o
     if args.balance_alpha is not None:
         sampler = BalancedSampler(dataset["train"], args.balance_alpha, rank=dp_rank, num_replicas=dp_world_size,
                                   seed=args.seed, log_dir=os.path.join(args.save, "balanced_epochs"))
+    elif args.curriculum_epochs > 0:
+        sampler = CurriculumSampler(dataset["train"], args.curriculum_epochs, rank=dp_rank,
+                                    num_replicas=dp_world_size, seed=args.seed, buckets=args.curriculum_buckets,
+                                    mix=args.curriculum_mix)
     else:
         sampler = DistributedSampler(dataset["train"], shuffle=True, drop_last=True, rank=dp_rank, num_replicas=dp_world_size)
     train_dataloader = DataLoader(
@@ -622,8 +648,16 @@ def finetune(args, tokenizer: AutoTokenizer, model: deepspeed.DeepSpeedEngine, o
         h_layer = layer.register_forward_hook(capture_hook_fn)
         hook_handles.append(h_layer)
 
+    potential = None
+    if args.mto == "amtl":
+        potential = teacher_potential(args, {r["dataset"]: r.get("task") for r in dataset["train"].raw})
+        print_rank(f"amtl potentials (teacher dev): {potential}")
     mto = TaskWeighting(args, {r.get("task") for r in dataset["train"].raw}, device,
-                       model.module.parameters()) if args.mto != "none" else None
+                       model.module.parameters(), potential) if args.mto != "none" else None
+    gap_kd = None
+    if args.kd_gap != "none":
+        gap_kd = GapKD(args, {r["dataset"] for r in dataset["train"].raw})
+        print_rank(f"kd gap: teacher {args.kd_gap} F1 {gap_kd.teacher}, KD ratio {args.kd_ratio} until the first evaluation")
 
     def famo_rescore():
         """this step's micro-batches scored again with the updated model, with the teacher outputs kept from
@@ -691,6 +725,7 @@ def finetune(args, tokenizer: AutoTokenizer, model: deepspeed.DeepSpeedEngine, o
 
                     model_batch = student_generator.run_sample(model, gen_data)
                     no_model_batch["label"] = model_batch.pop("no_model_batch")
+                    no_model_batch["loss_mask"] = (no_model_batch["label"] != -100).float()
                     
                     if args.model_type in ["opt"]:
                         model_batch.pop('position_ids')
@@ -751,6 +786,13 @@ def finetune(args, tokenizer: AutoTokenizer, model: deepspeed.DeepSpeedEngine, o
                     token_weight = None
                     if args.kd_token_weight == "teacher":
                         token_weight = teacher_gold_prob(teacher_logits, label_batch["label"])
+                    elif args.kd_token_weight in ("trust", "trust_bern", "trust_hard"):
+                        token_weight = trust_weight(teacher_logits, logits, label_batch["label"],
+                                                    args.kd_token_weight, args.trust_power)
+                    elif gap_kd is not None:
+                        # --kd-gap: the KD ratio of each row's dataset as token weights, with kd_ratio 1 below,
+                        # so token t of a dataset-k row gets (1 - kd_k) CE_t + kd_k KD_t
+                        token_weight = gap_kd.token_weights(no_model_batch["dataset"], label_batch["label"])
                     distil_loss = get_distil_loss(args, teacher_logits, label_batch, logits, token_weight)
                     if args.w_fdd_loss > 0:
                         # FDD baseline, inside the KD term as in open-ed: (1 - kd) CE + kd (KD + FDD)
@@ -775,6 +817,8 @@ def finetune(args, tokenizer: AutoTokenizer, model: deepspeed.DeepSpeedEngine, o
                     # loss = (1 - args.kd_ratio) * lm_loss + args.kd_ratio * (distil_loss + span_loss)
                     # BAM teacher annealing: the target moves from the teacher to the gold labels as training goes
                     kd_ratio = 1 - global_step / args.total_iters if args.kd_schedule == "anneal" else args.kd_ratio
+                    if gap_kd is not None:
+                        kd_ratio = 1.0
                     if token_weight is None:
                         lm_term = (1 - kd_ratio) * lm_loss
                     else:
@@ -888,8 +932,19 @@ def finetune(args, tokenizer: AutoTokenizer, model: deepspeed.DeepSpeedEngine, o
 
             # Evaluation
             if args.eval_interval and global_step % args.eval_interval == 0 and step % args.gradient_accumulation_steps == 0:
+                dev_task_scores = {}
+                split_scores = {"dev": {}, "test": {}}
                 curr_avg_loss, best_dev = evaluate_dev_and_test(args, tokenizer, model, dataset, epoch, device,
-                                                                best_dev, adaptive_threshold)
+                                                                best_dev, adaptive_threshold, dev_task_scores,
+                                                                split_scores)
+                if mto is not None and mto.mode == "amtl":
+                    amtl_line = mto.update_achievement(dev_task_scores)
+                    print_rank(amtl_line)
+                    save_rank(amtl_line, os.path.join(args.save, "log.txt"))
+                if gap_kd is not None:
+                    gap_line = gap_kd.update(split_scores[args.kd_gap])
+                    print_rank(gap_line)
+                    save_rank(gap_line, os.path.join(args.save, "log.txt"))
                 if "adaptive" in args.type:
                     if curr_avg_loss >= prev_avg_loss + args.loss_eps:
                         adaptive_threshold += 0.1
@@ -984,13 +1039,25 @@ def main():
     # FDD is a single-teacher baseline: not split by task, and it reads the layer mapping the span loss uses
     assert args.w_fdd_loss == 0 or (args.mto == "none" and args.w_span_loss == 0), "--w-fdd-loss: no --mto, no span loss"
     assert args.w_fdd_loss == 0 or len(args.student_layer_mapping) > 1, "--w-fdd-loss needs 2+ mapped layers"
+    # --kd-gap: per-dataset KD ratios as token weights on the plain BAM loss (fkl / sfkl, no span loss or FDD,
+    # which would keep weight 1); the scores come from rank 0's scoring only
+    assert args.kd_gap == "none" or (
+        args.teacher_peft_paths is not None and args.mto == "none" and args.kd_token_weight == "none"
+        and args.kd_schedule == "constant" and args.w_span_loss == 0 and args.w_fdd_loss == 0
+        and dist.get_world_size() == 1), \
+        "--kd-gap: multi-teacher, constant KD, no --mto / --kd-token-weight / span loss / FDD, one GPU"
+    assert args.kd_gap != "test" or args.eval_gen_mode == "every", "--kd-gap test needs test answers every epoch"
 
     if args.teacher_peft_paths is not None and args.do_train:
         # every train dataset needs its teacher, and a name that matches no dataset is a typo
         names, rows = set(teacher_peft_paths(args)), set(r["dataset"] for r in dataset["train"].raw)
         assert names == rows, f"--teacher-peft-paths has {sorted(names)}, the train rows are from {sorted(rows)}"
-        # student-generated batches come from the replay buffer, which drops the rows' dataset
-        assert "adaptive" not in args.type and "mixed" not in args.type, "--teacher-peft-paths needs gold batches"
+        # adaptive (DistiLLM): student-generated rows keep their dataset, so each still gets its own teacher
+        assert "mixed" not in args.type, "--teacher-peft-paths: mixed is not supported, adaptive is"
+    if "adaptive" in args.type and args.do_train:
+        # the span loss and --mto read gold-only fields (span offsets in the gold answer, the per-row task split)
+        assert args.student_gen and args.w_span_loss == 0 and args.mto == "none", \
+            "adaptive needs --student-gen, --w-span-loss 0 and --mto none"
 
     if args.teacher_model_path is not None:
         teacher_model = get_teacher_model(args, device)

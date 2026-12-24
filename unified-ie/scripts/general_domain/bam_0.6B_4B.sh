@@ -13,7 +13,9 @@
 # Each part is a switch (env variable, default = BAM); the run dir is named after them:
 #   KD_SCHEDULE=anneal    BAM teacher annealing (KD weight 1 -> 0); constant = fixed KD_RATIO
 #   KD_TYPE=fkl           forward KL, BAM's loss; sfkl = skewed forward KL of EventKD
-#                         (also rkl, srkl, csd, amid: the KD baselines of run11.sh)
+#                         (also rkl, srkl, csd, amid: the KD baselines of run11.sh); adaptive-<loss> (adaptive-sfkl,
+#                         adaptive-csd) = full DistiLLM: that loss plus its adaptive student-generated rows with a
+#                         replay buffer (--student-gen); needs W_SPAN=0
 #   W_SPAN=0              span loss off; 1.0 = EventKD span loss on teacher layers 33/36 (spans: EE trigger,
 #                         type, argument, role; NER entity, type; RE subject, relation, object)
 #   SPAN_LOCATE=response  with W_SPAN > 0: every span where the answer JSON writes it; legacy = the original
@@ -24,11 +26,23 @@
 #                         l1 = absolute difference, as the EventKD paper writes it (adds _l1 to the run dir)
 #   KD_TOKEN_WEIGHT=none  teacher = each label token's KD weight times the teacher's probability of the gold
 #                         token, its CE gets the rest (learn the gold label where the teacher is wrong or unsure)
+#                         trust = weight min(p_T(gold) / p_S(gold), 1) (TrOPD's trust region on gold tokens:
+#                         less KD where the teacher trusts the gold token less than the student); trust_bern = a
+#                         0/1 draw with that probability; trust_hard = 1 where p_T(gold) >= p_S(gold), else 0.
+#                         fkl, sfkl, rkl, srkl and csd; adds _tw / _trust / _trustb / _trusth
+#   TRUST_POW=1           trust / trust_bern: weight to this power (2 = cut KD harder); other values add _tpow<P>
+#   KD_GAP=none           dev / test = one KD ratio per teacher instead of KD_RATIO (KD_RATIO until the first
+#                         evaluation, then 0.5 to 0.9 from the student's F1 gap to that teacher on dev or test;
+#                         mto.GapKD). test is an oracle, not a result. Needs KD_SCHEDULE=constant, W_SPAN=0;
+#                         adds _kdgap<split> to the run dir
 #   MTO=none              one token mean over the batch; equal = mean of the EE, NER, RE losses; famo = FAMO;
 #                         nashmtl = Nash-MTL; fairgrad = FairGrad (FAIRGRAD_ALPHA=2.0) task weights (mto.py).
 #                         Each task's loss is CE, KD and span loss of its rows. nashmtl and fairgrad compute
-#                         every task's gradient: one extra backward pass per task, so 2 to 4x slower
-#   W_FDD=0               FDD baseline (Gong et al. 2025, from open-ed/fdd_finetune.py) off; 1.0 = its loss
+#                         every task's gradient: one extra backward pass per task, so 2 to 4x slower.
+#                         amtl = Achievement-based MTL: weights from each task's dev score over its teacher's
+#                         (read from the teachers' log.txt), set after every dev evaluation; AMTL_POTENTIAL=
+#                         "ee=76.2,ner=89.4,re=45.0" (dev %) overrides the teacher scores
+#   W_FDD=0              FDD baseline (Gong et al. 2025, from open-ed/fdd_finetune.py) off; 1.0 = its loss
 #                         added to the KD term on the S_LAYERS / T_LAYERS pairs (open-ed: S_LAYERS="9 18"
 #                         T_LAYERS="11 23", KD_TYPE=sfkl); adds _fdd<W_FDD> to the run dir
 #   S_LAYERS="25 28"      student layers of the span loss; T_LAYERS="33 36" the teacher layers they pair with
@@ -37,10 +51,23 @@
 #                         its one teacher, so no multi-teacher: with KD_SCHEDULE=constant that is plain
 #                         single-teacher KD, as in the EventKD paper. Saved under bam_0.6B_4B_<DATA>_<DATASET>/
 #   SUBSET=               all train rows; 0.5 = fixed square-root subset (same rows as the SFT student's SUBSET=0.5)
+#   TRAIN_ROWS=           JSON of train rows (tools/build_selection.py, run20.sh): only those rows, in that order;
+#                         adds _rows<file name> to the run dir
+#   CURRICULUM=0          K = the first K epochs walk TRAIN_ROWS in file order (easy to hard), the rest shuffled;
+#                         adds _cur<K> to the run dir
+#   BUCKETS=0             with CURRICULUM: B = cut the order into B equal parts (easy .. hard), shuffled inside each
+#                         part every epoch; adds _b<B> to the run dir
+#   MIX=                  with BUCKETS: percent of each dataset's rows per part, e.g. bc5cdr=50-30-20,phee=30-30-40,
+#                         ddi=20-40-40, dealt at random every epoch (no easy-to-hard order); adds _mix<MIX> to the run dir
 #   TEACHERS=             name=lora_dir,...; empty = best dev epoch of each teacher run in results/ below
+#   TEACHER_HOME=         dir that holds the teacher runs (sft_4B_*); empty = results/qwen3/<DOMAIN>
 #   EVAL_MODE=every       test answers after every epoch (the table takes the epoch with the best dev);
 #                         best = only when the dev score improves (faster, the setting up to run13)
 #   SEED=42               training seed; another value adds _seed<SEED> to the run dir
+#   STUDENT_LORA=0        full fine-tuning of the student; 8 = LoRA rank 8, alpha 16, dropout 0.1, lr 1e-4, the
+#                         student of the EventKD paper; adds _lora<r> to the run dir
+#   STUDENT_LR=           the lr above; a value (e.g. 0.0002) overrides it and adds _lr<value> to the run dir
+#   EPOCHS=5              training epochs; another value adds _e<EPOCHS> to the run dir
 # e.g. KD_SCHEDULE=constant KD_TYPE=sfkl W_SPAN=1.0 bash scripts/general_domain/bam_0.6B_4B.sh ee_v1
 # Standalone; run.sh-style GPU and PORT (defaults below).
 
@@ -92,15 +119,23 @@ SPAN_LOCATE=${SPAN_LOCATE:-response}
 SPAN_SCHEDULE=${SPAN_SCHEDULE:-kd}
 SPAN_DIST=${SPAN_DIST:-mse}
 KD_TOKEN_WEIGHT=${KD_TOKEN_WEIGHT:-none}
+TRUST_POW=${TRUST_POW:-1}
+KD_GAP=${KD_GAP:-none}
 MTO=${MTO:-none}
 FAIRGRAD_ALPHA=${FAIRGRAD_ALPHA:-2.0}
+AMTL_POTENTIAL=${AMTL_POTENTIAL:-}
 W_FDD=${W_FDD:-0}
 SUBSET=${SUBSET:-}
+TRAIN_ROWS=${TRAIN_ROWS:-}
+CURRICULUM=${CURRICULUM:-0}
+BUCKETS=${BUCKETS:-0}
+MIX=${MIX:-}
 S_LAYERS=${S_LAYERS:-25 28}
 T_LAYERS=${T_LAYERS:-33 36}
 DATASET=${DATASET:-}
 EVAL_MODE=${EVAL_MODE:-every}
 SEED=${SEED:-42}
+STUDENT_LORA=${STUDENT_LORA:-0}
 if [ -n "${DATASET}" ]; then
     run=$(for t in ${TEACHER_RUNS}; do [ "${t%%=*}" = "${DATASET}" ] && echo ${t}; done)
     if [ -z "${run}" ]; then
@@ -112,7 +147,7 @@ fi
 TEACHERS=${TEACHERS:-}
 if [ -z "${TEACHERS}" ]; then
     for t in ${TEACHER_RUNS}; do
-        lora=$(python tools/best_lora.py ${BASE_PATH}/results/qwen3/${DOMAIN}/${t#*=}) || exit 1
+        lora=$(python tools/best_lora.py ${TEACHER_HOME:-${BASE_PATH}/results/qwen3/${DOMAIN}}/${t#*=}) || exit 1
         TEACHERS+="${TEACHERS:+,}${t%%=*}=${lora}"
     done
 fi
@@ -134,14 +169,23 @@ fi
 # 16 x 2: the teacher forward and the full-vocabulary KL need room on one 80GB GPU
 BATCH_SIZE=8
 LR=0.00005
+[ "${STUDENT_LORA}" != 0 ] && LR=0.0001   # the EventKD paper's LoRA student
+LR=${STUDENT_LR:-${LR}}
 GRAD_ACC=4
 EVAL_BATCH_SIZE=128
-EPOCHS=5
+EPOCHS=${EPOCHS:-5}
 # length
 MAX_LENGTH=768
 # runtime
-RUN=${KD_TYPE}_${KD_SCHEDULE}$([ "${KD_SCHEDULE}" = constant ] && echo "_kd${KD_RATIO}")$([ "${KD_TOKEN_WEIGHT}" = teacher ] && echo "_tw")_span${W_SPAN}$([ "${W_SPAN}" != 0 ] && echo "_${SPAN_LOCATE}")$([ "${W_SPAN}" != 0 ] && [ "${SPAN_SCHEDULE}" = constant ] && echo "_spanconst")$([ "${W_SPAN}" != 0 ] && [ "${SPAN_DIST}" != mse ] && echo "_${SPAN_DIST}")${SUBSET:+_subset${SUBSET}}$([ "${MTO}" != none ] && echo "_mto${MTO}")$([ "${MTO}" = fairgrad ] && echo "${FAIRGRAD_ALPHA}")$([ "${W_FDD}" != 0 ] && echo "_fdd${W_FDD}")
+RUN=${KD_TYPE}_${KD_SCHEDULE}$([ "${KD_SCHEDULE}" = constant ] && echo "_kd${KD_RATIO}")$([ "${KD_TOKEN_WEIGHT}" = teacher ] && echo "_tw")$([ "${KD_TOKEN_WEIGHT}" = trust ] && echo "_trust")$([ "${KD_TOKEN_WEIGHT}" = trust_bern ] && echo "_trustb")$([ "${KD_TOKEN_WEIGHT}" = trust_hard ] && echo "_trusth")$([ "${TRUST_POW}" != 1 ] && echo "_tpow${TRUST_POW}")$([ "${KD_GAP}" != none ] && echo "_kdgap${KD_GAP}")_span${W_SPAN}$([ "${W_SPAN}" != 0 ] && echo "_${SPAN_LOCATE}")$([ "${W_SPAN}" != 0 ] && [ "${SPAN_SCHEDULE}" = constant ] && echo "_spanconst")$([ "${W_SPAN}" != 0 ] && [ "${SPAN_DIST}" != mse ] && echo "_${SPAN_DIST}")${SUBSET:+_subset${SUBSET}}$([ "${MTO}" != none ] && echo "_mto${MTO}")$([ "${MTO}" = fairgrad ] && echo "${FAIRGRAD_ALPHA}")$([ "${W_FDD}" != 0 ] && echo "_fdd${W_FDD}")
 [ "${S_LAYERS}" != "25 28" ] || [ "${T_LAYERS}" != "33 36" ] && RUN+="_L${S_LAYERS// /-}to${T_LAYERS// /-}"
+[ -n "${TRAIN_ROWS}" ] && RUN+="_rows$(basename ${TRAIN_ROWS} .json)"
+[ "${CURRICULUM}" != 0 ] && RUN+="_cur${CURRICULUM}"
+[ "${BUCKETS}" != 0 ] && RUN+="_b${BUCKETS}"
+[ -n "${MIX}" ] && RUN+="_mix${MIX//[=,]/}"
+[ "${STUDENT_LORA}" != 0 ] && RUN+="_lora${STUDENT_LORA}"
+[ -n "${STUDENT_LR:-}" ] && RUN+="_lr${STUDENT_LR}"
+[ "${EPOCHS}" != 5 ] && RUN+="_e${EPOCHS}"
 [ "${SEED}" != 42 ] && RUN+="_seed${SEED}"
 SAVE_PATH="${BASE_PATH}/results/qwen3/${DOMAIN}/bam_0.6B_4B_${DATA}${DATASET:+_${DATASET}}/${RUN}"
 
@@ -161,6 +205,10 @@ OPTS+=" --num-workers 0"
 OPTS+=" --dev-num -1"
 [ -n "${SUBSET}" ] && OPTS+=" --subset-alpha ${SUBSET}"
 [ -n "${DATASET}" ] && OPTS+=" --datasets ${DATASET}"
+[ -n "${TRAIN_ROWS}" ] && OPTS+=" --train-rows ${TRAIN_ROWS}"
+OPTS+=" --curriculum-epochs ${CURRICULUM}"
+OPTS+=" --curriculum-buckets ${BUCKETS}"
+[ -n "${MIX}" ] && OPTS+=" --curriculum-mix ${MIX}"
 # score each source dataset in its own labels; dev answers every epoch, test answers every epoch (EVAL_MODE=every)
 # or when the dev score (mean per-dataset F1; for mt_v2 the mean of the EE, NER and RE scores) improves (best)
 OPTS+=" --label-map ${LABEL_MAP}"
@@ -181,8 +229,11 @@ OPTS+=" --epochs ${EPOCHS}"
 OPTS+=" --kd-schedule ${KD_SCHEDULE}"
 OPTS+=" --kd-ratio ${KD_RATIO}"
 OPTS+=" --kd-token-weight ${KD_TOKEN_WEIGHT}"
+OPTS+=" --trust-power ${TRUST_POW}"
+OPTS+=" --kd-gap ${KD_GAP}"
 OPTS+=" --mto ${MTO}"
 OPTS+=" --fairgrad-alpha ${FAIRGRAD_ALPHA}"
+[ -n "${AMTL_POTENTIAL}" ] && OPTS+=" --amtl-potential ${AMTL_POTENTIAL}"
 # length
 OPTS+=" --max-length ${MAX_LENGTH}"
 OPTS+=" --max-prompt-length ${MAX_PROMPT}"
@@ -200,8 +251,13 @@ OPTS+=" --seed ${SEED}"
 # deepspeed
 OPTS+=" --deepspeed"
 OPTS+=" --deepspeed_config ${BASE_PATH}/configs/deepspeed/ds_config_bf16.json"
-# type: KD loss on the logits (no student generation)
+# type: KD loss on the logits
 OPTS+=" --type ${KD_TYPE}"
+# adaptive-*: DistiLLM's student-generated rows, sampled with top_k 0, top_p 1.0, temperature 1.0 (the defaults)
+[[ "${KD_TYPE}" == adaptive* ]] && OPTS+=" --student-gen"
+# STUDENT_LORA > 0: LoRA student as in the EventKD paper (rank STUDENT_LORA, alpha 16, dropout 0.1, every
+# projection), lr 1e-4; 0 = full fine-tuning
+[ "${STUDENT_LORA}" != 0 ] && OPTS+=" --peft lora --peft-lora-r ${STUDENT_LORA} --peft-lora-alpha 16 --peft-lora-dropout 0.1"
 # span loss
 OPTS+=" --w-span-loss ${W_SPAN}"
 OPTS+=" --span-locate ${SPAN_LOCATE}"

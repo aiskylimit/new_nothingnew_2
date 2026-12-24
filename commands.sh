@@ -1,11 +1,5 @@
-#d
-#datasets
---hf-dataset datht/unified-ie /mnt/local/@PROJECT@/unified-ie
-#models
---hf Qwen/Qwen3-0.6B /mnt/local/@PROJECT@/unified-ie/models/Qwen3-0.6B
---hf Qwen/Qwen3-4B-Instruct-2507 /mnt/local/@PROJECT@/unified-ie/models/Qwen3-4B-Instruct-2507
-
-#na26-gpu
+#1 +120
+#unified
 #v1
 
 
@@ -30,8 +24,8 @@ export NCCL_DEBUG=WARN
 # # ls -dt /mnt/local/aiskylimit_new_nothingnew_2/OPSD/outputs/fai_opsd_qwen3_4b_4gpu_train_seed42_*/
 # bash ./project_commands.sh --cat_last8 --model 4b --cat-utility-aware
 
-# cd ./unified-ie
-# bash ./project_commands.sh
+cd ./unified-ie
+bash ./project_commands.sh
 
 # cd ./VLM_Embed_Gvendi
 # # python json_filter.py ./MMEB-eval_outputs ./MMEB-evaloutputs-json --overwrite
