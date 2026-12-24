@@ -1,4 +1,4 @@
-#2 -f-/mnt/local/aiskylimit_new_nothingnew_2/na27/out/r9/k/ouro14/four_23.jsonl,/mnt/local/aiskylimit_new_nothingnew_2/na27/out/r9/k/ouro14/four_23.meta.json,/mnt/local/aiskylimit_new_nothingnew_2/na27/out/r9/k/ouro14/two_23.jsonl,/mnt/local/aiskylimit_new_nothingnew_2/na27/out/r9/k/ouro14/two_23.meta.json +a # 1798117046
+#2 -f-/mnt/local/aiskylimit_new_nothingnew_2/na27/out/r9/logs/main.log,/mnt/local/aiskylimit_new_nothingnew_2/na27/out/r9/logs/ouro14_k.log,/mnt/local/aiskylimit_new_nothingnew_2/na27/out/r9/logs/ouro26_k.log,/mnt/local/aiskylimit_new_nothingnew_2/na27/out/r9/logs/versions.txt +400 # 1798118071
 #na27-log
 #v1
 
