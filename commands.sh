@@ -1,5 +1,5 @@
-#1 +120
-#VLM_Embed_Gvendi
+#2 -f-/mnt/local/aiskylimit_new_nothingnew_2/na27/out/r8/logs/main.log,/mnt/local/aiskylimit_new_nothingnew_2/na27/out/r8/logs/ouro14_d.log,/mnt/local/aiskylimit_new_nothingnew_2/na27/out/r8/logs/ouro26_d.log +400 # 1798106174
+#na27-log
 #v1
 
 
