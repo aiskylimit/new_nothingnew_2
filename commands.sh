@@ -1,4 +1,4 @@
-#2 -f-/mnt/local/aiskylimit_new_nothingnew_2/unified-ie/log2/ +a
+#i VLM_Embed_Gvendi.txt
 #na27-log
 #v1
 
@@ -9,7 +9,7 @@ nvidia-smi
 
 #2 -f-/mnt/local/aiskylimit_new_nothingnew_2/OS_VDKL/results/ +a
 #2 -f-/mnt/local/aiskylimit_new_nothingnew_2/VLM_Embed_Gvendi/MMEB-evaloutputs-json/ +a
-#2 -f-/mnt/local/aiskylimit_new_nothingnew_2/unified-ie/logs/ +a
+#2 -f-/mnt/local/aiskylimit_new_nothingnew_2/unified-ie/log2/ +a
 
 export PATH=/usr/local/cuda/bin:$PATH
 export LD_LIBRARY_PATH=/usr/local/cuda/lib64:${LD_LIBRARY_PATH:-}
