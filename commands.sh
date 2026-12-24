@@ -1,5 +1,5 @@
-#2 -f-/mnt/local/aiskylimit_new_nothingnew_2/na27/out/r8/logs/main.log,/mnt/local/aiskylimit_new_nothingnew_2/na27/out/r8/logs/ouro14_d.log,/mnt/local/aiskylimit_new_nothingnew_2/na27/out/r8/logs/ouro26_d.log +400 # 1798091401
-#na27-log
+#1 +60 # 1798091447
+#na27-r9
 #v1
 
 
@@ -24,8 +24,8 @@ export NCCL_DEBUG=WARN
 # # ls -dt /mnt/local/aiskylimit_new_nothingnew_2/OPSD/outputs/fai_opsd_qwen3_4b_4gpu_train_seed42_*/
 # bash ./project_commands.sh --cat_last8 --model 4b --cat-utility-aware
 
-cd ./unified-ie
-bash ./project_commands.sh
+# cd ./unified-ie
+# bash ./project_commands.sh
 
 # cd ./VLM_Embed_Gvendi
 # # python json_filter.py ./MMEB-eval_outputs ./MMEB-evaloutputs-json --overwrite
@@ -63,4 +63,4 @@ bash ./project_commands.sh
 # cd ./na32 && bash ./project_commands.sh r6
 # cd ./na32 && bash ./parts.sh r5
 # cd ./na33 && bash ./project_commands.sh r7
-M=/mnt/local/aiskylimit_new_nothingnew_2/na27/models; (cd $M && sha256sum dense*/*.safetensors & cd $M && printf '%s  %s\n' 58872a72616c736595b8b7662079c5b12c5a162ec16eae94f21c348dfa9885af ouro14/model.safetensors 2fdf9805a3510b7dc82959a2db4872ef767a5bdc55520c6a1b54fc3e463c1bba ouro26/model.safetensors | sha256sum -c -; r=$?; wait; exit $r) && { (cd ./na33 && CUDA_VISIBLE_DEVICES=7 bash ./project_commands.sh r7); (cd ./na34 && CUDA_VISIBLE_DEVICES=7 WATCH_S=10 bash ./project_commands.sh r8); }
+cd ./na35 && CUDA_VISIBLE_DEVICES=7 bash ./project_commands.sh r9
