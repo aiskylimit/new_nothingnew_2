@@ -6,37 +6,37 @@ source /mnt/local/uvenvs/VLM_Embed_Gvendi/bin/activate
 unset PET_RDZV_BACKEND PET_RDZV_ENDPOINT PET_RDZV_ID PET_MASTER_ADDR PET_MASTER_PORT MASTER_ADDR MASTER_PORT RANK WORLD_SIZE LOCAL_RANK
 
 
-# bash set_base_model_path.sh
-# python -c "import zipfile; zipfile.ZipFile('en_core_web_sm.zip/en_core_web_sm.zip').extractall('.')"
-# python fix_lib.py
+bash set_base_model_path.sh
+python -c "import zipfile; zipfile.ZipFile('en_core_web_sm.zip/en_core_web_sm.zip').extractall('.')"
+python fix_lib.py
 
-# # #
-# # 3. Unzip the dataset
 # #
-# mkdir -p vlm2vec_train/MMEB-train/images
-# mkdir -p eval_images
-# unzip ./vlm2vec_train/MMEB-train/images_zip/ImageNet_1K.zip -d ./vlm2vec_train/MMEB-train/images/
-# unzip ./vlm2vec_train/MMEB-train/images_zip/HatefulMemes.zip -d ./vlm2vec_train/MMEB-train/images/
-# unzip ./vlm2vec_train/MMEB-train/images_zip/VOC2007.zip -d ./vlm2vec_train/MMEB-train/images/
-# unzip ./vlm2vec_train/MMEB-train/images_zip/N24News.zip -d ./vlm2vec_train/MMEB-train/images/
-# unzip ./vlm2vec_train/MMEB-train/images_zip/SUN397.zip -d ./vlm2vec_train/MMEB-train/images/
-# unzip ./vlm2vec_eval/MMEB-eval/images.zip -d ./eval_images/
-# unzip ./vlm2vec_train/MMEB-train/images_zip/OK-VQA.zip -d ./vlm2vec_train/MMEB-train/images/
-# unzip ./vlm2vec_train/MMEB-train/images_zip/A-OKVQA.zip -d ./vlm2vec_train/MMEB-train/images/
-# unzip ./vlm2vec_train/MMEB-train/images_zip/DocVQA.zip -d ./vlm2vec_train/MMEB-train/images/
-# unzip ./vlm2vec_train/MMEB-train/images_zip/InfographicsVQA.zip -d ./vlm2vec_train/MMEB-train/images/
-# unzip ./vlm2vec_train/MMEB-train/images_zip/ChartQA.zip -d ./vlm2vec_train/MMEB-train/images/
-# unzip ./vlm2vec_train/MMEB-train/images_zip/Visual7W.zip -d ./vlm2vec_train/MMEB-train/images/
-# unzip ./vlm2vec_train/MMEB-train/images_zip/MSCOCO.zip -d ./vlm2vec_train/MMEB-train/images/
-# unzip ./vlm2vec_external/flickr30k/flickr30k-images.zip -d ./vlm2vec_external/flickr30k/
+# 3. Unzip the dataset
+#
+mkdir -p vlm2vec_train/MMEB-train/images
+mkdir -p eval_images
+unzip ./vlm2vec_train/MMEB-train/images_zip/ImageNet_1K.zip -d ./vlm2vec_train/MMEB-train/images/
+unzip ./vlm2vec_train/MMEB-train/images_zip/HatefulMemes.zip -d ./vlm2vec_train/MMEB-train/images/
+unzip ./vlm2vec_train/MMEB-train/images_zip/VOC2007.zip -d ./vlm2vec_train/MMEB-train/images/
+unzip ./vlm2vec_train/MMEB-train/images_zip/N24News.zip -d ./vlm2vec_train/MMEB-train/images/
+unzip ./vlm2vec_train/MMEB-train/images_zip/SUN397.zip -d ./vlm2vec_train/MMEB-train/images/
+unzip ./vlm2vec_eval/MMEB-eval/images.zip -d ./eval_images/
+unzip ./vlm2vec_train/MMEB-train/images_zip/OK-VQA.zip -d ./vlm2vec_train/MMEB-train/images/
+unzip ./vlm2vec_train/MMEB-train/images_zip/A-OKVQA.zip -d ./vlm2vec_train/MMEB-train/images/
+unzip ./vlm2vec_train/MMEB-train/images_zip/DocVQA.zip -d ./vlm2vec_train/MMEB-train/images/
+unzip ./vlm2vec_train/MMEB-train/images_zip/InfographicsVQA.zip -d ./vlm2vec_train/MMEB-train/images/
+unzip ./vlm2vec_train/MMEB-train/images_zip/ChartQA.zip -d ./vlm2vec_train/MMEB-train/images/
+unzip ./vlm2vec_train/MMEB-train/images_zip/Visual7W.zip -d ./vlm2vec_train/MMEB-train/images/
+unzip ./vlm2vec_train/MMEB-train/images_zip/MSCOCO.zip -d ./vlm2vec_train/MMEB-train/images/
+unzip ./vlm2vec_external/flickr30k/flickr30k-images.zip -d ./vlm2vec_external/flickr30k/
 
-# # # #
-# # # # 4. Unzip the cache
 # # #
-# tar -xzf ./datasets/B3_Qwen2_2B_cls.tar.gz -C .
-# tar -xzf ./datasets/B3_Qwen2_2B_vqa.tar.gz -C .
-# tar -xzf ./datasets/B3_Qwen2_2B_grounding.tar.gz -C .
-# tar -xzf ./datasets/B3_Qwen2_7B_cls.tar.gz -C .
+# # # 4. Unzip the cache
+# #
+tar -xzf ./datasets/B3_Qwen2_2B_cls.tar.gz -C .
+tar -xzf ./datasets/B3_Qwen2_2B_vqa.tar.gz -C .
+tar -xzf ./datasets/B3_Qwen2_2B_grounding.tar.gz -C .
+tar -xzf ./datasets/B3_Qwen2_7B_cls.tar.gz -C .
 
 # tar -xzf ./datasets/Qwen3VL_8B_cls.tar.gz -C .
 # tar -xzf ./datasets/Qwen3VL_8B_vqa.tar.gz -C .

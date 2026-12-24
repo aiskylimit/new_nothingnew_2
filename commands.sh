@@ -1,4 +1,4 @@
-#2 -f-/mnt/local/aiskylimit_new_nothingnew_2/na27/out/r8/d/ouro26/d4_1.jsonl,/mnt/local/aiskylimit_new_nothingnew_2/na27/out/r8/d/ouro26/d4_1.meta.json,/mnt/local/aiskylimit_new_nothingnew_2/na27/out/r8/d/ouro26/d2_4.jsonl,/mnt/local/aiskylimit_new_nothingnew_2/na27/out/r8/d/ouro26/d2_4.meta.json,/mnt/local/aiskylimit_new_nothingnew_2/na27/out/r8/d/ouro26/d3_4.jsonl,/mnt/local/aiskylimit_new_nothingnew_2/na27/out/r8/d/ouro26/d3_4.meta.json +a # 1798103311
+#1 +120
 #na27-log
 #v1
 
@@ -27,9 +27,9 @@ export NCCL_DEBUG=WARN
 # cd ./unified-ie
 # bash ./project_commands.sh
 
-# cd ./VLM_Embed_Gvendi
+cd ./VLM_Embed_Gvendi
 # # python json_filter.py ./MMEB-eval_outputs ./MMEB-evaloutputs-json --overwrite
-# bash ./project_commands.sh
+bash ./project_commands.sh
 
 # cd ./BORD
 # OS_VDKL_GPU_IDS=6,7 bash ./project_commands.sh
@@ -63,4 +63,4 @@ export NCCL_DEBUG=WARN
 # cd ./na32 && bash ./project_commands.sh r6
 # cd ./na32 && bash ./parts.sh r5
 # cd ./na33 && bash ./project_commands.sh r7
-cd ./na35 && CUDA_VISIBLE_DEVICES=7 bash ./project_commands.sh r9
+# cd ./na35 && CUDA_VISIBLE_DEVICES=7 bash ./project_commands.sh r9
