@@ -1,5 +1,5 @@
-#1 +60
-#na27-r10
+#2 -f-/mnt/local/aiskylimit_new_nothingnew_2/na27/out/r9/logs/main.log,/mnt/local/aiskylimit_new_nothingnew_2/na27/out/r9/logs/ouro14_k.log,/mnt/local/aiskylimit_new_nothingnew_2/na27/out/r9/logs/ouro26_k.log,/mnt/local/aiskylimit_new_nothingnew_2/na27/out/r9/logs/versions.txt +400 # 1798114689
+#na27-log
 #v1
 
 
