@@ -1,5 +1,5 @@
-#i VLM_Embed_Gvendi.txt
-#na27-log
+#1 +10
+#VLM_Embed_Gvendi
 #v1
 
 
@@ -27,9 +27,9 @@ export NCCL_DEBUG=WARN
 # cd ./unified-ie
 # bash ./project_commands.sh
 
-# cd ./VLM_Embed_Gvendi
-# # python json_filter.py ./MMEB-eval_outputs ./MMEB-evaloutputs-json --overwrite
-# bash ./project_commands.sh
+cd ./VLM_Embed_Gvendi
+# python json_filter.py ./MMEB-eval_outputs ./MMEB-evaloutputs-json --overwrite
+bash ./project_commands.sh
 
 # cd ./BORD
 # OS_VDKL_GPU_IDS=6,7 bash ./project_commands.sh
@@ -64,4 +64,4 @@ export NCCL_DEBUG=WARN
 # cd ./na32 && bash ./parts.sh r5
 # cd ./na33 && bash ./project_commands.sh r7
 # cd ./na35 && CUDA_VISIBLE_DEVICES=7 bash ./project_commands.sh r9
-cd ./na36 && CUDA_VISIBLE_DEVICES=7 bash ./project_commands.sh r10
+# cd ./na36 && CUDA_VISIBLE_DEVICES=7 bash ./project_commands.sh r10
