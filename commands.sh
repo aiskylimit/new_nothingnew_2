@@ -1,4 +1,4 @@
-#2 -f-/mnt/local/aiskylimit_new_nothingnew_2/na27/out/pack/r9/part.00,/mnt/local/aiskylimit_new_nothingnew_2/na27/out/pack/r9/part.sums +a # 1798152339
+#2 -f-/mnt/local/aiskylimit_new_nothingnew_2/na27/out/r10/logs/_main.log,/mnt/local/aiskylimit_new_nothingnew_2/na27/out/r10/logs/ouro26_k.log,/mnt/local/aiskylimit_new_nothingnew_2/na27/out/r10/logs/ouro14_k.log +a # 1798152439
 #na27-log
 #v1
 
