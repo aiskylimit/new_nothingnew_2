@@ -1,5 +1,5 @@
-#1 +60 # 1798091447
-#na27-r9
+#2 -f-/mnt/local/aiskylimit_new_nothingnew_2/na27/out/r8/d/ouro14/d2_0.jsonl,/mnt/local/aiskylimit_new_nothingnew_2/na27/out/r8/d/ouro14/d2_0.meta.json,/mnt/local/aiskylimit_new_nothingnew_2/na27/out/r8/d/ouro14/d3_0.jsonl,/mnt/local/aiskylimit_new_nothingnew_2/na27/out/r8/d/ouro14/d3_0.meta.json,/mnt/local/aiskylimit_new_nothingnew_2/na27/out/r8/d/ouro14/d4_0.jsonl,/mnt/local/aiskylimit_new_nothingnew_2/na27/out/r8/d/ouro14/d4_0.meta.json,/mnt/local/aiskylimit_new_nothingnew_2/na27/out/r8/d/ouro14/d2_1.jsonl,/mnt/local/aiskylimit_new_nothingnew_2/na27/out/r8/d/ouro14/d2_1.meta.json +a # 1798091555
+#na27-log
 #v1
 
 
