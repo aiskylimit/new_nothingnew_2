@@ -1,4 +1,4 @@
-#2 -f-/mnt/local/aiskylimit_new_nothingnew_2/na27/out/r7/g/ouro26/short_shared_24.jsonl,/mnt/local/aiskylimit_new_nothingnew_2/na27/out/r7/g/ouro26/short_shared_24.meta.json +a # 1798078600
+#2 -f-/mnt/local/aiskylimit_new_nothingnew_2/na27/out/r7/logs/main.log,/mnt/local/aiskylimit_new_nothingnew_2/na27/out/r7/logs/ouro14_e.log,/mnt/local/aiskylimit_new_nothingnew_2/na27/out/r7/logs/ouro26_e.log,/mnt/local/aiskylimit_new_nothingnew_2/na27/out/r7/logs/ouro14_g.log,/mnt/local/aiskylimit_new_nothingnew_2/na27/out/r7/logs/ouro26_g.log,/mnt/local/aiskylimit_new_nothingnew_2/na27/out/r7/logs/dense14_e.log,/mnt/local/aiskylimit_new_nothingnew_2/na27/out/r7/logs/dense26_e.log +400 # 1798079586
 #na27-log
 
 # #d
