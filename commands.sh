@@ -1,6 +1,3 @@
-#d
-#datasets
---url https://raw.githubusercontent.com/tianyi-lab/MiP-Overthinking/ce7228fb01ec6799ae6462e6fff411c1cb616763/data/gsm8k.json /mnt/local/@PROJECT@/na27/x/mip
 #2 -f-/mnt/local/aiskylimit_new_nothingnew_2/na27/out/r10/k/ouro14/base.jsonl,/mnt/local/aiskylimit_new_nothingnew_2/na27/out/r10/k/ouro14/base.meta.json +a # 1798153409
 #na27-log
 #v1
