@@ -11,6 +11,8 @@ USE_DISTILL_GRAD_LOSS=${2:-True}
 KD_WEIGHT=${3:-1.0}
 GRAD_WEIGHT=${4:-0.5}
 NUM_LAYER=${5:-1}
+NUM_SELF_KD_LAYERS=${6:-0}
+SELF_KD_WEIGHT=${7:-1.0}
 
 bool_to_python() {
     case "$1" in
@@ -57,6 +59,9 @@ D_GRAD=$(bool_to_int "$USE_DISTILL_GRAD_LOSS")
 # ============================================================
 
 EXP_NAME="gvendi_simcse${D_CSE}_grad${D_GRAD}_kd-w${KD_WEIGHT}_grad-w${GRAD_WEIGHT}_l${NUM_LAYER}"
+if [ "$NUM_SELF_KD_LAYERS" -gt 0 ]; then
+    EXP_NAME="${EXP_NAME}_skd${NUM_SELF_KD_LAYERS}_skd-w${SELF_KD_WEIGHT}"
+fi
 
 TEA_STU="B3-Qwen2-7B_FastVLM-0.5B_cls"
 
@@ -70,6 +75,8 @@ echo "  USE_DISTILL_GRAD_LOSS = $USE_DISTILL_GRAD_LOSS"
 echo "  KD_WEIGHT             = $KD_WEIGHT"
 echo "  GRAD_WEIGHT           = $GRAD_WEIGHT"
 echo "  NUM LAYER             = $NUM_LAYER"
+echo "  NUM_SELF_KD_LAYERS    = $NUM_SELF_KD_LAYERS"
+echo "  SELF_KD_WEIGHT        = $SELF_KD_WEIGHT"
 echo ""
 echo "OUTPUT_DIR:"
 echo "  $OUTPUT_DIR"
@@ -80,15 +87,13 @@ echo "============================================================"
 # 1. TRAIN
 # ============================================================
 
-# Số lượng GPU trên mỗi node (máy)
-NUM_GPUS_PER_NODE=1
 # Đường dẫn tới file script training của bạn
 TRAIN_SCRIPT="train_distill_ddp.py"
 
 # =========================================================================
 # Dùng torchrun để khởi chạy
 # =========================================================================
-torchrun --standalone --nproc_per_node=$NUM_GPUS_PER_NODE $TRAIN_SCRIPT \
+torchrun --standalone --nproc_per_node=gpu $TRAIN_SCRIPT \
     --model_name "models/FastVLM-0.5B" \
     --teacher_model_name "models/B3_Qwen2_7B" \
     --lora True \
@@ -127,7 +132,9 @@ torchrun --standalone --nproc_per_node=$NUM_GPUS_PER_NODE $TRAIN_SCRIPT \
     --use_distill_grad_loss "$DISTILL_GRAD_BOOL" \
     --kd_weight $KD_WEIGHT \
     --grad_weight $GRAD_WEIGHT \
-    --num_layers $NUM_LAYER
+    --num_layers $NUM_LAYER \
+    --num_self_kd_layers $NUM_SELF_KD_LAYERS \
+    --eos_kd_weight $SELF_KD_WEIGHT
     # --projector_config_path "config/projector_query_pos.json"
 
 
