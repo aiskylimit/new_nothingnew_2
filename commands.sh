@@ -1,5 +1,8 @@
-#i na42.txt
-#na42-env
+#d
+#models
+--hf nvidia/NVIDIA-Nemotron-Labs-Dory1.0-4B-BF16 /mnt/local/@PROJECT@/na27/models/d4
+#2
+#na42-log
 #v1
 
 
