@@ -1,4 +1,4 @@
-#2 -f-/mnt/local/aiskylimit_new_nothingnew_2/_unified-ie/log2/ +a
+#1 +120
 #log
 #v1
 
@@ -25,9 +25,17 @@ export NCCL_DEBUG=WARN
 # bash ./project_commands.sh --cat_last8 --model 4b --cat-utility-aware
 
 
-mkdir -p /mnt/local/aiskylimit_new_nothingnew_2/_unified-ie/log2 && cp -a /mnt/local/aiskylimit_new_nothingnew_2/unified-ie/log2/. /mnt/local/aiskylimit_new_nothingnew_2/_unified-ie/log2/
 cd ./unified-ie
-ls log2
+cd ./log2
+tail -n +1 \
+  bio_sel_random_shuf_e10_eventkd_rkl_trustb.log \
+  bio_sel_random_shuf_e10_eventkd_srkl_trustb.log \
+  general_full_ours_trust_kd0.5_lr3e-4.log \
+  general_full_ours_trust_kd0.7_lr3e-4.log \
+  general_sel_random_shuf_e10_csd_trust_lr3e-4.log \
+  general_sel_random_shuf_e10_eventkd_csd_lr3e-4.log \
+  vn_sel_random_shuf_e10_csd_trusth_lr5e-4.log \
+  vn_sel_random_shuf_e10_eventkd_csd_lr5e-4_span2.log
 # bash ./project_commands.sh
 
 # cd ./VLM_Embed_Gvendi
