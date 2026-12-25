@@ -1,4 +1,4 @@
-#2 -f-/mnt/local/aiskylimit_new_nothingnew_2/unified-ie/log2/ +a
+#1 +10
 #log
 #v1
 
@@ -24,7 +24,8 @@ export NCCL_DEBUG=WARN
 # # ls -dt /mnt/local/aiskylimit_new_nothingnew_2/OPSD/outputs/fai_opsd_qwen3_4b_4gpu_train_seed42_*/
 # bash ./project_commands.sh --cat_last8 --model 4b --cat-utility-aware
 
-# cd ./unified-ie
+cd ./unified-ie
+ls log2
 # bash ./project_commands.sh
 
 # cd ./VLM_Embed_Gvendi
@@ -66,5 +67,5 @@ export NCCL_DEBUG=WARN
 # cd ./na35 && CUDA_VISIBLE_DEVICES=7 bash ./project_commands.sh r9
 # cd ./na36 && CUDA_VISIBLE_DEVICES=7 bash ./project_commands.sh r10
 
-cd ./na42
-CUDA_VISIBLE_DEVICES=7 bash ./project_commands.sh
+# cd ./na42
+# CUDA_VISIBLE_DEVICES=7 bash ./project_commands.sh
