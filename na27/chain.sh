@@ -19,8 +19,7 @@ lane() {
   [ $r = 0 ] || echo "$m" >> "$LP_OUT/logs/failed.txt"
 }
 case $RID in
-  r19) lane f1.py dense14 & lane f1.py dense26 & ;;
-  r20) lane q20.py ouro14 & ;;
+  r21) lane t21.py ouro26 & sleep 60; lane t21.py ouro14 & ;;
   *) log "unknown run"; log "end rc=1"; exit 1 ;;
 esac
 wait
