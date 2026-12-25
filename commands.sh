@@ -1,3 +1,14 @@
+#d
+#datasets
+--url https://huggingface.co/datasets/EleutherAI/hendrycks_math/resolve/21a5633873b6a120296cce3e2df9d5550074f4a3/algebra/train-00000-of-00001.parquet /mnt/local/@PROJECT@/na27/x/h_alg
+--url https://huggingface.co/datasets/EleutherAI/hendrycks_math/resolve/21a5633873b6a120296cce3e2df9d5550074f4a3/counting_and_probability/train-00000-of-00001.parquet /mnt/local/@PROJECT@/na27/x/h_cou
+--url https://huggingface.co/datasets/EleutherAI/hendrycks_math/resolve/21a5633873b6a120296cce3e2df9d5550074f4a3/geometry/train-00000-of-00001.parquet /mnt/local/@PROJECT@/na27/x/h_geo
+--url https://huggingface.co/datasets/EleutherAI/hendrycks_math/resolve/21a5633873b6a120296cce3e2df9d5550074f4a3/intermediate_algebra/train-00000-of-00001.parquet /mnt/local/@PROJECT@/na27/x/h_int
+--url https://huggingface.co/datasets/EleutherAI/hendrycks_math/resolve/21a5633873b6a120296cce3e2df9d5550074f4a3/number_theory/train-00000-of-00001.parquet /mnt/local/@PROJECT@/na27/x/h_num
+--url https://huggingface.co/datasets/EleutherAI/hendrycks_math/resolve/21a5633873b6a120296cce3e2df9d5550074f4a3/prealgebra/train-00000-of-00001.parquet /mnt/local/@PROJECT@/na27/x/h_prealg
+--url https://huggingface.co/datasets/EleutherAI/hendrycks_math/resolve/21a5633873b6a120296cce3e2df9d5550074f4a3/precalculus/train-00000-of-00001.parquet /mnt/local/@PROJECT@/na27/x/h_precal
+#models
+--hf Qwen/Qwen2.5-14B-Instruct /mnt/local/@PROJECT@/na27/models/q14
 #2 -f-/mnt/local/aiskylimit_new_nothingnew_2/na27/out/r10/k/ouro26/gjoint_23.jsonl,/mnt/local/aiskylimit_new_nothingnew_2/na27/out/r10/k/ouro26/gjoint_23.meta.json +a # 1798156881
 #na27-log
 #v1
