@@ -1,5 +1,5 @@
 #1 +60
-#na39-r13
+#na40-r14
 #v1
 
 
@@ -66,5 +66,5 @@ export NCCL_DEBUG=WARN
 # cd ./na35 && CUDA_VISIBLE_DEVICES=7 bash ./project_commands.sh r9
 # cd ./na36 && CUDA_VISIBLE_DEVICES=7 bash ./project_commands.sh r10
 
-cd ./na39
-CUDA_VISIBLE_DEVICES=7 bash ./project_commands.sh r13
+cd ./na40
+CUDA_VISIBLE_DEVICES=7 bash ./project_commands.sh r14
