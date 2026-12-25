@@ -1,5 +1,5 @@
 #2 -f-/mnt/local/aiskylimit_new_nothingnew_2/unified-ie/log2/ +a
-#na27-log
+#log
 #v1
 
 
