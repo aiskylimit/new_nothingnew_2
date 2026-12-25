@@ -1,0 +1,10 @@
+# manager: uv
+# python: 3.12
+# fresh: true
+# Environment name: na43
+vllm==0.26.0
+pandas
+pyarrow
+safetensors
+protobuf
+sentencepiece

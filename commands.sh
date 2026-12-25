@@ -1,5 +1,5 @@
-#2 -f-/mnt/local/aiskylimit_new_nothingnew_2/na27/out/pack/r15/part.sums,/mnt/local/aiskylimit_new_nothingnew_2/na27/out/pack/r15/all.tar.gz,/mnt/local/aiskylimit_new_nothingnew_2/na27/out/r15/logs/main.log +a # 1798203604
-#na27-log
+#i na43.txt
+#na43-env
 #v1
 
 
