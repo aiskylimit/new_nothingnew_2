@@ -1,5 +1,5 @@
-#2 -f-/mnt/local/aiskylimit_new_nothingnew_2/na27/out/share/r17_k.tgz,/mnt/local/aiskylimit_new_nothingnew_2/na27/out/share/r17_main.log,/mnt/local/aiskylimit_new_nothingnew_2/na27/out/share/r17_ouro26.log,/mnt/local/aiskylimit_new_nothingnew_2/na27/out/share/r17_part.sums,/mnt/local/aiskylimit_new_nothingnew_2/na27/out/share/r18_main.log,/mnt/local/aiskylimit_new_nothingnew_2/na27/out/share/r18_ouro26_k.log,/mnt/local/aiskylimit_new_nothingnew_2/na27/out/share/r18_ouro14_k.log +a # 1798224908
-#na27-log
+#1 +60
+#na27-r19
 #v1
 
 
@@ -63,4 +63,4 @@ export NCCL_DEBUG=WARN
 # bash ./project_commands.sh
 
 cd ./na27
-CUDA_VISIBLE_DEVICES=7 bash ./project_commands.sh r18
+CUDA_VISIBLE_DEVICES=7 bash ./project_commands.sh r19 r20

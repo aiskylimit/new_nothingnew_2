@@ -3,10 +3,10 @@
 R=${1:?root}; S=$R/out/share; mkdir -p "$S"; idle=0
 one() {
   local r f
-  for r in r17 r18; do
+  for r in r19 r20; do
     for f in "$R/out/$r"/logs/*; do [ -f "$f" ] && [ "$(stat -c %s "$f")" -lt 5000000 ] && cp -p "$f" "$S/${r}_$(basename "$f")"; done
     for f in "$R/out/pack/$r"/*; do case "$f" in *.tmp) ;; *) [ -f "$f" ] && [ "$(stat -c %s "$f")" -lt 24000000 ] && cp -p "$f" "$S/${r}_$(basename "$f")" ;; esac; done
-    [ -d "$R/out/$r/k" ] && (cd "$R/out/$r" && tar --exclude='samples*' --exclude='*.tmp' -czf "$S/.t18" k 2>/dev/null; mv "$S/.t18" "$S/${r}_k.tgz")
+    [ -d "$R/out/$r/k" ] && (cd "$R/out/$r" && tar --exclude='samples*' --exclude='*.tmp' -czf "$S/.t20" k 2>/dev/null; mv "$S/.t20" "$S/${r}_k.tgz")
   done
 }
 while :; do
