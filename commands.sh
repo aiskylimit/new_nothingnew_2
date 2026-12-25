@@ -1,8 +1,5 @@
-#d
-#models
---hf nvidia/NVIDIA-Nemotron-Labs-Dory1.0-4B-BF16 /mnt/local/@PROJECT@/na27/models/d4
-#2
-#na42-log
+#1 +60
+#na42-r16
 #v1
 
 
@@ -69,5 +66,5 @@ export NCCL_DEBUG=WARN
 # cd ./na35 && CUDA_VISIBLE_DEVICES=7 bash ./project_commands.sh r9
 # cd ./na36 && CUDA_VISIBLE_DEVICES=7 bash ./project_commands.sh r10
 
-cd ./na41
-CUDA_VISIBLE_DEVICES=7 bash ./project_commands.sh r15
+cd ./na42
+CUDA_VISIBLE_DEVICES=7 bash ./project_commands.sh
