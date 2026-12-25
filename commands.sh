@@ -1,4 +1,4 @@
-#2 -f-/mnt/local/aiskylimit_new_nothingnew_2/na27/out/r15/logs/main.log +a # 1798188377
+#2 -f-/mnt/local/aiskylimit_new_nothingnew_2/na27/out/r14/k/ouro26/base.jsonl,/mnt/local/aiskylimit_new_nothingnew_2/na27/out/r14/k/ouro26/base.meta.json +a # 1798188423
 #na27-log
 #v1
 
