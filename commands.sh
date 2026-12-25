@@ -1,5 +1,5 @@
-#1 +60
-#na40-r14
+#2 -f-/mnt/local/aiskylimit_new_nothingnew_2/na27/out/r13/logs/main.log,/mnt/local/aiskylimit_new_nothingnew_2/na27/out/r13/logs/ouro14_k.log,/mnt/local/aiskylimit_new_nothingnew_2/na27/out/r13/logs/ouro26_k.log +400 # 1798182501
+#na27-log
 #v1
 
 
