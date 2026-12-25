@@ -3,19 +3,25 @@ set -uo pipefail
 cd "$(dirname "$0")"
 log() { echo "[$(date -u +%FT%TZ)] $*"; }
 log "start $PWD"
-source /mnt/local/uvenvs/na27/bin/activate || { log "no environment"; log "end rc=1"; exit 1; }
-python - > "$LP_OUT/logs/versions.txt" 2>&1 <<'P'
-from importlib.metadata import distributions
-print('\n'.join(sorted({f"{d.metadata['Name']}=={d.version}" for d in distributions()})))
-P
-(cd "$LP_BASE/out/r7/g" && printf "%s\n" "22e6cb729f386e99e90f9ee9fc9115ac8614e837a6a45e1545ea99fcb26aff1a  ouro26/own.jsonl" "52e1463ee18edad0e25edd23dd040a5a66d1fe94f89e6641ae59f4c56b9f0fd5  ouro14/own.jsonl" | sha256sum -c) || { log "source files wrong"; log "end rc=1"; exit 1; }
-rc=0
-for m in ouro14 ouro26; do
-  for t in 1 2; do
-    log "$m: start try=$t"; python s1.py --model "$m" >> "$LP_OUT/logs/$m.log" 2>&1; r=$?; log "$m: rc=$r"
-    [ $r = 0 ] && break; tail -n 5 "$LP_OUT/logs/$m.log" | cut -c1-300; sleep 20
+used() { nvidia-smi --query-gpu=memory.used --format=csv,noheader,nounits -i "$CUDA_VISIBLE_DEVICES" | tr -d ' '; }
+for i in $(seq 40); do U=$(used); [ "${U:-0}" -lt 10000 ] && break; sleep 15; done
+[ "${U:-0}" -lt 10000 ] || { log "gpu holds ${U} MiB: not starting"; log "end rc=1"; exit 1; }
+pack() { local t=$PACK/all.tar.gz.$BASHPID; (cd "$LP_OUT" && { find k logs -type f ! -name '*.tmp' 2>/dev/null || true; } | tar --warning=no-file-changed -czf "$t" -T -); gzip -t "$t" && mv "$t" "$PACK/all.tar.gz"; }
+lane() {
+  local m=$1 j t r=0; local J=k
+  for j in $J; do
+    for t in 1 2; do
+      log "$m/$j: start try=$t"; python q18.py --model "$m" >> "$LP_OUT/logs/${m}_$j.log" 2>&1; r=$?
+      log "$m/$j: rc=$r"; [ $r = 0 ] && break; tail -n 4 "$LP_OUT/logs/${m}_$j.log"
+    done
+    [ $r = 0 ] || echo "$m/$j" >> "$LP_OUT/logs/failed.txt"
+    pack
   done
-  grep -h 'sampler check\|pairs' "$LP_OUT/logs/$m.log" | tail -n 2; [ $r = 0 ] || rc=1
-done
-(cd "$LP_OUT" && tar -czf "$PACK/all.tar.gz.tmp" k logs && mv "$PACK/all.tar.gz.tmp" "$PACK/all.tar.gz"; cd "$PACK" && rm -f part.* && split -b 17500000 -d all.tar.gz part. && sha256sum all.tar.gz part.* > part.sums; ls -l)
-log "end rc=$rc"; exit $rc
+}
+rm -f "$LP_OUT/logs/failed.txt"
+python -c "import importlib.metadata as m; print(*sorted(f'{d.name}=={d.version}' for d in m.distributions()), sep=chr(10))" > "$LP_OUT/logs/versions.txt" 2>&1
+lane ouro26 & A=$!; sleep 60; lane ouro14 & B=$!
+wait $A $B; pack
+(cd "$PACK" && rm -f part.* && split -b 17500000 -d all.tar.gz part. && sha256sum all.tar.gz part.* > part.sums)
+rc=0; [ -f "$LP_OUT/logs/failed.txt" ] && { rc=1; log "FAILED: $(tr '\n' ' ' < "$LP_OUT/logs/failed.txt")"; }
+ls -l "$PACK"; log "end rc=$rc"; exit $rc

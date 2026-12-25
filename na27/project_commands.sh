@@ -12,6 +12,6 @@ D=$ROOT/code/$R-$(cat ./*.py ./*.sh | sha256sum | cut -c1-12)
 mkdir -p "$LP_OUT/logs" "$PACK"
 setsid nohup flock -n -o "$ROOT/$R.lock" flock -o "$ROOT/run.lock" bash "$D/chain.sh" >> "$LP_OUT/logs/main.log" 2>&1 < /dev/null &
 pgrep -f "^bash $D/share.sh" > /dev/null || setsid nohup bash "$D/share.sh" "$ROOT" > /dev/null 2>&1 < /dev/null &
-sleep 15; pgrep -af "run.lock" | cut -c1-170; tail -n 4 "$ROOT/out/r16/logs/d.log"
+sleep 15; pgrep -af "run.lock" | cut -c1-170; tail -n 4 "$ROOT/out/r17/logs/main.log"
 ls -l "$ROOT/out/share" | tail -n 12
 exit 0
