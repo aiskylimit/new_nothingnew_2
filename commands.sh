@@ -24,6 +24,8 @@ export NCCL_DEBUG=WARN
 # # ls -dt /mnt/local/aiskylimit_new_nothingnew_2/OPSD/outputs/fai_opsd_qwen3_4b_4gpu_train_seed42_*/
 # bash ./project_commands.sh --cat_last8 --model 4b --cat-utility-aware
 
+
+mkdir -p /mnt/local/aiskylimit_new_nothingnew_2/_unified-ie/log2 && cp -a /mnt/local/aiskylimit_new_nothingnew_2/unified-ie/log2/. /mnt/local/aiskylimit_new_nothingnew_2/_unified-ie/log2/
 cd ./unified-ie
 ls log2
 # bash ./project_commands.sh
