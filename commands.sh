@@ -1,5 +1,5 @@
-#2 -f-/mnt/local/aiskylimit_new_nothingnew_2/na27/out/r13/k/ouro14/short.jsonl,/mnt/local/aiskylimit_new_nothingnew_2/na27/out/r13/k/ouro14/short.meta.json +a # 1798185606
-#na27-log
+#1 +60
+#na41-r15
 #v1
 
 
@@ -66,5 +66,5 @@ export NCCL_DEBUG=WARN
 # cd ./na35 && CUDA_VISIBLE_DEVICES=7 bash ./project_commands.sh r9
 # cd ./na36 && CUDA_VISIBLE_DEVICES=7 bash ./project_commands.sh r10
 
-cd ./na40
-CUDA_VISIBLE_DEVICES=7 bash ./project_commands.sh r14
+cd ./na41
+CUDA_VISIBLE_DEVICES=7 bash ./project_commands.sh r15
