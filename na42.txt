@@ -1,0 +1,12 @@
+# manager: uv
+# python: 3.12
+# fresh: true
+# Environment name: na42
+torch==2.13.0
+transformers==5.27.1
+tokenizers
+accelerate
+safetensors
+pandas
+pyarrow
+jinja2
