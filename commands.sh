@@ -1,9 +1,5 @@
-#d
-#models
---hf meta-llama/Llama-3.2-1B-Instruct /mnt/local/@PROJECT@/unified-ie/models/Llama-3.2-1B-Instruct
---hf meta-llama/Meta-Llama-3-8B-Instruct /mnt/local/@PROJECT@/unified-ie/models/Meta-Llama-3-8B-Instruct
-
-#na27-log
+#1 +120
+#unified
 #v1
 
 
@@ -29,18 +25,8 @@ export NCCL_DEBUG=WARN
 # bash ./project_commands.sh --cat_last8 --model 4b --cat-utility-aware
 
 
-# cd ./unified-ie
-# cd ./log2
-# tail -n +1 \
-#   bio_sel_random_shuf_e10_eventkd_rkl_trustb.log \
-#   bio_sel_random_shuf_e10_eventkd_srkl_trustb.log \
-#   general_full_ours_trust_kd0.5_lr3e-4.log \
-#   general_full_ours_trust_kd0.7_lr3e-4.log \
-#   general_sel_random_shuf_e10_csd_trust_lr3e-4.log \
-#   general_sel_random_shuf_e10_eventkd_csd_lr3e-4.log \
-#   vn_sel_random_shuf_e10_csd_trusth_lr5e-4.log \
-#   vn_sel_random_shuf_e10_eventkd_csd_lr5e-4_span2.log
-# bash ./project_commands.sh
+cd ./unified-ie
+bash ./project_commands.sh
 
 # cd ./VLM_Embed_Gvendi
 # python json_filter.py ./MMEB-eval_outputs ./MMEB-evaloutputs-json --overwrite
@@ -66,5 +52,5 @@ export NCCL_DEBUG=WARN
 # cd ./grit
 # bash ./project_commands.sh
 
-cd ./na27
-CUDA_VISIBLE_DEVICES=7 bash ./project_commands.sh r22
+# cd ./na27
+# CUDA_VISIBLE_DEVICES=7 bash ./project_commands.sh r22

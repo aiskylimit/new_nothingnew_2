@@ -1,1 +1,1 @@
-bash run37.sh
+bash run39.sh
