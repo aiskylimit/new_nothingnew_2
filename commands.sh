@@ -1,5 +1,5 @@
-#1 +60
-#na27-r28
+#2 -f-/mnt/local/aiskylimit_new_nothingnew_2/na27/out/share/r26_main.log,/mnt/local/aiskylimit_new_nothingnew_2/na27/out/share/r26_w_ouro26.log,/mnt/local/aiskylimit_new_nothingnew_2/na27/out/share/r26_k.tgz,/mnt/local/aiskylimit_new_nothingnew_2/na27/out/share/r28_main.log,/mnt/local/aiskylimit_new_nothingnew_2/na27/out/share/r28_n_dense14.log,/mnt/local/aiskylimit_new_nothingnew_2/na27/out/share/r28_n_dense26.log,/mnt/local/aiskylimit_new_nothingnew_2/na27/out/share/r28_k.tgz,/mnt/local/aiskylimit_new_nothingnew_2/na27/out/share/r23_ouro14_k.log +a # 1798286404
+#na27-log
 #v1
 
 
