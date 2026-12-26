@@ -1,4 +1,8 @@
-#2 -f-/mnt/local/aiskylimit_new_nothingnew_2/na27/out/share/r20_k.tgz,/mnt/local/aiskylimit_new_nothingnew_2/na27/out/share/r20_main.log,/mnt/local/aiskylimit_new_nothingnew_2/na27/out/share/r20_ouro14_k.log,/mnt/local/aiskylimit_new_nothingnew_2/na27/out/share/r20_versions.txt,/mnt/local/aiskylimit_new_nothingnew_2/na27/out/share/r19_versions.txt,/mnt/local/aiskylimit_new_nothingnew_2/na27/out/share/r21_k.tgz,/mnt/local/aiskylimit_new_nothingnew_2/na27/out/share/r21_main.log,/mnt/local/aiskylimit_new_nothingnew_2/na27/out/share/r21_ouro14_k.log,/mnt/local/aiskylimit_new_nothingnew_2/na27/out/share/r21_ouro26_k.log +a # 1798247771
+#d
+#models
+--hf meta-llama/Llama-3.2-1B-Instruct /mnt/local/@PROJECT@/unified-ie/models/Llama-3.2-1B-Instruct
+--hf meta-llama/Meta-Llama-3-8B-Instruct /mnt/local/@PROJECT@/unified-ie/models/Meta-Llama-3-8B-Instruct
+
 #na27-log
 #v1
 
