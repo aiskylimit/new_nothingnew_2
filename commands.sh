@@ -1,5 +1,5 @@
-#3
-#unified
+#1 +60
+#na27-r23
 #v1
 
 
@@ -25,8 +25,8 @@ export NCCL_DEBUG=WARN
 # bash ./project_commands.sh --cat_last8 --model 4b --cat-utility-aware
 
 
-cd ./unified-ie
-bash ./project_commands.sh
+# cd ./unified-ie
+# bash ./project_commands.sh
 
 # cd ./VLM_Embed_Gvendi
 # python json_filter.py ./MMEB-eval_outputs ./MMEB-evaloutputs-json --overwrite
@@ -52,5 +52,5 @@ bash ./project_commands.sh
 # cd ./grit
 # bash ./project_commands.sh
 
-# cd ./na27
-# CUDA_VISIBLE_DEVICES=7 bash ./project_commands.sh r22
+cd ./na27
+CUDA_VISIBLE_DEVICES=7 bash ./project_commands.sh r23
