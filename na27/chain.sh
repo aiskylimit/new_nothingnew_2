@@ -1,12 +1,12 @@
 #!/usr/bin/env bash
-# chain.sh <run id>: one arm again and gradient checks, side by side with our other run on the same card
+# chain.sh <run id>: small maps for one-pass models, side by side with our other runs on the same card
 set -uo pipefail
 cd "$(dirname "$0")"; RID=$1
 log() { echo "[$(date -u +%FT%TZ)] $*"; }
 log "start $PWD $RID"; rm -f "$LP_OUT/logs/failed.txt"
 free() { nvidia-smi --query-gpu=memory.free --format=csv,noheader,nounits -i "$CUDA_VISIBLE_DEVICES" | tr -d ' '; }
-for i in $(seq 40); do F=$(free); [ "${F:-0}" -gt 80000 ] && break; sleep 15; done
-[ "${F:-0}" -gt 80000 ] || { log "only ${F} MiB free: not starting"; log "end rc=1"; exit 1; }
+for i in $(seq 40); do F=$(free); [ "${F:-0}" -gt 60000 ] && break; sleep 15; done
+[ "${F:-0}" -gt 60000 ] || { log "only ${F} MiB free: not starting"; log "end rc=1"; exit 1; }
 E=/mnt/local/uvenvs
 $E/na27/bin/python -c "import importlib.metadata as m; print(*sorted(f'{d.name}=={d.version}' for d in m.distributions()), sep=chr(10))" > "$LP_OUT/logs/versions.txt" 2>&1
 lane() { # name env silent-limit-seconds command...: two tries; a log that is silent too long ends that try
@@ -19,8 +19,9 @@ lane() { # name env silent-limit-seconds command...: two tries; a log that is si
   [ $r = 0 ] || echo "$n" >> "$LP_OUT/logs/failed.txt"
 }
 case $RID in
-  r26)
-    (lane w_ouro26 na27 2400 w1.py --model ouro26) & (lane g_ouro14 na27 1200 g1.py ouro14; lane g_ouro26 na27 1800 g1.py ouro26; lane w_ouro14 na27 2400 w1.py --model ouro14) & ;;
+  r28)
+    (lane n_dense14 na27 3600 n1.py --model dense14; lane n_ouro14 na27 3600 n1.py --model ouro14) &
+    (lane n_dense26 na27 3600 n1.py --model dense26; lane n_ouro26 na27 3600 n1.py --model ouro26) & ;;
   *) log "unknown run"; log "end rc=1"; exit 1 ;;
 esac
 wait

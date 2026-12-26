@@ -130,7 +130,7 @@ def main():
     G = []
     for seed in SEEDS:
         if not os.path.exists(F_(f'ref_{seed}')):
-            f, q = Map(net.dim, seed, net.dev), os.path.join(BASE, 'out', 'r21', 'logs', f'{a.model}_s{seed}.pt')
+            f, q = Map(net.dim, seed, net.dev), os.path.join(OUT, 'logs', f'{a.model}_s{seed}.pt')
             f.load_state_dict(torch.load(q, map_location=net.dev))
             hold['f'] = f
             score(f'ref_{seed}', {}, False)
