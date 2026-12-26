@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# chain.sh <run id>: answers of one-pass models, side by side with our other runs on the same card
+# chain.sh <run id>: untuned and own answers first, then one lane per seed, side by side on the same card
 set -uo pipefail
 cd "$(dirname "$0")"; RID=$1
 log() { echo "[$(date -u +%FT%TZ)] $*"; }
@@ -8,7 +8,7 @@ free() { nvidia-smi --query-gpu=memory.free --format=csv,noheader,nounits -i "$C
 for i in $(seq 40); do F=$(free); [ "${F:-0}" -gt 50000 ] && break; sleep 15; done
 [ "${F:-0}" -gt 50000 ] || { log "only ${F} MiB free: not starting"; log "end rc=1"; exit 1; }
 E=/mnt/local/uvenvs
-$E/na27/bin/python -c "import importlib.metadata as m; print(*sorted(f'{d.name}=={d.version}' for d in m.distributions()), sep=chr(10))" > "$LP_OUT/logs/versions.txt" 2>&1
+$E/na42/bin/python -c "import importlib.metadata as m; print(*sorted(f'{d.name}=={d.version}' for d in m.distributions()), sep=chr(10))" > "$LP_OUT/logs/versions.txt" 2>&1
 lane() { # name env silent-limit-seconds command...: two tries; a log that is silent too long ends that try
   local n=$1 e=$2 q=$3 t r=0 p f; shift 3; f=$LP_OUT/logs/$n.log
   for t in 1 2; do
@@ -16,11 +16,12 @@ lane() { # name env silent-limit-seconds command...: two tries; a log that is si
     while kill -0 $p 2>/dev/null; do sleep 20; [ $(($(date +%s) - $(stat -c %Y "$f"))) -gt "$q" ] && { log "$n: silent, ending pid $p"; kill -TERM $p; sleep 20; kill -KILL $p 2>/dev/null; }; done
     wait $p; r=$?; log "$n: rc=$r"; [ $r = 0 ] && break; tail -n 4 "$f" | cut -c1-300; sleep 20
   done
-  [ $r = 0 ] || echo "$n" >> "$LP_OUT/logs/failed.txt"
+  r_last=$r; [ $r = 0 ] || echo "$n" >> "$LP_OUT/logs/failed.txt"
 }
 case $RID in
-  r30)
-    for m in dense14 dense26; do lane v_$m na27 5400 v1.py --model $m; lane t_$m na27 1800 v2.py --model $m; done ;;
+  r31)
+    lane d_0 na42 3600 d1.py
+    [ $r_last = 0 ] && for s in 41 42 43; do lane d_$s na42 3600 d1.py --seed $s & sleep 45; done ;;
   *) log "unknown run"; log "end rc=1"; exit 1 ;;
 esac
 wait

@@ -1,4 +1,4 @@
-"""plain one-pass models: the same tuning on given or own solutions. usage: f1.py --model <name> [--limit n]"""
+"""tune at a chosen number of loops, evaluate at 1, 2 and 4. usage: d1.py [--seed s] [--limit n]"""
 import argparse, glob, hashlib, json, os, re, time
 import torch
 import torch.nn as nn
@@ -7,9 +7,10 @@ from torch.nn.attention import SDPBackend, sdpa_kernel
 torch.backends.cuda.enable_flash_sdp(False)
 torch.backends.cuda.enable_cudnn_sdp(False)
 BASE, OUT = os.environ['LP_BASE'], os.environ['LP_OUT']
-DEV, SEEDS, STEPS, BS, LR, CAP, LOOPS = os.environ.get('LP_DEV', 'cuda'), (61, 62, 63), 128, 16, 2e-4, 1024, (1,)
+MODEL = os.environ.get('LP_MODEL', os.path.join(BASE, 'models', 'd4'))
+DEV, SEEDS, STEPS, BS, LR, CAP, LOOPS = os.environ.get('LP_DEV', 'cuda'), (41, 42, 43), 128, 16, 2e-4, 1024, (1, 2, 4)
 GB, MB = int(os.environ.get('LP_GB', '128')), int(os.environ.get('LP_MB', '8'))
-ARMS = {'ref': (1, 'ref'), 'own': (1, 'own')}
+ARMS = {'t4': (4, 'ref'), 't2': (2, 'ref'), 't1': (1, 'ref'), 'own4': (4, 'own')}
 log = lambda s: print(time.strftime('%H:%M:%S ', time.gmtime()) + s, flush=True)
 
 
@@ -24,10 +25,6 @@ def num(t):
     x = re.findall(r'-?\d[\d,]*\.?\d*', src)
     v = x[k].replace(',', '').rstrip('.') if x else None
     return float(v) if v else None
-
-
-gold_of = lambda r: r['answer'].split('####')[1].strip().replace(',', '')
-sol_of = lambda r: re.sub(r'<<.*?>>', '', r['answer'].split('####')[0]).strip() + '\nAnswer: ' + gold_of(r)
 
 
 class Lora(nn.Module):
@@ -63,7 +60,8 @@ def drop(m):
 
 
 def prompt(tok, q):
-    s = tok.apply_chat_template([{'role': 'user', 'content': q + '\nSolve step by step. End with "Answer: " and the number.'}], tokenize=False, add_generation_prompt=True)
+    s = tok.apply_chat_template([{'role': 'user', 'content': q + '\nSolve step by step. End with "Answer: " and the number.'}], tokenize=False, add_generation_prompt=True, enable_thinking=False)
+    assert s.endswith('<think></think>'), s[-60:]
     return tok(s, add_special_tokens=False)['input_ids']
 
 
@@ -77,6 +75,7 @@ def loss_of(m, b, n):
         w[j, len(p) - 1:len(p) + len(a) - 1] = True
     wt = torch.cat([torch.full((len(a),), 1.0 / len(a)) for _, a in b]).to(DEV)
     ids, ok, w = ids.to(DEV), ok.to(DEV), w.to(DEV)
+    m.config.n_recurrent_loops = n
     x = m.model(input_ids=ids, attention_mask=ok, use_cache=False).last_hidden_state[w]
     return (F.cross_entropy(m.lm_head(x).float(), ids.roll(-1, 1)[w], reduction='none') * wt).sum()
 
@@ -106,6 +105,7 @@ def train(m, tr, n, seed, steps, bs):
 
 @torch.no_grad()
 def gen(m, tok, P, n, cap, C=None):
+    m.config.n_recurrent_loops = n
     R, idx = [None] * len(P), sorted(range(len(P)), key=lambda i: len(P[i]))
     stop = [tok.convert_tokens_to_ids('<|im_end|>'), tok.eos_token_id]
     for c in range(0, len(idx), GB):
@@ -123,8 +123,9 @@ def gen(m, tok, P, n, cap, C=None):
 
 
 @torch.no_grad()
-def off(m, C, k=64):
+def off(m, C, d, k=64):
     """written tokens that are more than 0.5 below the top choice of one plain pass (math kernel), and tokens looked at"""
+    m.config.n_recurrent_loops = d
     C, n, bad = sorted(C, key=lambda t: h('c', *t[0][-40:]))[:k], 0, 0
     with sdpa_kernel(SDPBackend.MATH):
         for p, y in C:
@@ -133,9 +134,9 @@ def off(m, C, k=64):
     return bad, n
 
 
-def gate(m, C, name):
-    b, n = off(m, C)
-    log(f'{name}: tokens off the one-pass choice {b}/{n}')
+def gate(m, C, d, name):
+    b, n = off(m, C, d)
+    log(f'{name} {d}: tokens off the one-pass choice {b}/{n}')
     if b > 0.002 * n:
         raise SystemExit(f'{name}: written tokens are not the top choice')
     return b, n
@@ -144,9 +145,8 @@ def gate(m, C, name):
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument('--limit', type=int, default=0)
-    ap.add_argument('--model', required=True)
+    ap.add_argument('--seed', type=int, default=0, help='0: untuned and own answers only')
     a = ap.parse_args()
-    MODEL, K = os.path.join(BASE, 'models', a.model), os.path.join(OUT, 'k', a.model)
     import pandas as pd
     from transformers import AutoModelForCausalLM, AutoTokenizer
     f = glob.glob(os.path.join(BASE, 'x', 's_gsm', '*.parquet'))
@@ -158,14 +158,15 @@ def main():
     tok = AutoTokenizer.from_pretrained(MODEL)
     m = AutoModelForCausalLM.from_pretrained(MODEL, dtype=torch.bfloat16).to(DEV).eval()
     m.requires_grad_(False)
+    log(f'model generation settings, not used: {m.generation_config.to_diff_dict()}')
     m.generation_config = type(m.generation_config)()
     end = [tok.convert_tokens_to_ids('<|im_end|>')]
-    n_tr, n_ev, cap, steps, bs, mino = (6, a.limit, 24, 2, 4, 0) if a.limit else (1300, 400, CAP, STEPS, BS, 500)
+    n_tr, n_ev, cap, steps, bs, mino = (6, a.limit, 24, 2, 4, 0) if a.limit else (1300, 800, CAP, STEPS, BS, 500)
     TQ, ev = raw[600:600 + n_tr], raw[6000:6000 + n_ev]
     P = [prompt(tok, r['question']) for r in ev]
     enc = lambda r, s: (prompt(tok, r['question']), tok(s, add_special_tokens=False)['input_ids'] + end)
-    os.makedirs(K, exist_ok=True)
-    path = lambda n: os.path.join(K, n + '.jsonl')
+    os.makedirs(os.path.join(OUT, 'k'), exist_ok=True)
+    path = lambda n: os.path.join(OUT, 'k', n + '.jsonl')
 
     def save(p, rows):
         with open(p + '.tmp', 'w') as g:
@@ -178,7 +179,7 @@ def main():
             t0 = time.time()
             C = []
             R = gen(m, tok, P, d, cap, C)
-            extra = {**extra, 'off': gate(m, C, name)}
+            extra = {**extra, f'off{d}': gate(m, C, d, name)}
             X = [{'i': i, 'd': d, 'gold': gold(r), 'text': t, 'n': n, 'finish': e, **(extra if i == 0 else {})} for i, (r, (t, n, e)) in enumerate(zip(ev, R))]
             rows += X
             log(f"{name} {d}: tokens {sum(x['n'] for x in X) / len(X):.0f} cap {sum(x['finish'] == 'cap' for x in X)} {time.time() - t0:.0f}s")
@@ -188,18 +189,18 @@ def main():
         b = [json.loads(l) for l in open(path('base'))]
         ok = {d: sum(num(x['text']) == float(x['gold']) for x in b if x['d'] == d) / len(P) for d in LOOPS}
         log(f'untuned {ok}')
-        assert a.limit or min(ok.values()) >= 0.3, 'untuned model too weak: wrong prompt or load?'
+        assert a.limit or min(ok[2], ok[4]) >= 0.5, 'untuned model too weak: wrong prompt or load?'
     if not os.path.exists(path('own')):
         t0 = time.time()
         C = []
-        R = gen(m, tok, [prompt(tok, r['question']) for r in TQ], 1, cap, C)
-        gate(m, C, 'own')
+        R = gen(m, tok, [prompt(tok, r['question']) for r in TQ], 4, cap, C)
+        gate(m, C, 4, 'own')
         save(path('own'), [{'i': i, 'gold': gold(r), 'text': t, 'n': n, 'finish': e, 'ok': e == 'stop' and num(t) == float(gold(r))} for i, (r, (t, n, e)) in enumerate(zip(TQ, R))])
         log(f'own answers {time.time() - t0:.0f}s')
     own = [r for r in map(json.loads, open(path('own'))) if r['ok'] or a.limit]
     TR = {'ref': [enc(r, sol(r)) for r in TQ], 'own': [enc(TQ[r['i']], r['text'].strip()) for r in own]}
     log(f"train {({k: (len(v), round(sum(len(y) for _, y in v) / max(1, len(v)))) for k, v in TR.items()})} (examples, mean target tokens)")
-    for seed in SEEDS[:1] if a.limit else SEEDS:
+    for seed in (a.seed,) if a.seed else ():
         for arm, (n, data) in ARMS.items():
             name = f'{arm}_{seed}'
             if os.path.exists(path(name)):
@@ -209,11 +210,11 @@ def main():
                 continue
             log(name)
             l0, l1, ts = train(m, TR[data], n, seed, steps, bs)
-            torch.save({k: v.detach().cpu() for k, v in m.state_dict().items() if k.endswith(('.A', '.B'))}, os.path.join(K, name + '.pt'))
+            torch.save({k: v.detach().cpu() for k, v in m.state_dict().items() if k.endswith(('.A', '.B'))}, os.path.join(OUT, 'k', name + '.pt'))
             evl(name, {'loss': [l0, l1], 'train_sec': ts, 'examples': len(TR[data])})
             drop(m)
             torch.cuda.empty_cache()
-    log('all done')
+    log(f'all done, seed {a.seed}')
 
 
 if __name__ == '__main__':
