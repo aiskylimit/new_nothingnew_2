@@ -1,5 +1,5 @@
-#1 +60
-#na27-chk2
+#2 -f-/mnt/local/aiskylimit_new_nothingnew_2/na27/out/share/r23_k.tgz,/mnt/local/aiskylimit_new_nothingnew_2/na27/out/share/r23_main.log,/mnt/local/aiskylimit_new_nothingnew_2/na27/out/share/r23_ouro14_k.log,/mnt/local/aiskylimit_new_nothingnew_2/na27/out/share/r23_ouro26_k.log,/mnt/local/aiskylimit_new_nothingnew_2/na27/out/share/r22_chk.log +a # 1798270099
+#na27-log
 #v1
 
 
