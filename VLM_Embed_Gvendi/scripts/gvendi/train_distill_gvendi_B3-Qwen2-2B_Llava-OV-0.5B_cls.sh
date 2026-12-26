@@ -127,7 +127,6 @@ torchrun --standalone --nproc_per_node=gpu $TRAIN_SCRIPT \
     --warmup_ratio 0.05 \
     --kd_loss_type "gvendi" \
     --image_resolution "tiny" \
-    --teacher_image_resolution "low" \
     --use_distill_cse_loss "$DISTILL_CSE_BOOL" \
     --use_distill_grad_loss "$DISTILL_GRAD_BOOL" \
     --kd_weight $KD_WEIGHT \

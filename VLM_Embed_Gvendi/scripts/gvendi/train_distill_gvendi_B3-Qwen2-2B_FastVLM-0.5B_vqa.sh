@@ -110,7 +110,7 @@ torchrun --standalone --nproc_per_node=gpu $TRAIN_SCRIPT \
     --image_dir "vlm2vec_train/MMEB-train" \
     --percent_data 1.0 \
     --output_dir $OUTPUT_DIR \
-    --per_device_train_batch_size 16 \
+    --per_device_train_batch_size 8 \
     --gradient_accumulation_steps 1 \
     --learning_rate 1e-4 \
     --num_train_epochs 1 \
@@ -125,7 +125,7 @@ torchrun --standalone --nproc_per_node=gpu $TRAIN_SCRIPT \
     --lr_scheduler_type "constant" \
     --warmup_ratio 0.05 \
     --kd_loss_type "gvendi" \
-    --image_resolution "low" \
+    --image_resolution "tiny" \
     --use_distill_cse_loss "$DISTILL_CSE_BOOL" \
     --use_distill_grad_loss "$DISTILL_GRAD_BOOL" \
     --kd_weight $KD_WEIGHT \
