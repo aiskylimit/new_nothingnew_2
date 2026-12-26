@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# chain.sh <run id>: the control on two models and the attention checks, side by side with our other run on the same card
+# chain.sh <run id>: one arm again and gradient checks, side by side with our other run on the same card
 set -uo pipefail
 cd "$(dirname "$0")"; RID=$1
 log() { echo "[$(date -u +%FT%TZ)] $*"; }
@@ -19,9 +19,8 @@ lane() { # name env silent-limit-seconds command...: two tries; a log that is si
   [ $r = 0 ] || echo "$n" >> "$LP_OUT/logs/failed.txt"
 }
 case $RID in
-  r25)
-    (lane c_ouro14 na27 900 c2.py ouro14; lane c_ouro26 na27 1200 c2.py ouro26; lane c_dense14 na27 900 c2.py dense14; lane c_d4 na42 1200 c2.py d4) &
-    lane dense14_k na27 1800 f1.py --model dense14 & lane dense26_k na27 1800 f1.py --model dense26 & ;;
+  r26)
+    (lane w_ouro26 na27 2400 w1.py --model ouro26) & (lane g_ouro14 na27 1200 g1.py ouro14; lane g_ouro26 na27 1800 g1.py ouro26; lane w_ouro14 na27 2400 w1.py --model ouro14) & ;;
   *) log "unknown run"; log "end rc=1"; exit 1 ;;
 esac
 wait
