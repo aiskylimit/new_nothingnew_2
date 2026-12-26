@@ -1,5 +1,11 @@
-#1 +60
-#na27-r31
+#d
+#datasets
+--url https://huggingface.co/datasets/meta-math/MetaMathQA/resolve/aa4f34d3d2d3231299b5b03d9b3e5a20da45aa18/MetaMathQA-395K.json /mnt/local/@PROJECT@/na27/x/m_meta
+--url https://huggingface.co/datasets/openai/gsm8k/resolve/740312add88f781978c0658806c59bc2815b9866/main/test-00000-of-00001.parquet /mnt/local/@PROJECT@/na27/x/m_gsm
+--url https://huggingface.co/datasets/HuggingFaceH4/MATH-500/resolve/6e4ed1a2a79af7d8630a6b768ec859cb5af4d3be/test.jsonl /mnt/local/@PROJECT@/na27/x/m_500
+#models
+#2
+#na27-log
 #v1
 
 
