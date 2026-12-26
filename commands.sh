@@ -1,11 +1,5 @@
-#d
-#datasets
---url https://huggingface.co/datasets/meta-math/MetaMathQA/resolve/aa4f34d3d2d3231299b5b03d9b3e5a20da45aa18/MetaMathQA-395K.json /mnt/local/@PROJECT@/na27/x/m_meta
---url https://huggingface.co/datasets/openai/gsm8k/resolve/740312add88f781978c0658806c59bc2815b9866/main/test-00000-of-00001.parquet /mnt/local/@PROJECT@/na27/x/m_gsm
---url https://huggingface.co/datasets/HuggingFaceH4/MATH-500/resolve/6e4ed1a2a79af7d8630a6b768ec859cb5af4d3be/test.jsonl /mnt/local/@PROJECT@/na27/x/m_500
-#models
-#2
-#na27-log
+#1 +120
+#VLM_Embed_Gvendi
 #v1
 
 
@@ -34,17 +28,9 @@ export NCCL_DEBUG=WARN
 # cd ./unified-ie
 # bash ./project_commands.sh
 
-# cd ./VLM_Embed_Gvendi
+cd ./VLM_Embed_Gvendi
 # python json_filter.py ./MMEB-eval_outputs ./MMEB-evaloutputs-json --overwrite
-# bash ./project_commands.sh
-
-# cd ./BORD
-# OS_VDKL_GPU_IDS=6,7 bash ./project_commands.sh
-# bash ./project_commands_qwen_coder.sh
-
-# cd ./OS_VDKL
-# VLLM_WORKER_MULTIPROC_METHOD=spawn OS_VDKL_GPU_IDS=6,7 bash ./project_commands.sh
-# bash ./project_commands_qwen_coder.sh
+bash ./project_commands.sh
 
 # cd ./MRL-text
 # bash ./project_commands.sh
@@ -58,5 +44,5 @@ export NCCL_DEBUG=WARN
 # cd ./grit
 # bash ./project_commands.sh
 
-cd ./na27
-bash ./project_commands.sh
+# cd ./na27
+# bash ./project_commands.sh
