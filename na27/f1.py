@@ -3,6 +3,9 @@ import argparse, glob, hashlib, json, os, re, time
 import torch
 import torch.nn as nn
 import torch.nn.functional as F
+from torch.nn.attention import SDPBackend, sdpa_kernel
+torch.backends.cuda.enable_flash_sdp(False)
+torch.backends.cuda.enable_cudnn_sdp(False)
 BASE, OUT = os.environ['LP_BASE'], os.environ['LP_OUT']
 DEV, SEEDS, STEPS, BS, LR, CAP, LOOPS = os.environ.get('LP_DEV', 'cuda'), (61, 62, 63), 128, 16, 2e-4, 1024, (1,)
 GB, MB = int(os.environ.get('LP_GB', '128')), int(os.environ.get('LP_MB', '8'))
@@ -98,7 +101,7 @@ def train(m, tr, n, seed, steps, bs):
 
 
 @torch.no_grad()
-def gen(m, tok, P, n, cap):
+def gen(m, tok, P, n, cap, C=None):
     R, idx = [None] * len(P), sorted(range(len(P)), key=lambda i: len(P[i]))
     stop = [tok.convert_tokens_to_ids('<|im_end|>'), tok.eos_token_id]
     for c in range(0, len(idx), GB):
@@ -109,8 +112,29 @@ def gen(m, tok, P, n, cap):
         o = m.generate(input_ids=ids, attention_mask=ok, max_new_tokens=cap, do_sample=False, temperature=None, top_p=None, top_k=None, repetition_penalty=1.0, eos_token_id=stop, pad_token_id=stop[0])[:, T:].tolist()
         for i, r in zip(J, o):
             e = next((k for k, t in enumerate(r) if t in stop), None)
+            if C is not None:
+                C.append((P[i], r[:e + 1] if e is not None else r))
             R[i] = (tok.decode(r[:e] if e is not None else r, skip_special_tokens=True), len(r) if e is None else e + 1, 'cap' if e is None else 'stop')
     return R
+
+
+@torch.no_grad()
+def off(m, C, k=64):
+    """written tokens that are more than 0.5 below the top choice of one plain pass (math kernel), and tokens looked at"""
+    C, n, bad = sorted(C, key=lambda t: h('c', *t[0][-40:]))[:k], 0, 0
+    with sdpa_kernel(SDPBackend.MATH):
+        for p, y in C:
+            L = m(input_ids=torch.tensor([p + y], device=DEV), use_cache=False).logits[0, len(p) - 1:-1].float()
+            n, bad = n + len(y), bad + int((L.max(-1).values - L.gather(1, torch.tensor(y, device=DEV)[:, None])[:, 0] > .5).sum())
+    return bad, n
+
+
+def gate(m, C, name):
+    b, n = off(m, C)
+    log(f'{name}: tokens off the one-pass choice {b}/{n}')
+    if b > 0.002 * n:
+        raise SystemExit(f'{name}: written tokens are not the top choice')
+    return b, n
 
 
 def main():
@@ -148,7 +172,9 @@ def main():
         rows = []
         for d in LOOPS:
             t0 = time.time()
-            R = gen(m, tok, P, d, cap)
+            C = []
+            R = gen(m, tok, P, d, cap, C)
+            extra = {**extra, 'off': gate(m, C, name)}
             X = [{'i': i, 'd': d, 'gold': gold(r), 'text': t, 'n': n, 'finish': e, **(extra if i == 0 else {})} for i, (r, (t, n, e)) in enumerate(zip(ev, R))]
             rows += X
             log(f"{name} {d}: tokens {sum(x['n'] for x in X) / len(X):.0f} cap {sum(x['finish'] == 'cap' for x in X)} {time.time() - t0:.0f}s")
@@ -161,7 +187,9 @@ def main():
         assert a.limit or min(ok.values()) >= 0.3, 'untuned model too weak: wrong prompt or load?'
     if not os.path.exists(path('own')):
         t0 = time.time()
-        R = gen(m, tok, [prompt(tok, r['question']) for r in TQ], 1, cap)
+        C = []
+        R = gen(m, tok, [prompt(tok, r['question']) for r in TQ], 1, cap, C)
+        gate(m, C, 'own')
         save(path('own'), [{'i': i, 'gold': gold(r), 'text': t, 'n': n, 'finish': e, 'ok': e == 'stop' and num(t) == float(gold(r))} for i, (r, (t, n, e)) in enumerate(zip(TQ, R))])
         log(f'own answers {time.time() - t0:.0f}s')
     own = [r for r in map(json.loads, open(path('own'))) if r['ok'] or a.limit]

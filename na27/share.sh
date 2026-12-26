@@ -1,0 +1,17 @@
+#!/usr/bin/env bash
+# keeps one flat folder with the small files of our runs, so that every pull uses the same folder; ends when no run is left
+R=${1:?root}; S=$R/out/share; mkdir -p "$S"; idle=0
+one() {
+  local r f
+  for r in r23 r25; do
+    for f in "$R/out/$r"/logs/*; do case "$f" in *.pt) ;; *) [ -f "$f" ] && [ "$(stat -c %s "$f")" -lt 5000000 ] && cp -p "$f" "$S/${r}_$(basename "$f")" ;; esac; done
+    [ -d "$R/out/$r/k" ] && (cd "$R/out/$r" && tar --exclude="*.tmp" --exclude="*.pt" -czf "$S/.t25" k 2>/dev/null; mv "$S/.t25" "$S/${r}_k.tgz")
+  done
+}
+while :; do
+  one
+  if flock -n "$R/run.lock" true && flock -n "$R/r25.lock" true; then idle=$((idle + 1)); else idle=0; fi
+  [ $idle -ge 3 ] && break
+  sleep 300
+done
+one
