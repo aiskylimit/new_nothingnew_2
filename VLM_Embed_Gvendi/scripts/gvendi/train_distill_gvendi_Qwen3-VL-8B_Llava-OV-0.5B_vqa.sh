@@ -1,0 +1,232 @@
+#!/bin/bash
+
+
+set -e
+
+
+
+
+USE_DISTILL_CSE_LOSS=${1:-True}
+USE_DISTILL_GRAD_LOSS=${2:-True}
+KD_WEIGHT=${3:-1.0}
+GRAD_WEIGHT=${4:-0.5}
+NUM_LAYER=${5:-1}
+NUM_SELF_KD_LAYERS=${6:-0}
+SELF_KD_WEIGHT=${7:-1.0}
+
+bool_to_python() {
+    case "$1" in
+        1|true|True|TRUE)
+            echo "True"
+            ;;
+        0|false|False|FALSE)
+            echo "False"
+            ;;
+        *)
+            echo "ERROR: Boolean argument must be 0/1 or True/False, got '$1'" >&2
+            exit 1
+            ;;
+    esac
+}
+
+bool_to_int() {
+    case "$1" in
+        1|true|True|TRUE)
+            echo "1"
+            ;;
+        0|false|False|FALSE)
+            echo "0"
+            ;;
+        *)
+            echo "ERROR: Boolean argument must be 0/1 or True/False, got '$1'" >&2
+            exit 1
+            ;;
+    esac
+}
+
+# Python values
+DISTILL_CSE_BOOL=$(bool_to_python "$USE_DISTILL_CSE_LOSS")
+DISTILL_GRAD_BOOL=$(bool_to_python "$USE_DISTILL_GRAD_LOSS")
+
+
+# Folder values
+D_CSE=$(bool_to_int "$USE_DISTILL_CSE_LOSS")
+D_GRAD=$(bool_to_int "$USE_DISTILL_GRAD_LOSS")
+
+
+# ============================================================
+# Tên experiment
+# ============================================================
+
+EXP_NAME="gvendi_simcse${D_CSE}_grad${D_GRAD}_kd-w${KD_WEIGHT}_grad-w${GRAD_WEIGHT}_l${NUM_LAYER}"
+if [ "$NUM_SELF_KD_LAYERS" -gt 0 ]; then
+    EXP_NAME="${EXP_NAME}_skd${NUM_SELF_KD_LAYERS}_skd-w${SELF_KD_WEIGHT}"
+fi
+
+TEA_STU="Qwen3-VL-8B_Llava-OV-0.5B_vqa"
+
+OUTPUT_DIR="training/${TEA_STU}_${EXP_NAME}"
+CACHE_DIR="caching/Qwen3VL_8B_vqa"
+
+echo "============================================================"
+echo "Experiment:"
+echo "  USE_DISTILL_CSE_LOSS  = $USE_DISTILL_CSE_LOSS"
+echo "  USE_DISTILL_GRAD_LOSS = $USE_DISTILL_GRAD_LOSS"
+echo "  KD_WEIGHT             = $KD_WEIGHT"
+echo "  GRAD_WEIGHT           = $GRAD_WEIGHT"
+echo "  NUM LAYER             = $NUM_LAYER"
+echo "  NUM_SELF_KD_LAYERS    = $NUM_SELF_KD_LAYERS"
+echo "  SELF_KD_WEIGHT        = $SELF_KD_WEIGHT"
+echo ""
+echo "OUTPUT_DIR:"
+echo "  $OUTPUT_DIR"
+echo "============================================================"
+
+
+# ============================================================
+# 1. TRAIN
+# ============================================================
+
+# Đường dẫn tới file script training của bạn
+TRAIN_SCRIPT="train_distill_ddp.py"
+
+# =========================================================================
+# Dùng torchrun để khởi chạy
+# =========================================================================
+torchrun --standalone --nproc_per_node=gpu $TRAIN_SCRIPT \
+    --model_name "models/llava-onevision-qwen2-0.5b-ov-hf" \
+    --teacher_model_name "models/Qwen3-VL-Embedding-8B" \
+    --lora True \
+    --teacher_lora False \
+    --lora_r 64 \
+    --lora_alpha 64 \
+    --teacher_pooling "eos" \
+    --teacher_backbone "qwen3_vl" \
+    --model_backbone "llava_onevision" \
+    --pooling "eos" \
+    --dataset_name "vlm2vec_train/MMEB-train" \
+    --subset_name "OK-VQA" "A-OKVQA" "DocVQA" "InfographicsVQA" "ChartQA" "Visual7W" \
+    --dataset_split "original" \
+    --image_dir "vlm2vec_train/MMEB-train" \
+    --percent_data 1.0 \
+    --output_dir $OUTPUT_DIR \
+    --per_device_train_batch_size 8 \
+    --gradient_accumulation_steps 1 \
+    --learning_rate 1e-4 \
+    --num_train_epochs 1 \
+    --bf16 \
+    --save_total_limit 5 \
+    --logging_steps 1 \
+    --save_strategy "epoch" \
+    --seed 42 \
+    --weight_decay 0.01 \
+    --normalize True \
+    --teacher_normalize True \
+    --lr_scheduler_type "constant" \
+    --warmup_ratio 0.05 \
+    --kd_loss_type "gvendi" \
+    --image_resolution "tiny" \
+    --teacher_image_resolution "low" \
+    --teacher_hidden_dim 4096 \
+    --use_distill_cse_loss "$DISTILL_CSE_BOOL" \
+    --use_distill_grad_loss "$DISTILL_GRAD_BOOL" \
+    --kd_weight $KD_WEIGHT \
+    --grad_weight $GRAD_WEIGHT \
+    --num_layers $NUM_LAYER \
+    --num_self_kd_layers $NUM_SELF_KD_LAYERS \
+    --eos_kd_weight $SELF_KD_WEIGHT
+    # --projector_config_path "config/projector_query_pos.json"
+
+
+# ============================================================
+# 2. CHECKPOINT
+# ============================================================
+
+MODEL="$OUTPUT_DIR/checkpoint-epoch-0"
+
+if [ ! -d "$MODEL" ]; then
+    echo "ERROR: Checkpoint not found:"
+    echo "$MODEL"
+    exit 1
+fi
+
+echo ""
+echo "============================================================"
+echo "Training finished."
+echo "Checkpoint:"
+echo "  $MODEL"
+echo "============================================================"
+
+
+# ============================================================
+# 3. EVAL
+# ============================================================
+
+EVAL_SUBSETS=(
+    "OK-VQA"
+    "A-OKVQA"
+    "DocVQA"
+    "InfographicsVQA"
+    "ChartQA"
+    "Visual7W"
+    "ScienceQA"
+    "VizWiz"
+    "GQA"
+    "TextVQA"
+)
+
+EVAL_BATCH_SIZE=16
+OUTPUT_BASE="./MMEB-eval_outputs/${TEA_STU}_${EXP_NAME}"
+
+for BATCH_SIZE in \
+    "$EVAL_BATCH_SIZE" \
+    "$((EVAL_BATCH_SIZE - 1))" \
+    "$((EVAL_BATCH_SIZE - 2))"
+do
+    if [ "$BATCH_SIZE" -lt 1 ]; then
+        continue
+    fi
+
+    OUTPUT_PATH="${OUTPUT_BASE}_b${BATCH_SIZE}"
+
+    echo "======================================"
+    echo "Evaluating with batch size: $BATCH_SIZE"
+    echo "Output: $OUTPUT_PATH"
+    echo "======================================"
+
+    rm -rf "$OUTPUT_PATH"
+
+    python eval_mmeb.py \
+        --model_name "$MODEL" \
+        --encode_output_path "$OUTPUT_PATH" \
+        --lora True \
+        --lora_r 64 \
+        --lora_alpha 64 \
+        --pooling eos \
+        --model_backbone llava_onevision \
+        --normalize True \
+        --bf16 \
+        --dataset_name vlm2vec_eval/MMEB-eval \
+        --subset_name "${EVAL_SUBSETS[@]}" \
+        --dataset_split test \
+        --per_device_eval_batch_size "$BATCH_SIZE" \
+        --image_dir eval_images/ \
+        --tgt_prefix_mod \
+        --load_pretrained_lora True \
+        --image_resolution "tiny" \
+        --report_to none
+
+done
+
+echo ""
+echo "============================================================"
+echo "DONE"
+echo "Experiment:"
+echo "  $EXP_NAME"
+echo ""
+echo "Train:"
+echo "  $OUTPUT_DIR"
+echo ""
+echo "Eval:"
+echo "  ${OUTPUT_BASE}_b*"
+echo "============================================================"
