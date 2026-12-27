@@ -30,7 +30,7 @@ class Lora(nn.Module):
     def forward(self, x):
         d = F.linear(F.linear(x, self.A.to(x.dtype)), self.B.to(x.dtype)) * self.scale
         g = self.ctx.get('g')
-        return self.base(x) + (d if g is None else d * g.to(d.dtype)[:, None, None])
+        return self.base(x) + (d if g is None else d * (g[:, None, None] if g.dim() == 1 else g[..., None]).to(d.dtype))
 
 def add(m, seed):
     torch.manual_seed(seed)
