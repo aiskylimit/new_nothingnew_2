@@ -1,12 +1,12 @@
 #!/usr/bin/env bash
-# chain.sh <run id>: untuned and own answers first, then one lane per seed, side by side on the same card
+# chain.sh <run id>: untuned and own answers first, then the seeds one after another (finished arms are skipped)
 set -uo pipefail
 cd "$(dirname "$0")"; RID=$1
 log() { echo "[$(date -u +%FT%TZ)] $*"; }
 log "start $PWD $RID"; rm -f "$LP_OUT/logs/failed.txt"
 free() { nvidia-smi --query-gpu=memory.free --format=csv,noheader,nounits -i "$CUDA_VISIBLE_DEVICES" | tr -d ' '; }
-for i in $(seq 40); do F=$(free); [ "${F:-0}" -gt 50000 ] && break; sleep 15; done
-[ "${F:-0}" -gt 50000 ] || { log "only ${F} MiB free: not starting"; log "end rc=1"; exit 1; }
+for i in $(seq 40); do F=$(free); [ "${F:-0}" -gt 130000 ] && break; sleep 15; done
+[ "${F:-0}" -gt 130000 ] || { log "only ${F} MiB free: not starting"; log "end rc=1"; exit 1; }
 E=/mnt/local/uvenvs
 $E/na42/bin/python -c "import importlib.metadata as m; print(*sorted(f'{d.name}=={d.version}' for d in m.distributions()), sep=chr(10))" > "$LP_OUT/logs/versions.txt" 2>&1
 lane() { # name env silent-limit-seconds command...: two tries; a log that is silent too long ends that try
@@ -21,7 +21,7 @@ lane() { # name env silent-limit-seconds command...: two tries; a log that is si
 case $RID in
   r31)
     lane d_0 na42 3600 d1.py
-    [ $r_last = 0 ] && for s in 41 42 43; do lane d_$s na42 3600 d1.py --seed $s & sleep 45; done ;;
+    [ $r_last = 0 ] && for s in 43 41 42; do lane d_$s na42 3600 d1.py --seed $s; done ;;
   *) log "unknown run"; log "end rc=1"; exit 1 ;;
 esac
 wait
