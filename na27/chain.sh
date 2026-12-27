@@ -1,14 +1,14 @@
 #!/usr/bin/env bash
-# chain.sh <run id>: untuned and own answers first, then the seeds one after another (finished arms are skipped)
 set -uo pipefail
 cd "$(dirname "$0")"; RID=$1
 log() { echo "[$(date -u +%FT%TZ)] $*"; }
 log "start $PWD $RID"; rm -f "$LP_OUT/logs/failed.txt"
+for i in $(seq 1440); do flock -n "$LP_BASE/r31.lock" true && break; sleep 30; done
 free() { nvidia-smi --query-gpu=memory.free --format=csv,noheader,nounits -i "$CUDA_VISIBLE_DEVICES" | tr -d ' '; }
-for i in $(seq 40); do F=$(free); [ "${F:-0}" -gt 130000 ] && break; sleep 15; done
-[ "${F:-0}" -gt 130000 ] || { log "only ${F} MiB free: not starting"; log "end rc=1"; exit 1; }
+for i in $(seq 40); do F=$(free); [ "${F:-0}" -gt 120000 ] && break; sleep 15; done
+[ "${F:-0}" -gt 120000 ] || { log "only ${F} MiB free: not starting"; log "end rc=1"; exit 1; }
 E=/mnt/local/uvenvs
-$E/na42/bin/python -c "import importlib.metadata as m; print(*sorted(f'{d.name}=={d.version}' for d in m.distributions()), sep=chr(10))" > "$LP_OUT/logs/versions.txt" 2>&1
+$E/na27/bin/python -c "import importlib.metadata as m; print(*sorted(f'{d.name}=={d.version}' for d in m.distributions()), sep=chr(10))" > "$LP_OUT/logs/versions.txt" 2>&1
 lane() { # name env silent-limit-seconds command...: two tries; a log that is silent too long ends that try
   local n=$1 e=$2 q=$3 t r=0 p f; shift 3; f=$LP_OUT/logs/$n.log
   for t in 1 2; do
@@ -19,9 +19,22 @@ lane() { # name env silent-limit-seconds command...: two tries; a log that is si
   r_last=$r; [ $r = 0 ] || echo "$n" >> "$LP_OUT/logs/failed.txt"
 }
 case $RID in
-  r31)
-    lane d_0 na42 3600 d1.py
-    [ $r_last = 0 ] && for s in 43 41 42; do lane d_$s na42 3600 d1.py --seed $s; done ;;
+  r32)
+    H="h1.py --model ouro14 --seed 101"
+    two() { # name args name args: two lanes side by side
+      lane $1 na27 3600 $H $2 & sleep 60; [ $# -gt 2 ] && lane $3 na27 3600 $H $4 & wait; }
+    lane base na27 3600 $H --arm base
+    S="--rows 25000 --sets dev,mdev"
+    two s_drop "--arm drop --lr 5e-5 $S" s_pair "--arm pair --lr 5e-5 $S"
+    two s_view "--arm view --lr 5e-5 $S" s_agree "--arm agree --lr 5e-5 $S"
+    two s_pair100 "--arm pair --lam 100 --lr 5e-5 $S" s_agree.1 "--arm agree --lam 0.1 --lr 5e-5 $S"
+    two s_plain "--arm plain --lr 2e-4 $S" s_pair10 "--arm pair --lam 10 --lr 5e-5 $S"
+    two f_plain "--arm plain --lr 2e-4" f_drop "--arm drop --lr 5e-5"
+    two f_pair "--arm pair --lr 5e-5 --sets dev,mdev" f_view "--arm view --lr 5e-5 --sets dev,mdev"
+    for a in "plain 2e-4" "drop 5e-5"; do set -- $a
+      lane x_$1 na27 3600 $H --arm $1 --lr $2 --scales 0.25,0.5,0.75 --sets dev,mdev
+      lane h_$1 na27 3600 $H --arm $1 --lr $2 --half 1 --sets dev,mdev
+    done ;;
   *) log "unknown run"; log "end rc=1"; exit 1 ;;
 esac
 wait
