@@ -176,40 +176,40 @@ def train(m, ctx, par, ex, arm, lr, seed, steps, half=None, lam=1.0, micro=8, ac
 @torch.no_grad()
 def write(m, P, cap, stop, rows=None):
     c, el = (m.c, torch.finfo(m.embed_tokens.weight.dtype).bits // 8)
-    tok_b = 2 * c['num_key_value_heads'] * c['head_dim'] * m.n_layers * m.n_loops * el
-    rows = rows or max(1, int(KV_GB * 1000000000.0 / tok_b / (max(map(len, P)) + cap + GROW)))
-    R, idx, st = ([None] * len(P), sorted(range(len(P)), key=lambda i: -len(P[i])), torch.tensor(sorted(stop), device=DEV))
-    for c in range(0, len(idx), rows):
-        J = idx[c:c + rows]
-        T = max((len(P[i]) for i in J))
-        ids = torch.tensor([[0] * (T - len(P[i])) + P[i] for i in J], device=DEV)
-        ok = torch.tensor([[False] * (T - len(P[i])) + [True] * len(P[i]) for i in J], device=DEV)
-        pos = (ok.long().cumsum(1) - 1).clamp(min=0)
-        C = m.new_cache(len(J), T + GROW, DEV, m.embed_tokens.weight.dtype)
-        live, out, cur, nx, cols = (torch.ones(len(J), dtype=torch.bool, device=DEV), [], T, pos[:, -1] + 1, J)
+    slots = KV_GB * 1000000000.0 / (2 * c['num_key_value_heads'] * c['head_dim'] * m.n_layers * m.n_loops * el)
+    R, st, t0, shown = ([[] for _ in P], torch.tensor(sorted(stop), device=DEV), time.time(), time.time())
+    todo = sorted(range(len(P)), key=lambda i: -len(P[i]))
+    while todo:
+        n = lambda i: len(P[i]) + len(R[i])
+        todo.sort(key=lambda i: -n(i))
+        k = min(len(todo), rows or max(1, int(slots / (n(todo[0]) + GROW))))
+        J, todo = (todo[:k], todo[k:])
+        S = min(GROW, max((cap - len(R[i]) for i in J)))
+        T = n(J[0])
+        ids = torch.tensor([[0] * (T - n(i)) + P[i] + R[i] for i in J], device=DEV)
+        ok = torch.zeros(k, T + S, dtype=torch.bool, device=DEV)
+        ok[:, T:] = True
+        for r, i in enumerate(J):
+            ok[r, T - n(i):T] = True
+        pos = (ok[:, :T].long().cumsum(1) - 1).clamp(min=0)
+        C, live, out, nx = (m.new_cache(k, T + S, DEV, m.embed_tokens.weight.dtype), torch.ones(k, dtype=torch.bool, device=DEV), [], pos[:, -1] + 1)
         x = m.step(ids, pos, C, 0, ok)[0][-1]
-        for s in range(cap):
-            t = m.lm_head(x[:, -1]).float().argmax(-1)
-            t = torch.where(live, t, -1)
+        for s in range(S):
+            t = torch.where(live, m.lm_head(x[:, -1]).float().argmax(-1), -1)
             out.append(t)
             live = live & ~torch.isin(t, st)
-            end = s == cap - 1 or (s % 8 == 7 and (not bool(live.any())))
-            if end or cur == T + GROW * (1 + (cur - T) // GROW) - 1:
-                O, keep = (torch.stack(out, 1).tolist(), live.nonzero()[:, 0])
-                for r, i in enumerate(cols):
-                    R[i] = (R[i] or []) + [v for v in O[r] if v >= 0]
-                out = []
-                if end or not len(keep):
-                    break
-                cols, L = ([cols[r] for r in keep.tolist()], C[0][0][0].shape[2])
-                for u in C:
-                    for li, (k, v) in enumerate(u):
-                        u[li] = tuple((torch.cat([z[keep], torch.empty(len(keep), z.shape[1], GROW, z.shape[3], device=DEV, dtype=z.dtype)], 2) for z in (k, v)))
-                ok, nx, t, live = (ok[keep], nx[keep], t[keep], live[keep])
-            ok = torch.cat([ok, torch.ones(len(ok), 1, dtype=torch.bool, device=DEV)], 1)
-            x = m.step(t.clamp(min=0)[:, None], nx[:, None], C, cur, ok)[0][-1]
-            nx, cur = (nx + 1, cur + 1)
-        del C
+            if s == S - 1 or (s % 16 == 15 and (not bool(live.any()))):
+                break
+            x = m.step(t.clamp(min=0)[:, None], nx[:, None], C, T + s, ok)[0][-1]
+            nx = nx + 1
+        del C, x
+        for i, o, l in zip(J, torch.stack(out, 1).tolist(), live.tolist()):
+            R[i] = (R[i] + [v for v in o if v >= 0])[:cap]
+            if l and len(R[i]) < cap:
+                todo.append(i)
+        if time.time() - shown > 120:
+            shown = time.time()
+            log(f'  writing: {len(P) - len(todo)}/{len(P)} finished, {sum(map(len, R))} tokens, last round {k} rows, {shown - t0:.0f}s')
     return R
 
 @torch.no_grad()
