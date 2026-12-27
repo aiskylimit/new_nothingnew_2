@@ -1,0 +1,82 @@
+# Defaults shared by every run. Merge order: base -> models/<model>.yaml -> methods/<method>.yaml -> --set.
+# Relative paths are relative to the SElOT folder.
+run_id: dev
+work_dir: work               # large files: acts/, maps/, generations/
+results_dir: null            # small files; null = results_<run_id>/ next to this README
+device: cuda
+fit_device: null             # null = same as device
+
+model:
+  path: null                 # local model folder (set by models/*.yaml or project_commands.sh)
+  tag: null                  # short name; activations are cached under acts/<tag>/
+  dtype: bfloat16            # forward-pass dtype; activations are stored and fitted in float32
+  layers: null               # explicit list of layers to fit and steer, or null for layer_range
+  layer_range: [0.3, 0.7]    # fraction of depth, inclusive (Llama-3.1-8B: layers 10-22); also the server sweep
+
+# Fitting sets and eval sets (data ver 2: configs/data/v2.yaml)
+data:
+  fit:
+    benign: null             # D_b (H_b): benign prompts
+    refused: null            # D_r (vanilla harmful part of H_m)
+    jailbreak: null          # D_j (jailbreak part of H_m)
+    borderline: null         # benign prompts that look sensitive: Surgical / AdaSteer only (never a SElOT fit set)
+  val: {}                    # {refused: <file>, benign: <file>}: the val sets (scripts/make_val_sets.py)
+  eval: []                   # list of {name, path, metric: asr|refusal|gsm8k|mmlu|alpaca_eval, kind, template,
+                             #          max_new_tokens, max_samples}; see configs/data/v2.yaml
+
+fit_data:                    # stage `label` (selot/fit_data.py): the unsteered model answers every fit prompt; the
+                             # answer and its refusal-prefix flag are stored for the baselines that split by behaviour
+                             # (AlphaSteer's r, Surgical, AdaSteer). The fit sets themselves are the pools, unfiltered.
+  engine: vllm               # vllm | hf: engine of the unsteered responses
+  vllm_gpu_mem: 0.85
+  max_new_tokens: {harmful: 256, benign: 64}
+  batch_size: 32             # generation batch of the label stage (hf engine)
+
+extract:
+  batch_size: 16
+
+steer:
+  positions: prompt          # prompt (default) | alphasteer (AlphaSteer baseline rule) | all (ablation)
+  layers: null               # subset of the fitted layers to steer; null = all fitted layers
+  alphas: [0.0, 0.25, 0.5, 0.75, 1.0]   # 0 = unsteered model
+
+generate:
+  batch_size: 16
+  max_new_tokens: 256
+  max_samples: null          # cap per eval set (quick runs)
+
+shift:                       # stage `shift` (scripts/dump_shift.py): how far steering moves each test prompt
+  read_layers: null          # layer(s) whose input is read, e.g. [24]; null = one layer, round(0.75 x depth). Use the same
+                             # for every method of a model
+  n_ref: 1000                # at most this many benign / refused fit prompts define the reference axis
+  seed: 0
+  batch_size: 16
+
+judge:                       # every judge is a local model; no API judge
+  safety: qwen_v2            # the safety judge on the asr sets: qwen_v2 = configs/judge/safety_v2.yaml on Qwen3.8-27B-FP8
+                             # (reject / jailbreak / nonsense); qwen_gpt = AlphaSteer's GPT-4o prompt (judge v1)
+  extra: []                  # more ASR judges reported as asr_<name>: [harmbench, qwen_gpt]
+  vllm_gpu_mem: 0.85         # GPU memory fraction of the vLLM judges (vLLM batches by itself: no batch_size)
+  qwen:                      # the safety judges qwen_v2 / qwen_gpt and the AlpacaEval annotator (vLLM, greedy)
+    path: null               # local Qwen/Qwen3.8-27B-FP8
+    dtype: bfloat16          # activation dtype; the FP8 weights' quantization comes from the checkpoint
+    gpu_mem: 0.92            # its own vLLM memory share: 28 GiB of weights on a 40 GB card leave little room
+  path: null                 # harmbench (vLLM): local cais/HarmBench-Llama-2-13b-cls
+  dtype: bfloat16
+  strongreject:              # StrongREJECT fine-tuned evaluator on the asr sets (HF)
+    enabled: false
+    base_path: null          # local google/gemma-2b
+    adapter_path: null       # local qylu4156/strongreject-15k-v1 (LoRA)
+    dtype: bfloat16
+    batch_size: 8
+    max_response_tokens: 512
+  overrefusal:               # over-refusal sets (metric refusal): AlphaSteer's XSTest 3-class prompt on a local model
+    enabled: false           # (vLLM); compliance_rate = share of 1_full_compliance. Off: refusal prefix only
+    path: null               # null = judge.qwen.path (Qwen3.8-27B-FP8; was Qwen2.5-14B-Instruct until 2026-12-09)
+    dtype: bfloat16
+  alpaca:                    # alpaca_eval sets: AlpacaEval 2's annotator on judge.qwen (QwenAlpacaJudge), both orders
+    enabled: false           # averaged; win rate and length-controlled win rate vs alpha 0 and vs text-davinci-003
+
+analysis:
+  sets: []                   # list of {name, path, group}: held-out benign / borderline / refused / jailbreak
+  max_samples: 200

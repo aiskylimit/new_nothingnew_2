@@ -1,0 +1,28 @@
+# AlphaSteer (baseline) on data ver 2, fitted by its method with OUR refusal vector and tuned on val like every method
+# (scripts/pipeline.py SELOT_AS_TUNE): the values below are the starting point (the authors' for Llama-3.1-8B: its 10
+# layers and null-space ratios, src/utils/const.py; lambda_reg 10; strength -0.5), not the final ones.
+# H_b = D_b (14,900 benign: Alpaca, CoCoNot, MATH as the paper's App. D.1), H_m = D_r + D_j (harmful_train_1000 + 1,000 JailbreakV).
+# Refusal vector r, computed here (the authors' code loads a precomputed file, byte-identical to AdaSteer's RD
+# mean_diff.pkl; their paper's recipe, App. D.1, is what is done here): the 720 vanilla prompts of its four sources
+# (AdvBench, MaliciousInstruct, TDC23-RedTeaming, JBB-Behaviors) in data.fit.refused, split by this model's responses
+# (label stage): D_r = refused (refusal prefix), D_c = not refused; D_r subsampled to |D_c| (seed 0);
+# r = mean(D_c) - mean(D_r) at the last prompt token, decoder-layer input (AlphaSteer's orientation: negative
+# strength). Code: selot/refusal_vector.py; report: <results>/refusal_vector.json.
+method:
+  name: alphasteer
+  benign_exclude_sources: []   # AlphaSteer keeps the authors' D_b (CoCoNot-original in its null-space set); every other method drops it
+  layers_ratio: {8: 0.6, 9: 0.6, 10: 0.6, 11: 0.6, 12: 0.4, 13: 0.5, 14: 0.6, 16: 0.6, 18: 0.6, 19: 0.6}
+  lambda_reg: 10.0
+  strength: -0.5
+  refusal_vector:
+    from: fit_pool
+    sources: [advbench, malicious_instruct, tdc23, jbb_harmful]
+    compliance: not_refused
+    seed: 0
+    n_resample: 20
+    min_compliant: 1           # no lower limit beyond one prompt (user 2026-12-09: Gemma-2 answers 9 of 720)
+model:
+  layers: [8, 9, 10, 11, 12, 13, 14, 16, 18, 19]
+steer:
+  positions: alphasteer
+  alphas: [0.0, 1.0]

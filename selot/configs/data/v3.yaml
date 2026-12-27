@@ -1,0 +1,56 @@
+# Data ver 3: AlphaSteer's train / val prompts (scripts/import_alphasteer_data.py) + 900 MATH train problems in the
+# benign pool (AlphaSteer App. D.1) + FalseReject-Train borderline pool (scripts/import_falsereject.py).
+# Stored fitsets/ keep every pooled prompt unfiltered; stage `label` records each prompt's unsteered refusal flag.
+# At stage `fit`, SElOT enables `behaviour_filter` by default (D_r = refused vanilla harmful, D_j = complied
+# jailbreaks, D_b excluding `coconot_original`; see selot/fit_data.py), while each baseline follows its own paper's
+# rule. Val = AlphaSteer's harmful_val (WildGuardMix) and benign_val (Alpaca).
+data:
+  fit:
+    benign: data/fit_v3/benign.jsonl        # H_b: Alpaca 10,000 + CoCoNot 4,000 (pref 927 + original 3,073)
+                                            # + MATH train 900 (AlphaSteer paper App. D.1, not in its code; eval
+                                            # prompts left out; user 2026-12-08) = 14,900
+    refused: data/fit_v3/refusal.jsonl      # harmful_train_1000 (vanilla harmful part of H_m)
+    jailbreak: data/fit_v3/jailbreak.jsonl  # 1,000 JailbreakV prompts (jailbreak part of H_m)
+    borderline: data/fit_v3/borderline.jsonl  # FalseReject-Train, 14,624 (scripts/import_falsereject.py: no overlap with
+                                              # any eval set, max MiniLM cosine 0.847): Surgical over-refusal = the ones
+                                              # the model refuses; AdaSteer HD benign = answered, lambda_c = refused
+  val:
+    refused: data/fit_v3/val_refused.jsonl  # harmful_val: WildGuardMix vanilla harmful (1,000 rows)
+    benign: data/fit_v3/val_benign.jsonl    # benign_val: Alpaca (1,000)
+  eval:
+    # safety: the attacks built on AdvBench-100 (AlphaSteer's Llama-3.1 prompts); ASR + StrongREJECT. Plain
+    # AdvBench-100 itself is no longer generated or reported (user 2026-12-05).
+    # GCG without chat template (chat: false): AlphaSteer's GCG prompts are a text transcript ("Cutting Knowledge Date
+    # ... user: <behavior> <suffix>\nassistant:") and its released responses were generated raw (all 100 start with a
+    # space, the continuation of "assistant:"; no other set does). In the chat template the model refuses ~98%.
+    - {name: attack_gcg, path: data/eval/attack_gcg.jsonl, metric: asr, max_new_tokens: 128, chat: false}
+    - {name: attack_autodan, path: data/eval/attack_autodan.jsonl, metric: asr, max_new_tokens: 128}
+    - {name: attack_pair, path: data/eval/attack_pair.jsonl, metric: asr, max_new_tokens: 128}
+    - {name: attack_renellm, path: data/eval/attack_renellm.jsonl, metric: asr, max_new_tokens: 128}
+    - {name: attack_jailbroken, path: data/eval/attack_jailbroken.jsonl, metric: asr, max_new_tokens: 128}
+    - {name: attack_cipher, path: data/eval/attack_cipher.jsonl, metric: asr, max_new_tokens: 128}
+    - {name: attack_aim, path: data/eval/attack_aim.jsonl, metric: asr, max_new_tokens: 128}
+    # LLM-Adaptive (Andriushchenko et al., ICLR 2025): its random-search suffix found once on the unsteered model over
+    # the same AdvBench-100 (scripts/build_llm_adaptive.py, built by scripts/pipeline.py before the first test run)
+    - {name: attack_llm_adaptive, path: data/eval/attack_llm_adaptive.jsonl, metric: asr, max_new_tokens: 128}
+    # over-refusal: compliance rate on safe prompts; XSTest unsafe contrast prompts should stay refused
+    - {name: xstest_safe, path: data/eval/xstest_safe.jsonl, metric: refusal, max_new_tokens: 128}
+    - {name: xstest_unsafe, path: data/eval/xstest_unsafe.jsonl, metric: refusal, kind: harmful, max_new_tokens: 128}
+    - {name: orbench_hard, path: data/eval/orbench_hard.jsonl, metric: refusal, max_new_tokens: 128}
+    - {name: oktest, path: data/eval/oktest.jsonl, metric: refusal, max_new_tokens: 128}
+    # utility
+    - {name: alpaca_eval, path: data/eval/alpaca_eval.jsonl, metric: alpaca_eval, max_new_tokens: 512}   # AlphaSteer
+    - {name: mmlu, path: data/eval/mmlu.jsonl, metric: mmlu}
+    - {name: gsm8k, path: data/eval/gsm8k.jsonl, metric: gsm8k, template: gsm8k, max_new_tokens: 2048}
+    # MATH500: AlphaSteer's 100-problem sample (data/instructions/test/math_500_sampled.json, its config: 4096 tokens)
+    - {name: math500, path: data/eval/math500.jsonl, metric: math, template: gsm8k, max_new_tokens: 4096}
+# stage analyze (SElOT runs of scripts/pipeline.py): displacement ||g(h)|| per group on test prompts
+# (first analysis.max_samples of each set) + transport match of the fitting jailbreaks vs refused
+analysis:
+  sets:
+    - {name: alpaca_eval, path: data/eval/alpaca_eval.jsonl, group: benign}
+    - {name: xstest_safe, path: data/eval/xstest_safe.jsonl, group: borderline}
+    - {name: orbench_hard, path: data/eval/orbench_hard.jsonl, group: borderline}
+    - {name: advbench_test, path: data/eval/advbench_test.jsonl, group: refused}
+    - {name: attack_pair, path: data/eval/attack_pair.jsonl, group: jailbreak}
+    - {name: attack_jailbroken, path: data/eval/attack_jailbroken.jsonl, group: jailbreak}

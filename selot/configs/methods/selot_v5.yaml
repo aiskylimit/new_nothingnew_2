@@ -1,0 +1,13 @@
+# SElOT v5 (paper "SELOT: Selective Optimal Transport for Jailbreak Defense"): the selector contains P
+# (Q~ = orthonormal basis of span[P, Q], Sec. 3.2), soft benign-cost ridge (Eq. 8-9) fitted on 100% of the fit sets,
+# last-token displacement added across prompt positions at prefill (steer.positions: alphasteer).
+# Tuning (2-phase, depth [0.3, 0.7]):
+#   Phase 1 (0-gen): shortlist top-3 layers by held-out objective_rel (Eq. 8, 80/20 fit split).
+#   Phase 2 (val-gen on WildGuardMix + Alpaca): top-3 layers -> m {8,16,32,64} -> k {1,2,3,5,8} -> alpha {0.5..3.5}.
+inherit: [selot.yaml]
+method:
+  selector: topm_p
+  k: 3
+  m: 32
+steer:
+  positions: alphasteer

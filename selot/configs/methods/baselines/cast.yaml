@@ -1,0 +1,23 @@
+# CAST baseline (Conditional Activation Steering, Lee et al., ICLR 2025), ported from github.com/IBM/activation-steering
+# (selot/cast.py; user 2026-12-02: follow the authors' code; data option b: D_b in its source proportions, harmful =
+# D_r + D_j). Fit: behavior (refusal) vector from 100 D_b prompts x the authors' 100 suffix pairs
+# (data/cast/behavior_refusal.json), condition (harmful) vector from D_r + D_j vs D_b 1:1, condition point by the
+# authors' F1 grid on the first half of the layers. Steering: strength x v_l added at every position (prompt and
+# generated) of the behavior layers, for the prompts whose condition holds (checked at prefill).
+# Defaults: paper Table 4, Llama 3.1 Inst (add): layers 17-24, strength 1.7; tuned on val (SELOT_CAST_TUNE).
+method:
+  name: cast
+  behavior_layers: [17, 18, 19, 20, 21, 22, 23, 24]
+  strength: 1.7
+  n_behavior_prompts: 100
+  n_suffixes: 100
+  batch_size: 32
+  pad_token_id: 0
+  condition_layer_range: null       # null: layers 1 .. n_layers/2 - 1 (paper App. C.2: first half)
+  threshold_range: [0.0, 1.0]       # find_best_condition_point's default (the quickstart's 0-0.06 is for its demo)
+  threshold_step: 0.001
+  seed: 0
+  vectors_file: null                # a finished CAST fit (map.pt) to reuse: the tune runs share one
+steer:
+  positions: prompt                 # not used by CAST (its own hook: selot/cast.py CastSteerer)
+  alphas: [0.0, 1.0]
