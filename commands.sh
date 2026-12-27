@@ -1,5 +1,5 @@
-#1 +60
-#na27-r32b
+#2 -f-/mnt/local/aiskylimit_new_nothingnew_2/na27/out/share/r32_main.log,/mnt/local/aiskylimit_new_nothingnew_2/na27/out/share/r32_s_drop.log,/mnt/local/aiskylimit_new_nothingnew_2/na27/out/share/r32_s_pair.log,/mnt/local/aiskylimit_new_nothingnew_2/na27/out/share/r32_k.tgz,/mnt/local/aiskylimit_new_nothingnew_2/na27/out/share/r34_main.log,/mnt/local/aiskylimit_new_nothingnew_2/na27/out/share/r34_q.log +a # 1798406369
+#na27-log
 #v1
 
 
