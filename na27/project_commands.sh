@@ -9,7 +9,7 @@ S=$(cat ./*.py ./*.sh | sha256sum | cut -c1-12); R=r32
 D=$ROOT/code/$R-$S; export LP_OUT=$ROOT/out/$R
 [ -d "$D" ] || { mkdir -p "$D.tmp" && cp ./*.py ./*.sh "$D.tmp/" && mv "$D.tmp" "$D"; }
 mkdir -p "$LP_OUT/logs"
-pkill -f "na27/code/r32-a87c1357143b/chain.sh"; pkill -f "^/mnt/local/uvenvs/na27/bin/python h1.py --model ouro14"; sleep 8
+pkill -f "na27/code/r32-a079b5d2c7d8/(chain|share).sh"; pkill -f "na27/code/r34-cab768de7aa4/chain.sh"; pkill -f "^/mnt/local/uvenvs/na27/bin/python h1.py --model ouro14"; sleep 8
 setsid nohup flock -n -o "$ROOT/$R.lock" bash "$D/chain.sh" "$R" >> "$LP_OUT/logs/main.log" 2>&1 < /dev/null &
 sleep 3
 pgrep -f "^bash $D/share.sh" > /dev/null || setsid nohup bash "$D/share.sh" "$ROOT" > /dev/null 2>&1 < /dev/null &

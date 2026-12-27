@@ -21,20 +21,17 @@ lane() { # name env silent-limit-seconds command...: two tries; a log that is si
 case $RID in
   r32)
     H="h1.py --model ouro14 --seed 101"
-    two() { # name args name args: two lanes side by side
-      lane $1 na27 3600 $H $2 & sleep 60; [ $# -gt 2 ] && lane $3 na27 3600 $H $4 & wait; }
-    S="--rows 25000 --sets dev,mdev"
-    two s_drop "--arm drop --lr 5e-5 $S" s_pair "--arm pair --lr 5e-5 $S"
-    two s_view "--arm view --lr 5e-5 $S" s_pair10 "--arm pair --lam 10 --lr 5e-5 $S"
-    two s_pair100 "--arm pair --lam 100 --lr 5e-5 $S" s_agree "--arm agree --lr 5e-5 $S"
-    two s_plain "--arm plain --lr 2e-4 $S" s_agree.1 "--arm agree --lam 0.1 --lr 5e-5 $S"
-    lane base na27 3600 $H --arm base
-    two f_plain "--arm plain --lr 2e-4" f_drop "--arm drop --lr 5e-5"
-    two f_pair "--arm pair --lr 5e-5 --sets dev,mdev" f_view "--arm view --lr 5e-5 --sets dev,mdev"
-    for a in "plain 2e-4" "drop 5e-5"; do set -- $a
-      lane x_$1 na27 3600 $H --arm $1 --lr $2 --scales 0.25,0.5,0.75 --sets dev,mdev
-      lane h_$1 na27 3600 $H --arm $1 --lr $2 --half 1 --sets dev,mdev
-    done ;;
+    S="--rows 25000 --sets mdev,dev"
+    { lane s_plain na27 3600 $H --arm plain --lr 2e-4 $S --scales 1,0.5,0.25,0.75
+      lane s_plain5 na27 3600 $H --arm plain --lr 5e-5 $S
+      lane f_plain na27 3600 $H --arm plain --lr 2e-4 --sets mdev,dev,gsm,m500
+      lane x_plain na27 3600 $H --arm plain --lr 2e-4 --scales 0.5,0.25,0.75 --sets mdev,dev; } &
+    sleep 60
+    { lane base na27 3600 $H --arm base --sets mdev,dev
+      lane f_drop na27 3600 $H --arm drop --lr 5e-5 --sets mdev,dev,gsm,m500
+      lane base2 na27 3600 $H --arm base
+      lane x_drop na27 3600 $H --arm drop --lr 5e-5 --scales 0.5,0.75 --sets mdev,dev; } &
+    wait ;;
   *) log "unknown run"; log "end rc=1"; exit 1 ;;
 esac
 wait

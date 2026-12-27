@@ -275,7 +275,7 @@ def main():
     m = Core.load(MD, dtype=torch.bfloat16 if DEV != 'cpu' else torch.float32, device=DEV, n_loops=4)
     m.requires_grad_(False)
     hold, ex = (ex, ex[:a.rows] if a.rows else ex)
-    ctx, name, info = ({}, 'base' if a.arm == 'base' else f"{a.arm}{('' if a.lam == 1 else format(a.lam, 'g'))}{('-' + str(a.rows) if a.rows else '')}_{a.seed}", {'arm': a.arm, 'lr': a.lr, 'seed': a.seed, 'lam': a.lam, 'rows': a.rows})
+    ctx, name, info = ({}, 'base' if a.arm == 'base' else f"{a.arm}{('' if a.lam == 1 else format(a.lam, 'g'))}{('' if a.lr == (0.0002 if a.arm == 'plain' else 5e-05) else 'lr' + format(a.lr, 'g'))}{('-' + str(a.rows) if a.rows else '')}_{a.seed}", {'arm': a.arm, 'lr': a.lr, 'seed': a.seed, 'lam': a.lam, 'rows': a.rows})
     if a.arm != 'base':
         ctx, par = add(m, a.seed)
         W = os.path.join(OUT, 'big', a.model, name + '.pt')
