@@ -95,7 +95,7 @@ run_selot() {
 # Phase 1: Main Pareto Figure 1 completion — Gemma-2-9B split (a=1.5, 2.0)
 # ------------------------------------------------------------------
 run_selot "selot5_gemma_L16_k5_m64_tsplit_a1.5_2.0" "gemma2-9b" "${GEMMA_CFG}" \
-  "model.layers=[16] method.k=5 method.m=64 method.target=split steer.alphas=[0,1.5,2.0]"
+  "model.layers=[16] method.k=5 method.m=64 method.target=split steer.alphas=[1.5,2.0]"
 
 # ------------------------------------------------------------------
 # Phase 2: Full Hyperparameter Ablations on Llama-3.1-8B (L=12, a=0.6)
@@ -103,7 +103,7 @@ run_selot "selot5_gemma_L16_k5_m64_tsplit_a1.5_2.0" "gemma2-9b" "${GEMMA_CFG}" \
 # ------------------------------------------------------------------
 # 2.0 Anchor (reference main setting on same B200 environment)
 run_selot "selot5_llama_L12_k2_m64_b100_a0.6_b200" "llama3.1-8b" "${LLAMA_CFG}" \
-  "model.layers=[12] method.k=2 method.m=64 method.beta=100 method.target=split steer.alphas=[0,0.6]"
+  "model.layers=[12] method.k=2 method.m=64 method.beta=100 method.target=split steer.alphas=[0.6]"
 
 # 2a. Benign cost beta in {50, 150} (completes {0, 1, 10, 50, 100, 150})
 for b in 50 150; do
