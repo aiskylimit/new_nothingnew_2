@@ -1,5 +1,5 @@
-#1 +60
-#na27-r44
+#1 +120
+#unified
 #v1
 
 
@@ -23,8 +23,8 @@ export NCCL_DEBUG=WARN
 # cd ./selot
 # bash ./project_commands.sh
 
-# cd ./unified-ie
-# bash ./project_commands.sh
+cd ./unified-ie
+bash ./project_commands.sh
 
 # cd ./VLM_Embed_Gvendi
 # bash ./project_commands.sh
@@ -42,5 +42,5 @@ export NCCL_DEBUG=WARN
 # cd ./grit
 # bash ./project_commands.sh
 
-cd ./na27
-bash ./project_commands.sh
+# cd ./na27
+# bash ./project_commands.sh
