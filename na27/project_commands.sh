@@ -5,7 +5,7 @@ ROOT=/mnt/local/aiskylimit_new_nothingnew_2/na27
 export HF_HUB_OFFLINE=1 TRANSFORMERS_OFFLINE=1 HF_DATASETS_OFFLINE=1 TOKENIZERS_PARALLELISM=false PYTORCH_CUDA_ALLOC_CONF=expandable_segments:True
 export LP_SRC=$ROOT/out/r32 LP_KV=40 LP_VMEM=0.27 LP_FUSE=1 CUDA_DEVICE_ORDER=PCI_BUS_ID CUDA_VISIBLE_DEVICES=7 LP_BASE=$ROOT VLLM_USE_FLASHINFER_SAMPLER=0 VLLM_NO_USAGE_STATS=1 VLLM_WORKER_MULTIPROC_METHOD=spawn USE_HUB_KERNELS=NO FLASHINFER_NO_DOWNLOAD=1 DO_NOT_TRACK=1
 date -u; ls -d /mnt/local/uvenvs/na27 "$ROOT"/models/ouro14/config.json "$ROOT"/x/m_* "$ROOT"/x/h_*
-S=$(cat ./*.py ./*.sh | sha256sum | cut -c1-12); R=r41
+S=$(cat ./*.py ./*.sh | sha256sum | cut -c1-12); R=r42
 D=$ROOT/code/$R-$S; export LP_OUT=$ROOT/out/$R
 [ -d "$D" ] || { mkdir -p "$D.tmp" && cp ./*.py ./*.sh "$D.tmp/" && mv "$D.tmp" "$D"; }
 mkdir -p "$LP_OUT/logs"

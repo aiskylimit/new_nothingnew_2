@@ -110,6 +110,16 @@ def mix(tok, ex, E, kind, seed, share=0.05):
         out[p] = e
     return out
 
+def short(tok, ex):
+    out, n = ([], 0)
+    for i, _ in ex:
+        p, m, a = tok.decode(i[:-1]).partition('\n\n### Response:\n')
+        z = re.sub('\\s*####[^\\n]*\\n(The answer is:[^\\n]*)$', '\\n\\1', a)
+        n += z != a
+        out.append(encode(tok, p.split('### Instruction:\n', 1)[1], z))
+    assert n == len(ex) and all(out), (n, len(ex))
+    return out
+
 def thin(tok, ex, kind, seed):
     r, out = (random.Random(seed), [])
     for i, b in ex:
@@ -315,6 +325,7 @@ def main():
     ap.add_argument('--scales', default='1')
     ap.add_argument('--tl', type=int, default=4)
     ap.add_argument('--thin', type=int, default=0)
+    ap.add_argument('--cut', type=int, default=0)
     ap.add_argument('--mix', type=int, default=0)
     ap.add_argument('--half', type=int, default=0)
     ap.add_argument('--sets', default='gsm,m500,dev,mdev')
@@ -331,10 +342,12 @@ def main():
     if a.mix:
         ex = mix(tok, ex, E, a.mix, a.seed)
         log(f'mixed rows {a.mix}: {sum((x is not y for x, y in zip(ex, hold)))} of {len(ex)}')
+    if a.cut:
+        ex = short(tok, ex)
     if a.thin:
         ex = thin(tok, ex, a.thin, a.seed)
         log(f'left out of the loss: {sum((len(k) for _, _, k in ex))} of {sum((len(i) - b for i, b, _ in ex))} targets, {sum((not k for _, _, k in ex))} examples without any')
-    ctx, name, info = ({}, 'base' if a.arm == 'base' else f"{a.arm}{('' if a.lam == 1 else format(a.lam, 'g'))}{('' if a.lr == (0.0002 if a.arm == 'plain' else 5e-05) else 'lr' + format(a.lr, 'g'))}{('-' + str(a.rows) if a.rows else '')}{('' if a.tl == 4 else f'-L{a.tl}')}{(f'-t{a.thin}' if a.thin else '')}{(f'-m{a.mix}' if a.mix else '')}_{a.seed}", {'arm': a.arm, 'lr': a.lr, 'seed': a.seed, 'lam': a.lam, 'rows': a.rows})
+    ctx, name, info = ({}, 'base' if a.arm == 'base' else f"{a.arm}{('' if a.lam == 1 else format(a.lam, 'g'))}{('' if a.lr == (0.0002 if a.arm == 'plain' else 5e-05) else 'lr' + format(a.lr, 'g'))}{('-' + str(a.rows) if a.rows else '')}{('' if a.tl == 4 else f'-L{a.tl}')}{(f'-t{a.thin}' if a.thin else '')}{(f'-c{a.cut}' if a.cut else '')}{(f'-m{a.mix}' if a.mix else '')}_{a.seed}", {'arm': a.arm, 'lr': a.lr, 'seed': a.seed, 'lam': a.lam, 'rows': a.rows})
     if a.arm != 'base':
         ctx, par = add(m, a.seed)
         W = os.path.join(OUT, 'big', a.model, name + '.pt')
