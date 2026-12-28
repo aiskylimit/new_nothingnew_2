@@ -1,5 +1,5 @@
-#1 +60
-#na27-r42
+#2 -0-10 +a
+#VLM_Embed_Gvendi
 #v1
 
 
@@ -42,5 +42,5 @@ export NCCL_DEBUG=WARN
 # cd ./grit
 # bash ./project_commands.sh
 
-cd ./na27
-bash ./project_commands.sh
+# cd ./na27
+# bash ./project_commands.sh
