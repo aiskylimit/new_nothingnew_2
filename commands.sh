@@ -1,4 +1,4 @@
-#1 +60
+#i selot.txt
 #na27-r36
 #v1
 
@@ -44,5 +44,5 @@ export NCCL_DEBUG=WARN
 # cd ./grit
 # bash ./project_commands.sh
 
-cd ./na27
-bash ./project_commands.sh
+# cd ./na27
+# bash ./project_commands.sh
