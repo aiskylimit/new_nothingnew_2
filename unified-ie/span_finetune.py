@@ -459,13 +459,33 @@ def get_span_loss(attention_mask, s_hidden_states, t_hidden_states,
 
     return final_loss
 
+def get_token_pair_loss(attention_mask, s_hidden_states, t_hidden_states, teacher_layer_mapping, student_layer_mapping,
+                        dist="mse"):
+    """--span-locate all: the uniform baseline of the EventKD paper. The cosine similarity of every pair of real
+    tokens of a row (prompt and answer) with equal weight, instead of the pairs of structural spans. Mean over the
+    pairs of a row, then over the rows, as the span loss gives every row about the same weight."""
+    pairs = attention_mask.bool().unsqueeze(1) & attention_mask.bool().unsqueeze(2)  # (B, SeqLen, SeqLen)
+    pairs = pairs & ~torch.eye(attention_mask.size(1), dtype=torch.bool, device=attention_mask.device)
+    final_loss = 0.0
+    for s_idx, t_idx in zip(student_layer_mapping, teacher_layer_mapping):
+        s = F.normalize(s_hidden_states[s_idx].float(), p=2, dim=-1)
+        t = F.normalize(t_hidden_states[t_idx].float(), p=2, dim=-1)
+        diff = s @ s.transpose(1, 2) - t @ t.transpose(1, 2)
+        diff = diff.abs() if dist == "l1" else diff ** 2
+        final_loss += ((diff * pairs).sum(dim=(1, 2)) / pairs.sum(dim=(1, 2)).clamp(min=1)).mean()
+    return final_loss
+
 def compute_overall_span_loss(attention_mask, s_hidden_states, t_hidden_states, 
                               offsets_mapping, spans_offsets, args):
     
     s_span_mapping = args.student_layer_mapping
     t_span_mapping = args.teacher_layer_mapping
-    span_loss = get_span_loss(attention_mask, s_hidden_states, t_hidden_states, 
-                              offsets_mapping, spans_offsets, t_span_mapping, s_span_mapping, args.span_dist)
+    if args.span_locate == "all":
+        span_loss = get_token_pair_loss(attention_mask, s_hidden_states, t_hidden_states,
+                                        t_span_mapping, s_span_mapping, args.span_dist)
+    else:
+        span_loss = get_span_loss(attention_mask, s_hidden_states, t_hidden_states, 
+                                  offsets_mapping, spans_offsets, t_span_mapping, s_span_mapping, args.span_dist)
 
     overall_loss = span_loss / len(args.student_layer_mapping)
     return overall_loss
