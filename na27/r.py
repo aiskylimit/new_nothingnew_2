@@ -1,0 +1,88 @@
+import glob, os, re, subprocess, sys, time
+SRC, O, ROOT = (os.environ['LP_SRC'], os.environ['LP_OUT'], os.environ['LP_BASE'])
+G, PY, LIMIT = (SRC + '/big/ouro14', sys.executable, 3)
+Z, H = ('m500+gsm+mdev+dev', 'mdev+dev')
+log = lambda s: print(time.strftime('[%FT%TZ] ', time.gmtime()) + s, flush=True)
+
+def name(arm, lr, seed, rows=0, kind=''):
+    return f"{arm}{('' if lr == {'plain': '2e-4', 'drop': '5e-5'}[arm] else 'lr5e-05')}{(f'-{rows}' if rows else '')}{('-' + kind if kind else '')}_{seed}"
+
+def J(arm, lr, seed, rows=0, kind=''):
+    return {'arm': arm, 'lr': lr, 'seed': seed, 'rows': rows, 'kind': kind, 'n': name(arm, lr, seed, rows, kind), 'sets': H if rows else Z}
+JOBS = [J('drop', '5e-5', 101, 0, 'c1'), J('plain', '5e-5', 101), J('plain', '5e-5', 101, 25000, 'c1'), J('drop', '5e-5', 101, 25000, 'm1'), J('plain', '5e-5', 101, 25000, 'm1'), J('drop', '5e-5', 102), J('plain', '2e-4', 102), J('drop', '5e-5', 102, 0, 'c1'), J('plain', '5e-5', 102), J('drop', '5e-5', 103), J('drop', '5e-5', 103, 0, 'c1'), J('plain', '5e-5', 103), J('plain', '2e-4', 101, 0, 't1'), J('plain', '2e-4', 103), J('plain', '2e-4', 101, 0, 'c1')]
+FLAG = {'c': 'cut', 'm': 'mix', 't': 'thin'}
+
+def now():
+    R = []
+    for p in glob.glob('/proc/[0-9]*/cmdline'):
+        try:
+            a = open(p).read().split('\x00')
+        except OSError:
+            continue
+        if len(a) > 2 and a[0].endswith('na27/bin/python') and (a[1] in ('h1.py', 'n1.py')) and ('--arm' in a):
+            g = lambda k, d='': a[a.index(k) + 1] if k in a else d
+            k = next((s + g('--' + f) for s, f in FLAG.items() if g('--' + f)), '')
+            R.append('given' if a[1] == 'n1.py' else name(g('--arm'), g('--lr'), g('--seed'), int(g('--rows', '0')), k))
+    return R
+
+def free():
+    return int(subprocess.run(['nvidia-smi', '--query-gpu=memory.free', '--format=csv,noheader,nounits', '-i', os.environ['CUDA_VISIBLE_DEVICES']], capture_output=True, text=True).stdout.strip() or 0)
+
+def start(n, cmd, **env):
+    log(n)
+    return subprocess.Popen([PY, *cmd], stdout=open(f'{O}/logs/{n}.log', 'a'), stderr=subprocess.STDOUT, env={**os.environ, **env})
+
+def written(j):
+    return all((os.path.exists(f"{O}/k/ouro14/{j['n']}_{s}_4.jsonl") for s in j['sets'].split('+')))
+
+def main():
+    T, tries, w, step, last, said = ({}, {}, None, None, 0.0, 0.0)
+    S = [(s, f'{x}|plain_{b},drop_{b}|base,plain_{b},drop_{b}') for b in (102, 103) for s, x in ((f'q{b}', 'm500'), (f'r{b}', 'mdev'))]
+    sdone = set()
+    while True:
+        for n, p in list(T.items()):
+            if p.poll() is not None:
+                log(f'{n} rc={p.returncode}')
+                del T[n]
+        on, need = (now(), [j for j in JOBS if not os.path.exists(f"{G}/{j['n']}.pt")])
+        todo = [j for j in need if j['n'] not in on and j['n'] not in T and (tries.get(j['n'], 0) < 3)]
+        if todo and max(len(on), len(T)) < LIMIT and (time.time() - last > 150) and (free() > 62000):
+            j = todo[0]
+            tries[j['n']], last = (tries.get(j['n'], 0) + 1, time.time())
+            c = ['h1.py', '--model', 'ouro14', '--sets', '', *(['--rows', str(j['rows'])] if j['rows'] else []), '--arm', j['arm'], '--lr', j['lr'], '--seed', str(j['seed']), *(['--' + FLAG[j['kind'][0]], j['kind'][1]] if j['kind'] else [])]
+            T[j['n']] = start('f_' + j['n'], c, LP_OUT=SRC)
+        if w and w.poll() is not None:
+            log(f'{step[0]} rc={w.returncode}')
+            if step[1] == 'write':
+                step, w = ((step[2] and 'c_' + step[2]['n'], 'check', step[2]), start('c_' + step[2]['n'], ['v.py', 'check'], LP_JOBS=f"{step[2]['n']}:{step[2]['sets']}"))
+            else:
+                if step[1] == 'swap' and w.returncode == 0:
+                    sdone.add(step[0])
+                w = None
+                time.sleep(30)
+        ready = [j for j in JOBS if j not in need and (not written(j)) and (tries.get('w' + j['n'], 0) < 12)]
+        if not w and time.time() - last > 100:
+            f = free()
+            if ready and f > 24000:
+                j, e = (ready[0], {'LP_KV': '24', 'LP_VMEM': '0.16'} if f > 45000 and len(on) >= LIMIT else {'LP_KV': '14', 'LP_VMEM': '0.1'})
+                tries['w' + j['n']] = tries.get('w' + j['n'], 0) + 1
+                step, w = (('w_' + j['n'], 'write', j), start('w_' + j['n'], ['v.py', 'write'], LP_JOBS=f"{j['n']}:{j['sets']}", **e))
+            elif not ready and f > 24000:
+                for s, x in S:
+                    b, g = (s[1:], x.split('|')[0])
+                    if s not in sdone and tries.get(s, 0) < 4 and all((os.path.exists(f'{O}/raw/{a}_{b}_{g}_4.json') for a in ('plain', 'drop'))):
+                        tries[s] = tries.get(s, 0) + 1
+                        step, w = ((s, 'swap', None), start(s, ['q.py'], LP_SWAP=x, LP_RAW=O + '/raw', LP_KV='14', LP_VMEM='0.1'))
+                        break
+        if not need and (not ready) and (not w) and (not T) and (len(sdone) == len(S)):
+            break
+        if not w and (not T) and (not on) and (not ready) and (not todo):
+            log('nothing left that can run')
+            break
+        if time.time() - said > 1800:
+            said = time.time()
+            log(f"training {on} | next {[j['n'] for j in todo][:3]} | writing {(step[0] if w else '-')}")
+        time.sleep(10)
+    log('failed: ' + (' '.join((j['n'] for j in JOBS if not written(j))) or 'none'))
+if __name__ == '__main__':
+    main()
