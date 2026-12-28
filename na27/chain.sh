@@ -8,12 +8,10 @@ $PY -c "import importlib.metadata as m; print(*sorted(f'{d.name}=={d.version}' f
 run() { local n=$1 t; shift; for t in 1 2; do log "$n try=$t"; "$@" >> "$O/logs/$n.log" 2>&1 && { log "$n rc=0"; return 0; }; tail -n 2 "$O/logs/$n.log" | cut -c1-300; sleep 30; done; log "$n FAILED"; echo "$n" >> "$O/logs/failed.txt"; return 1; }
 w() { export LP_JOBS="$2"; ( flock 9; run "w_$1" $PY v.py write; run "c_$1" $PY v.py check ) 9> "$O/w.lock"; }
 trn() { local n=$1; shift; LP_OUT=$LP_SRC run "$n" $PY h1.py --model ouro14 --seed 101 --sets "" "$@"; }
-A=mdev+dev; Z=mdev+dev+gsm+m500
-{ w short "drop-25000_101:$A plain-25000_101:$A plain-25000_101@0.5:$A plain-25000_101@0.25:$A plain-25000_101@0.75:$A base:$Z pair-25000_101:$A"; } &
-{ trn s_plain5 --arm plain --lr 5e-5 --rows 25000 && w plain5 "plainlr5e-05-25000_101:$A"
-  trn f_drop --arm drop --lr 5e-5 && w fdrop "drop_101:$Z drop_101@0.75:$A drop_101@0.5:$A"; } &
-sleep 90
-{ trn f_plain --arm plain --lr 2e-4 && w fplain "plain_101:$Z plain_101@0.75:$A plain_101@0.5:$A plain_101@0.25:$A"; } &
+A=mdev+dev
+{ w grid4 "drop-25000_101@0.25:$A drop-25000_101@0.5:$A plain-25000_101@0.125:$A drop-25000_101@0.125:$A plain-25000_101@0.375:$A plainlr5e-05-25000_101@0.25:$A plainlr5e-05-25000_101@0.5:$A"; } &
+{ for l in 2 1; do export LP_LOOPS=$l; n=plain-25000-L${l}_101
+    trn s_L$l --arm plain --lr 2e-4 --rows 25000 --tl $l && w L$l "$n:$A $n@0.25:$A $n@0.5:$A $n@0.125:$A base:$A"; done; } &
 wait
 [ -f "$O/logs/failed.txt" ] && log "FAILED: $(cat "$O/logs/failed.txt" | xargs)"
 log end

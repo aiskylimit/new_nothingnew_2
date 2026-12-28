@@ -4,6 +4,7 @@ import torch
 import h1
 from h1 import CAP, HEAD, STOPS, log
 SRC, MD, K, RAW = (os.environ['LP_SRC'], os.path.join(h1.BASE, 'models', os.environ.get('LP_MODEL', 'ouro14')), os.path.join(h1.OUT, 'k/ouro14'), os.path.join(h1.OUT, 'raw'))
+LOOPS = int(os.environ.get('LP_LOOPS', '4'))
 LIM, CUT = (int(os.environ.get('LP_LIMIT', '0')), int(os.environ.get('LP_CAP', '99999')))
 
 def jobs():
@@ -15,7 +16,7 @@ def jobs():
             log(f'{n}: no adapter yet')
             continue
         for x in (s or 'mdev+dev').split('+'):
-            yield (n, float(c or 1), pt, x, f"{n}{('' if (c or '1') == '1' else '_x' + c)}_{x}_4")
+            yield (n, float(c or 1), pt, x, f"{n}{('' if (c or '1') == '1' else '_x' + c)}_{x}_{LOOPS}")
 
 def questions():
     from transformers import AutoTokenizer
@@ -59,7 +60,7 @@ def main_write():
     for n, c, pt, _, _ in J:
         if n != 'base' and (n, c) not in ad:
             ad[n, c] = LoRARequest(f'{n}_x{c:g}', len(ad) + 1, export(pt, n, c))
-    m = LLM(model=MD, trust_remote_code=True, dtype='bfloat16', seed=0, max_model_len=3584, max_num_seqs=int(os.environ.get('LP_SEQS', '256')), enforce_eager=True, attention_backend='FLASH_ATTN', kv_cache_memory_bytes=int(float(os.environ.get('LP_KV', '60')) * 1000000000.0), gpu_memory_utilization=float(os.environ.get('LP_VMEM', '0.4')), enable_prefix_caching=False, generation_config='vllm', enable_lora=bool(ad), **{'max_loras': min(4, len(ad)), 'max_cpu_loras': 16, 'max_lora_rank': 16} if ad else {})
+    m = LLM(model=MD, trust_remote_code=True, dtype='bfloat16', seed=0, max_model_len=3584, max_num_seqs=int(os.environ.get('LP_SEQS', '256')), enforce_eager=True, attention_backend='FLASH_ATTN', kv_cache_memory_bytes=int(float(os.environ.get('LP_KV', '60')) * 1000000000.0), gpu_memory_utilization=float(os.environ.get('LP_VMEM', '0.4')), enable_prefix_caching=False, generation_config='vllm', hf_overrides={'total_ut_steps': LOOPS}, enable_lora=bool(ad), **{'max_loras': min(4, len(ad)), 'max_cpu_loras': 16, 'max_lora_rank': 16} if ad else {})
     for n, c, pt, s, f in J:
         t0 = time.time()
         q = SamplingParams(temperature=0, max_tokens=min(CUT, CAP[s]), stop_token_ids=sorted(stop), repetition_penalty=1.0, detokenize=False)
@@ -76,7 +77,7 @@ def main_check():
     if not J:
         return log('nothing to check')
     tok, E, P, stop = questions()
-    m = h1.Core.load(MD, dtype=torch.bfloat16, device=h1.DEV, n_loops=4)
+    m = h1.Core.load(MD, dtype=torch.bfloat16, device=h1.DEV, n_loops=LOOPS)
     m.requires_grad_(False)
     ctx, par = h1.add(m, 0)
     m.requires_grad_(False)

@@ -263,6 +263,7 @@ def main():
     ap.add_argument('--lam', type=float, default=1.0)
     ap.add_argument('--rows', type=int, default=0)
     ap.add_argument('--scales', default='1')
+    ap.add_argument('--tl', type=int, default=4)
     ap.add_argument('--half', type=int, default=0)
     ap.add_argument('--sets', default='gsm,m500,dev,mdev')
     a = ap.parse_args()
@@ -272,10 +273,10 @@ def main():
     os.makedirs(os.path.join(OUT, 'big', a.model), exist_ok=True)
     tok = AutoTokenizer.from_pretrained(MD)
     ex, E = data(tok, a.limit)
-    m = Core.load(MD, dtype=torch.bfloat16 if DEV != 'cpu' else torch.float32, device=DEV, n_loops=4)
+    m = Core.load(MD, dtype=torch.bfloat16 if DEV != 'cpu' else torch.float32, device=DEV, n_loops=a.tl)
     m.requires_grad_(False)
     hold, ex = (ex, ex[:a.rows] if a.rows else ex)
-    ctx, name, info = ({}, 'base' if a.arm == 'base' else f"{a.arm}{('' if a.lam == 1 else format(a.lam, 'g'))}{('' if a.lr == (0.0002 if a.arm == 'plain' else 5e-05) else 'lr' + format(a.lr, 'g'))}{('-' + str(a.rows) if a.rows else '')}_{a.seed}", {'arm': a.arm, 'lr': a.lr, 'seed': a.seed, 'lam': a.lam, 'rows': a.rows})
+    ctx, name, info = ({}, 'base' if a.arm == 'base' else f"{a.arm}{('' if a.lam == 1 else format(a.lam, 'g'))}{('' if a.lr == (0.0002 if a.arm == 'plain' else 5e-05) else 'lr' + format(a.lr, 'g'))}{('-' + str(a.rows) if a.rows else '')}{('' if a.tl == 4 else f'-L{a.tl}')}_{a.seed}", {'arm': a.arm, 'lr': a.lr, 'seed': a.seed, 'lam': a.lam, 'rows': a.rows})
     if a.arm != 'base':
         ctx, par = add(m, a.seed)
         W = os.path.join(OUT, 'big', a.model, name + '.pt')
@@ -285,7 +286,7 @@ def main():
                 [p.copy_(s) for p, s in zip(par, S)]
         else:
             L, sec = train(m, ctx, par, ex, a.arm, a.lr, a.seed, math.ceil(len(ex) / 32), W[:-3] + '_half.pt', a.lam)
-            info = {**info, 'loss': L, 'sec': sec, 'peak_gb': round(torch.cuda.max_memory_allocated() / 1000000000.0, 1) if DEV != 'cpu' else 0, 'probe': probe(m, ctx, hold)}
+            info = {**info, 'loss': L, 'sec': sec, 'peak_gb': round(torch.cuda.max_memory_allocated() / 1000000000.0, 1) if DEV != 'cpu' else 0, 'loops': a.tl, 'probe': probe(m, ctx, hold) if a.tl == 4 else None}
             log(f"{name} {info['probe']} peak {info['peak_gb']} GB, {sec}s")
             torch.save(([p.detach().cpu() for p in par], info), W + '.tmp')
             os.replace(W + '.tmp', W)
