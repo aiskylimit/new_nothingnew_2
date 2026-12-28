@@ -30,7 +30,7 @@ class Lora(nn.Module):
     def forward(self, x):
         d = F.linear(F.linear(x, self.A.to(x.dtype)), self.B.to(x.dtype)) * self.scale
         g = self.ctx.get('g')
-        return self.base(x) + (d if g is None else d * (g[:, None, None] if g.dim() == 1 else g[..., None]).to(d.dtype))
+        return self.base(x) + (d if g is None else d * g.to(d.dtype)[:, None, None])
 
 def add(m, seed):
     torch.manual_seed(seed)
@@ -299,7 +299,7 @@ def main():
         for x in m.modules():
             if isinstance(x, Lora):
                 x.scale = 2.0 * float(c)
-        for s in a.sets.split(','):
+        for s in filter(None, a.sets.split(',')):
             f = os.path.join(K, f"{name}{('' if c == '1' else '_x' + c)}_{s}_{d}.jsonl")
             if os.path.exists(f):
                 continue
