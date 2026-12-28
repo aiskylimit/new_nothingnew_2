@@ -9,7 +9,7 @@ S=$(cat ./*.py ./*.sh | sha256sum | cut -c1-12); R=r45
 D=$ROOT/code/$R-$S; export LP_OUT=$ROOT/out/$R
 [ -d "$D" ] || { mkdir -p "$D.tmp" && cp ./*.py ./*.sh "$D.tmp/" && mv "$D.tmp" "$D"; }
 mkdir -p "$LP_OUT/logs"
-for x in r40 r43 r44; do pkill -f "^bash $ROOT/code/$x-[0-9a-f]*/chain.sh"; done; sleep 2
+pkill -f "^bash $ROOT/code/r45-[0-9a-f]*/chain.sh"; pkill -f "^/mnt/local/uvenvs/na27/bin/python r.py$"; sleep 3
 pkill -f "na27/code/r[34][0-9]-[0-9a-f]*/share.sh"; sleep 3
 setsid nohup flock -n -o "$ROOT/$R.lock" bash "$D/chain.sh" "$R" >> "$LP_OUT/logs/main.log" 2>&1 < /dev/null &
 sleep 3

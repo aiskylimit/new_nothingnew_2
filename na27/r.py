@@ -9,8 +9,9 @@ def name(arm, lr, seed, rows=0, kind=''):
 
 def J(arm, lr, seed, rows=0, kind=''):
     return {'arm': arm, 'lr': lr, 'seed': seed, 'rows': rows, 'kind': kind, 'n': name(arm, lr, seed, rows, kind), 'sets': H if rows else Z}
-JOBS = [J('drop', '5e-5', 101, 0, 'c1'), J('plain', '5e-5', 101), J('plain', '5e-5', 101, 25000, 'c1'), J('drop', '5e-5', 101, 25000, 'm1'), J('plain', '5e-5', 101, 25000, 'm1'), J('drop', '5e-5', 102), J('plain', '2e-4', 102), J('drop', '5e-5', 102, 0, 'c1'), J('plain', '5e-5', 102), J('drop', '5e-5', 103), J('drop', '5e-5', 103, 0, 'c1'), J('plain', '5e-5', 103), J('plain', '2e-4', 101, 0, 't1'), J('plain', '2e-4', 103), J('plain', '2e-4', 101, 0, 'c1')]
-FLAG = {'c': 'cut', 'm': 'mix', 't': 'thin'}
+S = 25000
+JOBS = [J('drop', '5e-5', 101, 0, 'c1'), J('plain', '5e-5', 101), J('drop', '5e-5', 102), J('plain', '2e-4', 102), J('plain', '5e-5', 101, S, 'c1'), J('drop', '5e-5', 101, S, 'r1'), J('drop', '5e-5', 101, S, 'r2'), *[J(a, l, b, S, k) for b in (102, 103) for a, l, k in (('drop', '5e-5', 'c1'), ('drop', '5e-5', ''), ('plain', '2e-4', ''), ('plain', '2e-4', 't1'))], J('drop', '5e-5', 102, 0, 'c1'), J('drop', '5e-5', 103), J('drop', '5e-5', 103, 0, 'c1'), J('plain', '5e-5', 102), J('plain', '2e-4', 103), J('plain', '5e-5', 103), J('drop', '5e-5', 101, S, 'm1'), J('plain', '5e-5', 101, S, 'm1'), J('plain', '2e-4', 101, 0, 't1'), J('plain', '2e-4', 101, 0, 'c1')]
+FLAG = {'c': 'cut', 'm': 'mix', 't': 'thin', 'r': 'rep'}
 
 def now():
     R = []
@@ -24,6 +25,16 @@ def now():
             k = next((s + g('--' + f) for s, f in FLAG.items() if g('--' + f)), '')
             R.append('given' if a[1] == 'n1.py' else name(g('--arm'), g('--lr'), g('--seed'), int(g('--rows', '0')), k))
     return R
+
+def other():
+    for p in glob.glob('/proc/[0-9]*/cmdline'):
+        try:
+            a = open(p).read().split('\x00')
+        except OSError:
+            continue
+        if len(a) > 1 and a[0].endswith('na27/bin/python') and (a[1] in ('v.py', 'q.py')):
+            return True
+    return False
 
 def free():
     return int(subprocess.run(['nvidia-smi', '--query-gpu=memory.free', '--format=csv,noheader,nounits', '-i', os.environ['CUDA_VISIBLE_DEVICES']], capture_output=True, text=True).stdout.strip() or 0)
@@ -61,7 +72,7 @@ def main():
                 w = None
                 time.sleep(30)
         ready = [j for j in JOBS if j not in need and (not written(j)) and (tries.get('w' + j['n'], 0) < 12)]
-        if not w and time.time() - last > 100:
+        if not w and time.time() - last > 100 and (not other()):
             f = free()
             if ready and f > 24000:
                 j, e = (ready[0], {'LP_KV': '24', 'LP_VMEM': '0.16'} if f > 45000 and len(on) >= LIMIT else {'LP_KV': '14', 'LP_VMEM': '0.1'})
@@ -76,7 +87,7 @@ def main():
                         break
         if not need and (not ready) and (not w) and (not T) and (len(sdone) == len(S)):
             break
-        if not w and (not T) and (not on) and (not ready) and (not todo):
+        if not w and (not T) and (not on) and (not ready) and (not todo) and (not other()):
             log('nothing left that can run')
             break
         if time.time() - said > 1800:
