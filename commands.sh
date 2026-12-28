@@ -1,11 +1,10 @@
-#1 +10
-#log
+#1 +180
+#VLM_Embed_Gvendi
 #v1
 
 
 
 # sleep 15
-kill -9 322723 322724 322744 322741
 nvidia-smi
 
 #2 -f-/mnt/local/aiskylimit_new_nothingnew_2/OS_VDKL/results/ +a
@@ -27,8 +26,8 @@ export NCCL_DEBUG=WARN
 # cd ./unified-ie
 # bash ./project_commands.sh
 
-# cd ./VLM_Embed_Gvendi
-# bash ./project_commands.sh
+cd ./VLM_Embed_Gvendi
+bash ./project_commands.sh
 # python json_filter.py ./MMEB-eval_outputs ./MMEB-evaloutputs-json --overwrite
 
 # cd ./MRL-text
