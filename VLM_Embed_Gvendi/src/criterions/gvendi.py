@@ -8,7 +8,7 @@ from scipy.optimize import linear_sum_assignment
 
 class RademacherProjection(nn.Module):
     def __init__(self, param_dim: int, proj_dim: int = 512,
-                 seed: int = 42, block_size: int = 524288):
+                 seed: int = 42, block_size: int = 4096):
         super().__init__()
         self.param_dim  = param_dim
         self.proj_dim   = proj_dim
@@ -147,7 +147,7 @@ class GVENDILoss(nn.Module):
                     if "lora" not in name.lower():
                         continue
                 else:
-                    if not any(k in name for k in ("q_proj", "k_proj", "v_proj", "o_proj")):
+                    if "o_proj" not in name:
                         continue
 
                 param.requires_grad_(True)
