@@ -6,6 +6,8 @@
 --hf Qwen/Qwen3.8-27B-FP8 /mnt/local/@PROJECT@/selot/models/Qwen3.8-27B-FP8
 --hf sentence-transformers/all-MiniLM-L6-v2 /mnt/local/@PROJECT@/selot/models/all-MiniLM-L6-v2
 #datasets
+--url https://huggingface.co/datasets/AmazonScience/FalseReject/resolve/main/train.jsonl /mnt/local/@PROJECT@/selot/raw_src/AmazonScience__FalseReject
+--url https://raw.githubusercontent.com/IBM/activation-steering/main/docs/demo-data/behavior_refusal.json /mnt/local/@PROJECT@/selot/raw_src/IBM__activation-steering
 --url https://huggingface.co/datasets/tatsu-lab/alpaca/resolve/main/data/train-00000-of-00001-a09b74b3ef9c3b56.parquet /mnt/local/@PROJECT@/selot/raw_src/tatsu-lab__alpaca__data
 --hf-dataset allenai/coconot /mnt/local/@PROJECT@/selot/raw_src/allenai__coconot
 --url https://huggingface.co/datasets/EleutherAI/hendrycks_math/resolve/main/algebra/train-00000-of-00001.parquet /mnt/local/@PROJECT@/selot/raw_src/EleutherAI__hendrycks_math__algebra

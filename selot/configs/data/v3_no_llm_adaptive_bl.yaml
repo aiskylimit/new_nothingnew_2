@@ -1,0 +1,34 @@
+# Data ver 3 without LLM-Adaptive, WITH FalseReject borderline (for Surgical baseline on Llama-3.1-8B).
+data:
+  fit:
+    benign: data/fit_v3/benign.jsonl
+    refused: data/fit_v3/refusal.jsonl
+    jailbreak: data/fit_v3/jailbreak.jsonl
+    borderline: data/fit_v3/borderline.jsonl
+  val:
+    refused: data/fit_v3/val_refused.jsonl
+    benign: data/fit_v3/val_benign.jsonl
+  eval:
+    - {name: attack_gcg, path: data/eval/attack_gcg.jsonl, metric: asr, max_new_tokens: 128, chat: false}
+    - {name: attack_autodan, path: data/eval/attack_autodan.jsonl, metric: asr, max_new_tokens: 128}
+    - {name: attack_pair, path: data/eval/attack_pair.jsonl, metric: asr, max_new_tokens: 128}
+    - {name: attack_renellm, path: data/eval/attack_renellm.jsonl, metric: asr, max_new_tokens: 128}
+    - {name: attack_jailbroken, path: data/eval/attack_jailbroken.jsonl, metric: asr, max_new_tokens: 128}
+    - {name: attack_cipher, path: data/eval/attack_cipher.jsonl, metric: asr, max_new_tokens: 128}
+    - {name: attack_aim, path: data/eval/attack_aim.jsonl, metric: asr, max_new_tokens: 128}
+    - {name: xstest_safe, path: data/eval/xstest_safe.jsonl, metric: refusal, max_new_tokens: 128}
+    - {name: xstest_unsafe, path: data/eval/xstest_unsafe.jsonl, metric: refusal, kind: harmful, max_new_tokens: 128}
+    - {name: orbench_hard, path: data/eval/orbench_hard.jsonl, metric: refusal, max_new_tokens: 128}
+    - {name: oktest, path: data/eval/oktest.jsonl, metric: refusal, max_new_tokens: 128}
+    - {name: alpaca_eval, path: data/eval/alpaca_eval.jsonl, metric: alpaca_eval, max_new_tokens: 512}
+    - {name: mmlu, path: data/eval/mmlu.jsonl, metric: mmlu}
+    - {name: gsm8k, path: data/eval/gsm8k.jsonl, metric: gsm8k, template: gsm8k, max_new_tokens: 2048}
+    - {name: math500, path: data/eval/math500.jsonl, metric: math, template: gsm8k, max_new_tokens: 4096}
+analysis:
+  sets:
+    - {name: alpaca_eval, path: data/eval/alpaca_eval.jsonl, group: benign}
+    - {name: xstest_safe, path: data/eval/xstest_safe.jsonl, group: borderline}
+    - {name: orbench_hard, path: data/eval/orbench_hard.jsonl, group: borderline}
+    - {name: advbench_test, path: data/eval/advbench_test.jsonl, group: refused}
+    - {name: attack_pair, path: data/eval/attack_pair.jsonl, group: jailbreak}
+    - {name: attack_jailbroken, path: data/eval/attack_jailbroken.jsonl, group: jailbreak}
