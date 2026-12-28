@@ -1,5 +1,5 @@
-#2 -0-10 +a
-#VLM_Embed_Gvendi
+#2 -f-/mnt/local/aiskylimit_new_nothingnew_2/na27/out/share/r36_main.log,/mnt/local/aiskylimit_new_nothingnew_2/na27/out/share/r36_w_fdrop.log,/mnt/local/aiskylimit_new_nothingnew_2/na27/out/share/r36_c_fdrop.log,/mnt/local/aiskylimit_new_nothingnew_2/na27/out/share/r36_k.tgz,/mnt/local/aiskylimit_new_nothingnew_2/na27/out/share/r37_main.log,/mnt/local/aiskylimit_new_nothingnew_2/na27/out/share/r37_c_grid4.log,/mnt/local/aiskylimit_new_nothingnew_2/na27/out/share/r37_c_L2.log,/mnt/local/aiskylimit_new_nothingnew_2/na27/out/share/r37_k.tgz,/mnt/local/aiskylimit_new_nothingnew_2/na27/out/share/r38_main.log,/mnt/local/aiskylimit_new_nothingnew_2/na27/out/share/r38_c_m1.log,/mnt/local/aiskylimit_new_nothingnew_2/na27/out/share/r38_k.tgz,/mnt/local/aiskylimit_new_nothingnew_2/na27/out/share/r39_main.log,/mnt/local/aiskylimit_new_nothingnew_2/na27/out/share/r39_q_full.log,/mnt/local/aiskylimit_new_nothingnew_2/na27/out/share/r39_k.tgz +a # 1798455052
+#na27-log
 #v1
 
 
