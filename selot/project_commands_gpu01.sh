@@ -30,7 +30,8 @@ PROJECT_NAME="${PROJECT_NAME:-aiskylimit_new_nothingnew_2}"
 BASE_DIR="/mnt/local/${PROJECT_NAME}/selot"
 MODELS_DIR="${BASE_DIR}/models"
 RAW_SRC="${BASE_DIR}/raw_src"
-WORK="${BASE_DIR}/work_v3"
+WORK_GPU6="${BASE_DIR}/work_v3"
+WORK="${BASE_DIR}/work_v3_gpu01"
 RESULTS_ROOT="${BASE_DIR}/results_v3"
 mkdir -p "${WORK}" "${RESULTS_ROOT}" "${BASE_DIR}/.cache/huggingface"
 
@@ -130,8 +131,33 @@ DATA_CFG="configs/data/v3_no_llm_adaptive.yaml"
 DATA_CFG_BL="configs/data/v3_no_llm_adaptive_bl.yaml"
 DATA_CFG_NEW_GEMMA="configs/data/new_attacks_gemma.yaml"
 
+# Helper: seed read-only snapshot of a model's cached behavior/fitsets/acts from GPU 6's work_v3 into our
+# isolated work_v3_gpu01 (one-time copy, ~1-2s on local disk). Eliminates 100% of concurrent write races
+# if GPU 6 starts a new run or finishes first.
+seed_cache_from_gpu6() {
+  local mtag="$1"
+  [ -f "${WORK}/acts/${mtag}/layers.json" ] && return 0
+  [ -f "${WORK_GPU6}/acts/${mtag}/layers.json" ] || return 0
+  echo ">>> Seeding isolated cache for ${mtag} from ${WORK_GPU6} -> ${WORK} <<<"
+  for attempt in 1 2 3; do
+    mkdir -p "${WORK}/behavior" "${WORK}/fitsets" "${WORK}/acts"
+    rm -rf "${WORK}/behavior/${mtag}" "${WORK}/fitsets/${mtag}" "${WORK}/acts/${mtag}"
+    [ -d "${WORK_GPU6}/behavior/${mtag}" ] && cp -a "${WORK_GPU6}/behavior/${mtag}" "${WORK}/behavior/${mtag}"
+    [ -d "${WORK_GPU6}/fitsets/${mtag}" ]  && cp -a "${WORK_GPU6}/fitsets/${mtag}"  "${WORK}/fitsets/${mtag}"
+    [ -d "${WORK_GPU6}/acts/${mtag}" ]     && cp -a "${WORK_GPU6}/acts/${mtag}"     "${WORK}/acts/${mtag}"
+    if python -c "import json; json.load(open('${WORK}/acts/${mtag}/layers.json')); [json.loads(l) for s in ('benign','refused','jailbreak') for l in open('${WORK}/fitsets/${mtag}/'+s+'.jsonl') if l.strip()]" 2>/dev/null; then
+      echo ">>> Seeded verified cache for ${mtag} into ${WORK} (attempt ${attempt}) <<<"
+      return 0
+    fi
+    echo ">>> Seed retry ${attempt} for ${mtag} (GPU 6 was mid-write), waiting 3s... <<<"
+    rm -rf "${WORK}/acts/${mtag}"
+    sleep 3
+  done
+  echo ">>> Could not snapshot ${mtag} cleanly from ${WORK_GPU6}; will run label,extract cleanly in ${WORK} <<<"
+}
+
 # ------------------------------------------------------------------
-# Worker GPU 0 (~9.0h, zero overlap with GPU 6):
+# Worker GPU 0 (~9.0h, 100% isolated from GPU 6 in work_v3_gpu01):
 #   (1) Llama-3.1-8B SELOT m=96 (a=0.6)
 #   (2) Llama-3.1-8B CAST Pareto point (a=0.95)
 #   (3) Llama-3.1-8B Surgical Pareto points (a=0.25, 0.28)
@@ -142,6 +168,8 @@ worker_gpu_a() {
   local tmp_g="${BASE_DIR}/tmp_g${g}"
   local vllm_g="${BASE_DIR}/.cache/vllm_g${g}"
   mkdir -p "${tmp_g}" "${vllm_g}"
+
+  seed_cache_from_gpu6 "llama3.1-8b"
 
   # 1. Llama SELOT m=96
   local rid_m96="selot5_llama_L12_k2_m96_b100_a0.6"
@@ -180,7 +208,7 @@ worker_gpu_a() {
   if [ -f "${RESULTS_ROOT}/results_${rid_surg}/summary.md" ]; then
     echo ">>> [GPU${g}] SKIP (already completed): ${rid_surg} <<<"
   else
-    echo ">>> [GPU${g}] [$(date '+%F %T')] Labeling FalseReject borderline for Llama (read-only on GPU 6 files) <<<"
+    echo ">>> [GPU${g}] [$(date '+%F %T')] Labeling FalseReject borderline for Llama in isolated ${WORK} <<<"
     CUDA_VISIBLE_DEVICES="${g}" TMPDIR="${tmp_g}" \
       python scripts/label_borderline_only.py \
         --model "${MODELS_DIR}/Llama-3.1-8B-Instruct" \
@@ -197,6 +225,8 @@ worker_gpu_a() {
       bash run_stages.sh
     echo ">>> [GPU${g}] [$(date '+%F %T')] FINISHED: ${rid_surg} <<<"
   fi
+
+  seed_cache_from_gpu6 "gemma2-9b"
 
   # 4a. Gemma-2-9B Unseen New Attacks: Base (a=0.0) & SELOT split (a=2.5)
   local rid_new_se="newattacks_gemma_selot_split_a0_2.5"
@@ -215,7 +245,7 @@ worker_gpu_a() {
     echo ">>> [GPU${g}] [$(date '+%F %T')] FINISHED: ${rid_new_se} <<<"
   fi
 
-  # 4b. Gemma-2-9B Unseen New Attacks: AlphaSteer (lr=5, a=2.25) in isolated WORK dir (never touches GPU 6 acts/gemma2-9b)
+  # 4b. Gemma-2-9B Unseen New Attacks: AlphaSteer (lr=5, a=2.25) in isolated work_v3_gemma_as
   local rid_new_as="newattacks_gemma_alphasteer_lr5_a2.25"
   if [ -f "${RESULTS_ROOT}/results_${rid_new_as}/summary.md" ]; then
     echo ">>> [GPU${g}] SKIP (already completed): ${rid_new_as} <<<"
@@ -332,7 +362,7 @@ echo "=================================================================="
 echo "EXTRA WORKERS FINISHED | GPU ${GPU_A} exit=${RC_A} | GPU ${GPU_B} exit=${RC_B}"
 echo "=================================================================="
 
-python scripts/summarize_all.py --results-root "${RESULTS_ROOT}" --out "${RESULTS_ROOT}/results_summary_all.md" || true
+python scripts/summarize_all.py --results-root "${RESULTS_ROOT}" --out "${RESULTS_ROOT}/results_summary_gpu01.md" || true
 
 if [ "${RC_A}" -ne 0 ] || [ "${RC_B}" -ne 0 ]; then
   echo "ERROR: At least one worker failed (GPU ${GPU_A}: ${RC_A}, GPU ${GPU_B}: ${RC_B})." >&2
