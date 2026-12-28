@@ -84,11 +84,10 @@ def main():
         return tok.decode([tid])
     ids = [r["ids"] if "ids" in r else tok(r["text"], add_special_tokens=False)["input_ids"] for r in rows]
     longest = max(len(x) for x in ids) + a.max_tokens
-    # text-only judge (Qwen3.8-27B-FP8, hybrid Mamba / attention, 28 GiB of weights on a 40 GB A100): no image / video
-    # input, no CUDA graphs (their profiling alone asked 12 GiB), 32 sequences at a time (the Mamba state is kept
-    # per sequence; vLLM's default 256 does not fit)
-    mm = {"limit_mm_per_prompt": {"image": 0, "video": 0}, "enforce_eager": True, "max_num_seqs": 32} \
-        if a.text_only else {}
+    max_seqs = int(os.environ.get("SELOT_VLLM_MAX_SEQS", "32" if a.text_only else "64"))
+    mm = {"enforce_eager": True, "max_num_seqs": max_seqs}
+    if a.text_only:
+        mm["limit_mm_per_prompt"] = {"image": 0, "video": 0}
     wait_for_gpu(a.gpu_mem)
     llm = LLM(model=a.model, dtype=a.dtype, gpu_memory_utilization=a.gpu_mem, max_model_len=longest,
               enable_prefix_caching=True, seed=0, **mm)
