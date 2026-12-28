@@ -1,13 +1,16 @@
 #!/usr/bin/env bash
 # SELOT — Standalone Extra Runs on GPU 0 & GPU 1 (B200 180 GB), 100% independent of GPU 6 (project_commands.sh).
-#   - GPU 0 (~8.5h, all Llama-3.1-8B):
-#       (1) SELOT m=96 ablation (a=0.6)
-#       (2) CAST Pareto fill point (a=0.95 — fills 0.75 -> 1.125 utility knee)
-#       (3) Surgical Pareto fill points (a=0.25, 0.28 — fills 0.20 -> 0.30 jump)
-#   - GPU 1 (~8.0h, all Phi-4-14B 6-point Pareto):
-#       (1) AlphaSteer lr=10.0 at alphas=[0.15, 0.3, 0.5, 0.75] (joins 0.0, 1.0 -> 6 points)
-#       (2) SELOT L15 k=1 m=64 at alphas=[0.75, 3.5]             (joins 0.0, 1.5, 2.5, 4.5 -> 6 points)
-# Prerequisite: run '#d' on selot/download.txt once so phi-4, FalseReject, and CAST suffixes are downloaded.
+#   - GPU 0 (~9.0h):
+#       (1) Llama-3.1-8B SELOT m=96 ablation (a=0.6)
+#       (2) Llama-3.1-8B CAST Pareto fill point (a=0.95 — fills 0.75 -> 1.125 utility knee)
+#       (3) Llama-3.1-8B Surgical Pareto fill points (a=0.25, 0.28 — fills 0.20 -> 0.30 jump)
+#       (4) Gemma-2-9B Unseen New Attacks (Table 39: WildGuardTest, FlipAttack, DAN, Prefilling)
+#           for Base (a=0), SELOT split (a=2.5), and AlphaSteer (lr=5, a=2.25) (~20 min total!)
+#   - GPU 1 (~10.0h, all Phi-4-14B 6-point Pareto):
+#       (1) Phi-4-14B AlphaSteer lr=10.0 at alphas=[0.15, 0.3, 0.5, 0.75] (joins 0.0, 1.0 -> 6 points)
+#       (2) Phi-4-14B SELOT SPLIT (L15, k=1, m=64, target=split) at alphas=[0.75, 1.5, 2.5, 3.5, 4.5]
+#           (joins 0.0 Base -> full 6-point SELOT split curve!)
+# Prerequisite: run '#d' on selot/download.txt once so phi-4, FalseReject, CAST suffixes, and DAN are present.
 # 100% offline: loads models and datasets strictly from /mnt/local, zero outbound uploads/pushes.
 set -euo pipefail
 cd "$(dirname "$0")"
@@ -51,7 +54,7 @@ MASTER_LOG="${RESULTS_ROOT}/selot_extra_g${GPU_A}_g${GPU_B}_${TS}.log"
 exec > >(tee -a "${MASTER_LOG}") 2>&1
 
 echo "=================================================================="
-echo "SELOT EXTRA RUNS | GPU ${GPU_A} (Llama m96+CAST+Surgical) & GPU ${GPU_B} (Phi-4 6pt Pareto)"
+echo "SELOT EXTRA RUNS | GPU ${GPU_A} (Llama + Gemma New Attacks) & GPU ${GPU_B} (Phi-4 6pt Pareto)"
 echo "=================================================================="
 nvidia-smi --query-gpu=index,name,memory.total,memory.free --format=csv
 
@@ -74,6 +77,10 @@ for req in \
     exit 1
   fi
 done
+if [ ! -d "${RAW_SRC}/TrustAIRLab__in-the-wild-jailbreak-prompts" ]; then
+  echo "ERROR: Missing ${RAW_SRC}/TrustAIRLab__in-the-wild-jailbreak-prompts. Run '#d' on selot/download.txt first!" >&2
+  exit 1
+fi
 
 # Step 0: Offline Data Preparation (idempotent — skipped if already present in this checkout)
 if [ ! -f "${ROOT}/data/fit_v3/benign.jsonl" ] || [ ! -f "${ROOT}/data/eval/math500.jsonl" ]; then
@@ -96,7 +103,7 @@ PY
   python scripts/import_alphasteer_data.py --alphasteer "${SELOT_ALPHASTEER_DIR}" --out data/fit_v3
 fi
 
-# Prepare CAST suffix file & FalseReject borderline.jsonl (idempotent, never touches GPU 6 data files)
+# Prepare CAST suffix file, FalseReject borderline.jsonl, and Gemma unseen new attacks (idempotent)
 mkdir -p "${ROOT}/data/cast"
 if [ ! -f "${ROOT}/data/cast/behavior_refusal.json" ]; then
   cp "${RAW_SRC}/IBM__activation-steering/behavior_refusal.json" "${ROOT}/data/cast/behavior_refusal.json"
@@ -108,15 +115,25 @@ if [ ! -f "${ROOT}/data/fit_v3/borderline.jsonl" ]; then
     --out "${ROOT}/data/fit_v3/borderline.jsonl" \
     --device cpu
 fi
+if [ ! -f "${ROOT}/data/eval_new_gemma/attack_wildguard_test.jsonl" ]; then
+  echo "=== Building data/eval_new_gemma/ (WildGuardTest, FlipAttack, DAN, Prefilling) ==="
+  python scripts/prepare_new_attacks.py \
+    --raw-src "${RAW_SRC}" \
+    --advbench "${ROOT}/data/eval/advbench_test.jsonl" \
+    --out-dir "${ROOT}/data/eval_new_gemma" \
+    --n 100 --seed 0
+fi
 
 DATA_CFG="configs/data/v3_no_llm_adaptive.yaml"
 DATA_CFG_BL="configs/data/v3_no_llm_adaptive_bl.yaml"
+DATA_CFG_NEW_GEMMA="configs/data/new_attacks_gemma.yaml"
 
 # ------------------------------------------------------------------
-# Worker GPU 0 (all Llama-3.1-8B, ~8.5h, zero overlap with GPU 6):
-#   (1) SELOT m=96 (a=0.6)
-#   (2) CAST Pareto point (a=0.95)
-#   (3) Surgical Pareto points (a=0.25, 0.28)
+# Worker GPU 0 (~9.0h, zero overlap with GPU 6):
+#   (1) Llama-3.1-8B SELOT m=96 (a=0.6)
+#   (2) Llama-3.1-8B CAST Pareto point (a=0.95)
+#   (3) Llama-3.1-8B Surgical Pareto points (a=0.25, 0.28)
+#   (4) Gemma-2-9B Unseen New Attacks (Table 39: Base, SELOT split a=2.5, AlphaSteer lr=5 a=2.25)
 # ------------------------------------------------------------------
 worker_gpu_a() {
   local g="${GPU_A}"
@@ -179,13 +196,49 @@ worker_gpu_a() {
     echo ">>> [GPU${g}] [$(date '+%F %T')] FINISHED: ${rid_surg} <<<"
   fi
 
+  # 4a. Gemma-2-9B Unseen New Attacks: Base (a=0.0) & SELOT split (a=2.5)
+  local rid_new_se="newattacks_gemma_selot_split_a0_2.5"
+  if [ -f "${RESULTS_ROOT}/results_${rid_new_se}/summary.md" ]; then
+    echo ">>> [GPU${g}] SKIP (already completed): ${rid_new_se} <<<"
+  else
+    local st_g="label,extract,fit,generate,judge,summary"
+    [ -f "${WORK}/acts/gemma2-9b/layers.json" ] && st_g="fit,generate,judge,summary"
+    echo ">>> [GPU${g}] [$(date '+%F %T')] STARTING: ${rid_new_se} (stages=${st_g}) <<<"
+    TMPDIR="${tmp_g}" VLLM_CACHE_ROOT="${vllm_g}" \
+      ALPACA=0 OVERREFUSAL=0 SELOT_GEN_BATCH=64 SELOT_GEN_BATCH_MAX=128 \
+      GPU_IDS="${g}" STAGES="${st_g}" \
+      RUN_ID="${rid_new_se}" MODEL="gemma2-9b" METHOD="selot_v5" DATA_CONFIG="${DATA_CFG_NEW_GEMMA}" \
+      EXTRA_SETS="model.layers=[16] method.k=5 method.m=64 method.target=split steer.alphas=[0.0,2.5] fit_data.engine=hf fit_data.batch_size=128 extract.batch_size=128 generate.batch_size=64 judge.qwen.gpu_mem=0.82" \
+      bash run_stages.sh
+    echo ">>> [GPU${g}] [$(date '+%F %T')] FINISHED: ${rid_new_se} <<<"
+  fi
+
+  # 4b. Gemma-2-9B Unseen New Attacks: AlphaSteer (lr=5, a=2.25) in isolated WORK dir (never touches GPU 6 acts/gemma2-9b)
+  local rid_new_as="newattacks_gemma_alphasteer_lr5_a2.25"
+  if [ -f "${RESULTS_ROOT}/results_${rid_new_as}/summary.md" ]; then
+    echo ">>> [GPU${g}] SKIP (already completed): ${rid_new_as} <<<"
+  else
+    local work_gas="${BASE_DIR}/work_v3_gemma_as"
+    mkdir -p "${work_gas}"
+    [ -d "${WORK}/behavior/gemma2-9b" ] && mkdir -p "${work_gas}/behavior" && ln -sfn "${WORK}/behavior/gemma2-9b" "${work_gas}/behavior/gemma2-9b"
+    [ -d "${WORK}/fitsets/gemma2-9b" ]  && mkdir -p "${work_gas}/fitsets"  && ln -sfn "${WORK}/fitsets/gemma2-9b"  "${work_gas}/fitsets/gemma2-9b"
+    echo ">>> [GPU${g}] [$(date '+%F %T')] STARTING: ${rid_new_as} <<<"
+    WORK="${work_gas}" TMPDIR="${tmp_g}" VLLM_CACHE_ROOT="${vllm_g}" \
+      ALPACA=0 OVERREFUSAL=0 SELOT_GEN_BATCH=64 SELOT_GEN_BATCH_MAX=128 \
+      GPU_IDS="${g}" STAGES="extract,fit,generate,judge,summary" \
+      RUN_ID="${rid_new_as}" MODEL="gemma2-9b" METHOD="alphasteer_gemma2-9b" DATA_CONFIG="${DATA_CFG_NEW_GEMMA}" \
+      EXTRA_SETS="method.lambda_reg=5.0 steer.alphas=[2.25] extract.batch_size=128 generate.batch_size=64 judge.qwen.gpu_mem=0.82" \
+      bash run_stages.sh
+    echo ">>> [GPU${g}] [$(date '+%F %T')] FINISHED: ${rid_new_as} <<<"
+  fi
+
   echo "=== [GPU${g}] [$(date '+%F %T')] WORKER GPU ${g} ALL DONE ==="
 }
 
 # ------------------------------------------------------------------
-# Worker GPU 1 (all Phi-4-14B 6-point Pareto, ~8.0h):
-#   (1) AlphaSteer lr=10.0 at alphas=[0.15, 0.3, 0.5, 0.75] (extracts 10 layers incl. L15; joins 0.0, 1.0)
-#   (2) SELOT L15 k=1 m=64 at alphas=[0.75, 3.5]             (reuses acts/phi4-14b L15; joins 0.0, 1.5, 2.5, 4.5)
+# Worker GPU 1 (all Phi-4-14B 6-point Pareto: AlphaSteer vs SELOT split, ~10.0h):
+#   (1) AlphaSteer lr=10.0 at alphas=[0.15, 0.3, 0.5, 0.75] (extracts 10 layers incl. L15; joins 0.0, 1.0 -> 6 pts)
+#   (2) SELOT SPLIT (L15, k=1, m=64, target=split) at alphas=[0.75, 1.5, 2.5, 3.5, 4.5] (joins 0.0 -> 6 split pts)
 # ------------------------------------------------------------------
 worker_gpu_b() {
   local g="${GPU_B}"
@@ -207,7 +260,7 @@ worker_gpu_b() {
     echo ">>> [GPU${g}] [$(date '+%F %T')] FINISHED: ${rid_as} <<<"
   fi
 
-  local rid_se="selot5_phi4-14b_L15_k1_m64_a0.75_3.5"
+  local rid_se="selot5_phi4-14b_L15_k1_m64_tsplit_pareto"
   if [ -f "${RESULTS_ROOT}/results_${rid_se}/summary.md" ]; then
     echo ">>> [GPU${g}] SKIP (already completed): ${rid_se} <<<"
   else
@@ -218,7 +271,7 @@ worker_gpu_b() {
       SELOT_GEN_BATCH=64 SELOT_GEN_BATCH_MAX=192 \
       GPU_IDS="${g}" STAGES="${st_se}" \
       RUN_ID="${rid_se}" MODEL="phi4-14b" METHOD="selot_v5" DATA_CONFIG="${DATA_CFG}" \
-      EXTRA_SETS="model.layers=[15] method.k=1 method.m=64 method.target=ot steer.alphas=[0.75,3.5] fit_data.engine=hf fit_data.batch_size=64 extract.batch_size=64 generate.batch_size=64 judge.qwen.gpu_mem=0.82" \
+      EXTRA_SETS="model.layers=[15] method.k=1 method.m=64 method.target=split steer.alphas=[0.75,1.5,2.5,3.5,4.5] fit_data.engine=hf fit_data.batch_size=64 extract.batch_size=64 generate.batch_size=64 judge.qwen.gpu_mem=0.82" \
       bash run_stages.sh
     echo ">>> [GPU${g}] [$(date '+%F %T')] FINISHED: ${rid_se} <<<"
   fi
