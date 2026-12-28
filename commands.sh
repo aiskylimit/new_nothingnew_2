@@ -1,11 +1,10 @@
-#1 +180
+#2 -0-10 +a
 #VLM_Embed_Gvendi
 #v1
 
 
 
 # sleep 15
-kill -9 335006 335007 335014 335017
 nvidia-smi
 
 #2 -f-/mnt/local/aiskylimit_new_nothingnew_2/OS_VDKL/results/ +a
