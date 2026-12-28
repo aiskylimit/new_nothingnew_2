@@ -143,8 +143,12 @@ class GVENDILoss(nn.Module):
                 if not any(k in name for k in self.extracted_layer_ids):
                     continue
 
-                if teacher_has_lora and "lora" not in name.lower():
-                    continue
+                if teacher_has_lora:
+                    if "lora" not in name.lower():
+                        continue
+                else:
+                    if not any(k in name for k in ("q_proj", "k_proj", "v_proj", "o_proj")):
+                        continue
 
                 param.requires_grad_(True)
                 self.teacher_grad_params.append(param)
