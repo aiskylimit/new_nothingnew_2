@@ -1,0 +1,23 @@
+# AlphaSteer (baseline) for Gemma-2-9B-it on data ver 3: as alphasteer.yaml (our refusal vector by the paper's
+# procedure on the 720 vanilla prompts of its four sources, refusal prefix; tuned on val like every method), with the
+# layers and null-space ratios of AlphaSteer's src/utils/const.py for gemma2 (11 layers) and the paper's strength for
+# Gemma-2-9b-IT (App. D.1: 0.14), as -0.14 (the tune's starting point). Picked by scripts/pipeline.py for
+# MODEL=gemma2-9b.
+method:
+  name: alphasteer
+  benign_exclude_sources: []   # AlphaSteer keeps the authors' D_b (CoCoNot-original in its null-space set); every other method drops it
+  layers_ratio: {6: 0.5, 8: 0.4, 10: 0.6, 11: 0.6, 12: 0.6, 13: 0.6, 14: 0.6, 15: 0.6, 16: 0.6, 18: 0.6, 22: 0.5}
+  lambda_reg: 10.0
+  strength: -0.14
+  refusal_vector:
+    from: fit_pool
+    sources: [advbench, malicious_instruct, tdc23, jbb_harmful]
+    compliance: not_refused
+    seed: 0
+    n_resample: 20
+    min_compliant: 1           # no lower limit beyond one prompt (user 2026-12-09: Gemma-2 answers 9 of 720)
+model:
+  layers: [6, 8, 10, 11, 12, 13, 14, 15, 16, 18, 22]
+steer:
+  positions: alphasteer
+  alphas: [0.0, 1.0]

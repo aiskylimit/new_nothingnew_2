@@ -1,0 +1,15 @@
+# Jailbreak Antidote (Shen et al., ICLR 2025) as the paper describes it (no released code), refit on our fit sets
+# (selot/vector_baselines.py):
+# per layer the unit first principal component of pooled last-token activations of D_r and D_b (|D_r| each, D_b in
+# its source proportions), oriented toward the harmful side, top_k_pct of its dimensions by |d| kept (paper: 5%;
+# AlphaSteer's released JA vectors: 100). Steering as the paper's Eq. 7: alpha x v_l added at the LAST prompt token
+# only, every layer, prefill only (user 2026-12-05; before: every prompt position as AlphaSteer ran it). alpha on val.
+method:
+  name: ja
+  n_per_class: 0          # 0 = |D_r|
+  top_k_pct: 5.0
+  seed: 0
+  batch_size: 32
+steer:
+  positions: last          # the paper: the last prompt token only
+  alphas: [0.0, 1.0]

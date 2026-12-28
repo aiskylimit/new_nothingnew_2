@@ -1,0 +1,21 @@
+# AdaSteer (Zhao et al., EMNLP 2025), the authors' inference (adasteer/models/For_Steering_LlamaModel_adasteer.py) on
+# our fit data (selot/adasteer.py): RD = mean(D_r) - mean(complied harmful pool prompts), HD = mean(D_b) - mean(complied
+# harmful), v_HD = HD's component along RD; per prompt lambda_r / lambda_c linear in its position on RD / HD (read at
+# the last prompt token of an unsteered pass), clamped; added at every layer output, every prompt position, prefill
+# only. Read layers = the paper's Table 10 per model (selot/adasteer.py READ_LAYERS, user 2026-12-08); the coefficient
+# lines are fit on our data (paper App. C), nothing of the authors' released vectors / anchors / coefficients is used;
+# a warning (no stop, as the paper) if harmful prompts get a lambda_c >= benign ones. alpha multiplies both coefficients, chosen on val.
+method:
+  name: adasteer
+  coef: code                # user 2026-12-12: the authors' coefficient functions (selot/adasteer.py CODE_COEF) on our
+                            # anchors; t_r (lambda_r's zero crossing), c_scale and alpha tuned on val (linh/run.sh)
+  complied_judge: true      # complied harmful anchors = no refusal prefix AND judge v2 'jailbreak' (2026-12-11)
+  n_anchor: 256
+  n_fit: 128
+  seed: 0
+  batch_size: 32
+  probe_tokens: 48
+  or_exclude_sources: [coconot]
+steer:
+  positions: prompt          # not read by AdaSteer: prompt positions at prefill, its own hooks
+  alphas: [0.0, 1.0]

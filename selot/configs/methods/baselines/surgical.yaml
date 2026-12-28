@@ -1,0 +1,26 @@
+# Surgical (Wang et al., ICLR 2025), the authors' code (pipeline/run_pipeline.py, mode or_ablation_harm_actadd) on our
+# fit sets (selot/surgical.py): harmful = D_r, harmless = D_b, over-refusal = the benign pool prompts this model
+# refused, CoCoNot left out (its prompts should be declined: not false refusals); 128 train / 32 val prompts per set
+# (seed 1), train filtered by the refusal score. Candidate directions = mean differences at the end-of-instruction
+# positions of every layer; the over-refusal direction (orthogonalised against the harm direction) is ablated
+# everywhere, the harm direction is added at its layer with coefficient alpha (the authors' addact_coeff), both
+# selected on the val prompts by the authors' rules. Values: their configs/cfg.yaml.
+method:
+  name: surgical
+  n_train: 128
+  n_val: 32
+  seed: 1
+  ortho_lambda: 1.0
+  steer_kl_threshold: 2.0
+  ablate_kl_threshold: 0.2
+  prune_layer_percentage: 0.2
+  start_layer: 0
+  top_n: 1
+  batch_size: 64
+  filter_train: true
+  filter_or: true
+  filter_val: false
+  or_exclude_sources: [coconot]
+steer:
+  positions: prompt          # not read by Surgical: it steers every position of every forward
+  alphas: [0.0, 1.0]

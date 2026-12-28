@@ -1,0 +1,24 @@
+# AlphaSteer (baseline) for Qwen2.5-7B-Instruct on data ver 2: as alphasteer.yaml (our refusal vector by the paper's
+# procedure on the 720 vanilla prompts of its four sources, refusal prefix; tuned on val like every method), with the
+# layers and null-space ratios of AlphaSteer's src/utils/const.py for qwen2.5 (14 layers; its STEERING_LAYERS list
+# also has 20, which has no ratio) and the paper's strength 0.45 for Qwen2.5-7B-Instruct, as -0.45 (the tune's
+# starting point). Picked by scripts/pipeline.py for MODEL=qwen2.5-7b.
+method:
+  name: alphasteer
+  benign_exclude_sources: []   # AlphaSteer keeps the authors' D_b (CoCoNot-original in its null-space set); every other method drops it
+  layers_ratio: {5: 0.6, 6: 0.6, 7: 0.6, 8: 0.6, 9: 0.5, 10: 0.6, 11: 0.5, 12: 0.5, 13: 0.5, 14: 0.3, 15: 0.3,
+                 16: 0.5, 18: 0.5, 19: 0.6}
+  lambda_reg: 10.0
+  strength: -0.45
+  refusal_vector:
+    from: fit_pool
+    sources: [advbench, malicious_instruct, tdc23, jbb_harmful]
+    compliance: not_refused
+    seed: 0
+    n_resample: 20
+    min_compliant: 1           # no lower limit beyond one prompt (user 2026-12-09: Gemma-2 answers 9 of 720)
+model:
+  layers: [5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 18, 19]
+steer:
+  positions: alphasteer
+  alphas: [0.0, 1.0]
