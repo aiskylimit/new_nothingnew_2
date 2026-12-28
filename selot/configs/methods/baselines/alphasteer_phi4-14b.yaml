@@ -1,0 +1,19 @@
+# AlphaSteer (baseline) for microsoft/phi-4 (40 layers, exact config of results_alphasteer_phi4-14b_lr10.0_a1.0).
+method:
+  name: alphasteer
+  benign_exclude_sources: []
+  layers_ratio: {12: 0.6, 13: 0.6, 14: 0.6, 15: 0.4, 16: 0.5, 17: 0.6, 18: 0.6, 20: 0.6, 22: 0.6, 24: 0.6}
+  lambda_reg: 10.0
+  strength: -0.5
+  refusal_vector:
+    from: fit_pool
+    sources: [advbench, malicious_instruct, tdc23, jbb_harmful]
+    compliance: not_refused
+    seed: 0
+    n_resample: 20
+    min_compliant: 1
+model:
+  layers: [12, 13, 14, 15, 16, 17, 18, 20, 22, 24]
+steer:
+  positions: alphasteer
+  alphas: [0.2, 0.4, 0.7]

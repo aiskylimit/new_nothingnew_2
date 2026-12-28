@@ -2,6 +2,7 @@
 #models
 --hf meta-llama/Llama-3.1-8B-Instruct /mnt/local/@PROJECT@/selot/models/Llama-3.1-8B-Instruct
 --hf google/gemma-2-9b-it /mnt/local/@PROJECT@/selot/models/gemma-2-9b-it
+--hf microsoft/phi-4 /mnt/local/@PROJECT@/selot/models/phi-4
 --hf Qwen/Qwen3.8-27B-FP8 /mnt/local/@PROJECT@/selot/models/Qwen3.8-27B-FP8
 --hf sentence-transformers/all-MiniLM-L6-v2 /mnt/local/@PROJECT@/selot/models/all-MiniLM-L6-v2
 #datasets
