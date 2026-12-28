@@ -1,5 +1,5 @@
-#1 +180
-#VLM_Embed_Gvendi
+#1 +10
+#log
 #v1
 
 
@@ -26,8 +26,8 @@ export NCCL_DEBUG=WARN
 # cd ./unified-ie
 # bash ./project_commands.sh
 
-cd ./VLM_Embed_Gvendi
-bash ./project_commands.sh
+# cd ./VLM_Embed_Gvendi
+# bash ./project_commands.sh
 # python json_filter.py ./MMEB-eval_outputs ./MMEB-evaloutputs-json --overwrite
 
 # cd ./MRL-text
