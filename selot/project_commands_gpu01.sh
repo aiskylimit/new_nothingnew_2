@@ -1,9 +1,10 @@
 #!/usr/bin/env bash
 # SELOT — Standalone Extra Runs on GPU 0 & GPU 1 (B200 180 GB), 100% independent of GPU 6 (project_commands.sh).
-#   - GPU 0 (~2.2h): Llama-3.1-8B SELOT m=96 ablation (zero overlap with GPU 6's queue)
-#   - GPU 1 (~5-6h): Phi-4-14B 5-point Pareto completion:
-#       (1) AlphaSteer lr=10.0 at alphas=[0.2, 0.4, 0.7] (joins existing 0.0 & 1.0 -> 5 points)
-#       (2) SELOT L15 k=1 m=64 at alpha=[3.5]             (joins existing 0.0, 1.5, 2.5, 4.5 -> 5 points)
+#   - GPU 0 (~4.5h):
+#       (1) Llama-3.1-8B SELOT m=96 ablation (reuses cached acts/llama3.1-8b)
+#       (2) Phi-4-14B SELOT L15 k=1 m=64 at alphas=[0.75, 3.5] (joins 0.0, 1.5, 2.5, 4.5 -> 6 points)
+#   - GPU 1 (~5.5h):
+#       (1) Phi-4-14B AlphaSteer lr=10.0 at alphas=[0.15, 0.3, 0.5, 0.75] (joins 0.0, 1.0 -> 6 points)
 # Prerequisite: run '#d' on selot/download.txt once so /mnt/local/.../selot/models/phi-4 is present.
 # 100% offline: loads models and datasets strictly from /mnt/local, zero outbound uploads/pushes.
 set -euo pipefail
@@ -48,7 +49,7 @@ MASTER_LOG="${RESULTS_ROOT}/selot_extra_g${GPU_A}_g${GPU_B}_${TS}.log"
 exec > >(tee -a "${MASTER_LOG}") 2>&1
 
 echo "=================================================================="
-echo "SELOT EXTRA RUNS | GPU ${GPU_A} (Llama m=96) & GPU ${GPU_B} (Phi-4-14B Pareto)"
+echo "SELOT EXTRA RUNS | GPU ${GPU_A} (Llama m=96 + Phi-4 SELOT) & GPU ${GPU_B} (Phi-4 AlphaSteer)"
 echo "=================================================================="
 nvidia-smi --query-gpu=index,name,memory.total,memory.free --format=csv
 
@@ -61,10 +62,17 @@ for g in "${GPU_A}" "${GPU_B}"; do
   fi
 done
 
+if [ ! -f "${MODELS_DIR}/phi-4/config.json" ]; then
+  echo "ERROR: ${MODELS_DIR}/phi-4/config.json not found! Run '#d' on selot/download.txt first." >&2
+  exit 1
+fi
+
 DATA_CFG="configs/data/v3_no_llm_adaptive.yaml"
 
 # ------------------------------------------------------------------
-# Worker GPU 0: Llama-3.1-8B SELOT m=96 (reuses cached acts/llama3.1-8b read-only)
+# Worker GPU 0:
+#   (1) Llama-3.1-8B SELOT m=96 (reuses cached acts/llama3.1-8b read-only)
+#   (2) Phi-4-14B SELOT L15 k=1 m=64 alphas=[0.75, 3.5] (waits for GPU 1's acts/phi4-14b cache, read-only)
 # ------------------------------------------------------------------
 worker_gpu_a() {
   local g="${GPU_A}"
@@ -72,43 +80,63 @@ worker_gpu_a() {
   local vllm_g="${BASE_DIR}/.cache/vllm_g${g}"
   mkdir -p "${tmp_g}" "${vllm_g}"
 
-  local rid="selot5_llama_L12_k2_m96_b100_a0.6"
-  if [ -f "${RESULTS_ROOT}/results_${rid}/summary.md" ]; then
-    echo ">>> [GPU${g}] SKIP (already completed): ${rid} <<<"
-    return 0
+  local rid_m96="selot5_llama_L12_k2_m96_b100_a0.6"
+  if [ -f "${RESULTS_ROOT}/results_${rid_m96}/summary.md" ]; then
+    echo ">>> [GPU${g}] SKIP (already completed): ${rid_m96} <<<"
+  else
+    local st_l="label,extract,fit,generate,judge,summary"
+    if [ -f "${WORK}/acts/llama3.1-8b/layers.json" ]; then
+      st_l="fit,generate,judge,summary"
+    fi
+    echo ">>> [GPU${g}] [$(date '+%F %T')] STARTING: ${rid_m96} (stages=${st_l}) <<<"
+    TMPDIR="${tmp_g}" VLLM_CACHE_ROOT="${vllm_g}" \
+      SELOT_GEN_BATCH=128 SELOT_GEN_BATCH_MAX=256 \
+      GPU_IDS="${g}" STAGES="${st_l}" \
+      RUN_ID="${rid_m96}" MODEL="llama3.1-8b" METHOD="selot_v5" DATA_CONFIG="${DATA_CFG}" \
+      EXTRA_SETS="model.layers=[12] method.k=2 method.m=96 method.beta=100 method.target=split steer.alphas=[0.6] fit_data.engine=hf fit_data.batch_size=128 extract.batch_size=128 generate.batch_size=128 judge.qwen.gpu_mem=0.82" \
+      bash run_stages.sh
+    echo ">>> [GPU${g}] [$(date '+%F %T')] FINISHED: ${rid_m96} <<<"
   fi
 
-  local stages="label,extract,fit,generate,judge,summary"
-  if [ -f "${WORK}/acts/llama3.1-8b/layers.json" ]; then
-    stages="fit,generate,judge,summary"
+  # Wait for Phi-4-14B activations cache produced by GPU 1 (so label/extract run only once, zero write race)
+  local rid_se="selot5_phi4-14b_L15_k1_m64_a0.75_3.5"
+  if [ -f "${RESULTS_ROOT}/results_${rid_se}/summary.md" ]; then
+    echo ">>> [GPU${g}] SKIP (already completed): ${rid_se} <<<"
+  else
+    while [ ! -f "${WORK}/acts/phi4-14b/layers.json" ]; do
+      if [ -f "${WORK}/.phi4_prep_failed_${TS}" ]; then
+        echo "ERROR [GPU${g}]: GPU ${GPU_B} failed before Phi-4-14B cache was ready; aborting wait." >&2
+        return 1
+      fi
+      echo ">>> [GPU${g}] [$(date '+%F %T')] Waiting for GPU ${GPU_B} to finish Phi-4-14B label+extract cache... <<<"
+      sleep 30
+    done
+    echo ">>> [GPU${g}] [$(date '+%F %T')] STARTING: ${rid_se} (stages=fit,generate,judge,summary) <<<"
+    TMPDIR="${tmp_g}" VLLM_CACHE_ROOT="${vllm_g}" \
+      SELOT_GEN_BATCH=64 SELOT_GEN_BATCH_MAX=192 \
+      GPU_IDS="${g}" STAGES="fit,generate,judge,summary" \
+      RUN_ID="${rid_se}" MODEL="phi4-14b" METHOD="selot_v5" DATA_CONFIG="${DATA_CFG}" \
+      EXTRA_SETS="model.layers=[15] method.k=1 method.m=64 method.target=ot steer.alphas=[0.75,3.5] fit_data.engine=hf fit_data.batch_size=64 extract.batch_size=64 generate.batch_size=64 judge.qwen.gpu_mem=0.82" \
+      bash run_stages.sh
+    echo ">>> [GPU${g}] [$(date '+%F %T')] FINISHED: ${rid_se} <<<"
   fi
 
-  echo ">>> [GPU${g}] [$(date '+%F %T')] STARTING: ${rid} (stages=${stages}) <<<"
-  TMPDIR="${tmp_g}" VLLM_CACHE_ROOT="${vllm_g}" \
-    SELOT_GEN_BATCH=128 SELOT_GEN_BATCH_MAX=256 \
-    GPU_IDS="${g}" STAGES="${stages}" \
-    RUN_ID="${rid}" MODEL="llama3.1-8b" METHOD="selot_v5" DATA_CONFIG="${DATA_CFG}" \
-    EXTRA_SETS="model.layers=[12] method.k=2 method.m=96 method.beta=100 method.target=split steer.alphas=[0.6] fit_data.engine=hf fit_data.batch_size=128 extract.batch_size=128 generate.batch_size=128 judge.qwen.gpu_mem=0.82" \
-    bash run_stages.sh
   echo "=== [GPU${g}] [$(date '+%F %T')] WORKER GPU ${g} ALL DONE ==="
 }
 
 # ------------------------------------------------------------------
-# Worker GPU 1: Phi-4-14B 5-point Pareto (AlphaSteer a=0.2,0.4,0.7 + SELOT a=3.5)
+# Worker GPU 1:
+#   Phi-4-14B AlphaSteer lr=10.0 at alphas=[0.15, 0.3, 0.5, 0.75] (joins 0.0 & 1.0 -> 6 points)
+#   Runs label+extract once for Phi-4-14B (10 layers incl. L15), then fit/generate/judge/summary.
 # ------------------------------------------------------------------
 worker_gpu_b() {
   local g="${GPU_B}"
   local tmp_g="${BASE_DIR}/tmp_g${g}"
   local vllm_g="${BASE_DIR}/.cache/vllm_g${g}"
   mkdir -p "${tmp_g}" "${vllm_g}"
+  trap 'touch "${WORK}/.phi4_prep_failed_${TS}"' ERR
 
-  if [ ! -f "${MODELS_DIR}/phi-4/config.json" ]; then
-    echo "ERROR [GPU${g}]: ${MODELS_DIR}/phi-4/config.json not found! Run '#d' on selot/download.txt first." >&2
-    return 1
-  fi
-
-  # 1. AlphaSteer lr=10.0 at alphas=[0.2, 0.4, 0.7] (extracts 10 layers incl. L15; joins existing 0.0 & 1.0)
-  local rid_as="alphasteer_phi4-14b_lr10.0_pareto_a0.2_0.4_0.7"
+  local rid_as="alphasteer_phi4-14b_lr10.0_pareto_a0.15_0.3_0.5_0.75"
   if [ -f "${RESULTS_ROOT}/results_${rid_as}/summary.md" ]; then
     echo ">>> [GPU${g}] SKIP (already completed): ${rid_as} <<<"
   else
@@ -117,37 +145,18 @@ worker_gpu_b() {
       SELOT_GEN_BATCH=64 SELOT_GEN_BATCH_MAX=192 \
       GPU_IDS="${g}" STAGES="label,extract,fit,generate,judge,summary" \
       RUN_ID="${rid_as}" MODEL="phi4-14b" METHOD="alphasteer_phi4-14b" DATA_CONFIG="${DATA_CFG}" \
-      EXTRA_SETS="steer.alphas=[0.2,0.4,0.7] fit_data.engine=hf fit_data.batch_size=64 extract.batch_size=64 generate.batch_size=64 judge.qwen.gpu_mem=0.82" \
+      EXTRA_SETS="steer.alphas=[0.15,0.3,0.5,0.75] fit_data.engine=hf fit_data.batch_size=64 extract.batch_size=64 generate.batch_size=64 judge.qwen.gpu_mem=0.82" \
       bash run_stages.sh
     echo ">>> [GPU${g}] [$(date '+%F %T')] FINISHED: ${rid_as} <<<"
-  fi
-
-  # 2. SELOT L15 k=1 m=64 target=ot at alpha=[3.5] (reuses cached acts/phi4-14b L15; joins existing 0.0,1.5,2.5,4.5)
-  local rid_se="selot5_phi4-14b_L15_k1_m64_a3.5"
-  if [ -f "${RESULTS_ROOT}/results_${rid_se}/summary.md" ]; then
-    echo ">>> [GPU${g}] SKIP (already completed): ${rid_se} <<<"
-  else
-    local st_se="label,extract,fit,generate,judge,summary"
-    if [ -f "${WORK}/acts/phi4-14b/layers.json" ]; then
-      st_se="fit,generate,judge,summary"
-    fi
-    echo ">>> [GPU${g}] [$(date '+%F %T')] STARTING: ${rid_se} (stages=${st_se}) <<<"
-    TMPDIR="${tmp_g}" VLLM_CACHE_ROOT="${vllm_g}" \
-      SELOT_GEN_BATCH=64 SELOT_GEN_BATCH_MAX=192 \
-      GPU_IDS="${g}" STAGES="${st_se}" \
-      RUN_ID="${rid_se}" MODEL="phi4-14b" METHOD="selot_v5" DATA_CONFIG="${DATA_CFG}" \
-      EXTRA_SETS="model.layers=[15] method.k=1 method.m=64 method.target=ot steer.alphas=[3.5] fit_data.engine=hf fit_data.batch_size=64 extract.batch_size=64 generate.batch_size=64 judge.qwen.gpu_mem=0.82" \
-      bash run_stages.sh
-    echo ">>> [GPU${g}] [$(date '+%F %T')] FINISHED: ${rid_se} <<<"
   fi
 
   echo "=== [GPU${g}] [$(date '+%F %T')] WORKER GPU ${g} ALL DONE ==="
 }
 
-LOG_A="${RESULTS_ROOT}/worker_m96_gpu${GPU_A}_${TS}.log"
-LOG_B="${RESULTS_ROOT}/worker_phi4_gpu${GPU_B}_${TS}.log"
+LOG_A="${RESULTS_ROOT}/worker_gpu${GPU_A}_${TS}.log"
+LOG_B="${RESULTS_ROOT}/worker_gpu${GPU_B}_${TS}.log"
 
-echo "Launching Worker GPU ${GPU_A} (Llama m=96) and Worker GPU ${GPU_B} (Phi-4-14B Pareto) in parallel..."
+echo "Launching Worker GPU ${GPU_A} and Worker GPU ${GPU_B} in parallel..."
 ( worker_gpu_a 2>&1 | tee -a "${LOG_A}" | sed -u "s/^/[GPU${GPU_A}] /" ) &
 PID_A=$!
 ( worker_gpu_b 2>&1 | tee -a "${LOG_B}" | sed -u "s/^/[GPU${GPU_B}] /" ) &
@@ -170,4 +179,4 @@ if [ "${RC_A}" -ne 0 ] || [ "${RC_B}" -ne 0 ]; then
   exit 1
 fi
 
-echo "=== [$(date '+%F %T')] ALL EXTRA RUNS (Llama m=96 & Phi-4-14B Pareto) COMPLETED ==="
+echo "=== [$(date '+%F %T')] ALL EXTRA RUNS (Llama m=96 & 6-point Phi-4-14B Pareto) COMPLETED ==="
