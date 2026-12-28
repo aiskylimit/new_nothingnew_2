@@ -39,7 +39,8 @@ export JUDGE_EXTRA="[]" STRONGREJECT=0 ALPACA=1 OVERREFUSAL=1
 export PYTORCH_CUDA_ALLOC_CONF="expandable_segments:True"
 export SELOT_GEN_BATCH="${SELOT_GEN_BATCH:-128}"
 export SELOT_GEN_BATCH_MAX="${SELOT_GEN_BATCH_MAX:-256}"
-export SELOT_GEN_MEM_TARGET="${SELOT_GEN_MEM_TARGET:-0.88}"
+export SELOT_GEN_MEM_TARGET="${SELOT_GEN_MEM_TARGET:-0.85}"
+export SELOT_VLLM_MAX_SEQS="${SELOT_VLLM_MAX_SEQS:-64}"
 GPU_IDS="${GPU_IDS:-6}"
 
 MASTER_LOG="${RESULTS_ROOT}/full_selot_b200_$(date +%Y%m%d_%H%M%S).log"
@@ -87,7 +88,7 @@ run_selot() {
   echo ">>> [$(date '+%F %T')] STARTING RUN: ${run_id} (${model}) <<<"
   GPU_IDS="${GPU_IDS}" STAGES="label,extract,fit,generate,judge,summary" \
     RUN_ID="${run_id}" MODEL="${model}" METHOD="selot_v5" DATA_CONFIG="${dcfg}" \
-    EXTRA_SETS="${extra} extract.batch_size=128 generate.batch_size=128 fit_data.vllm_gpu_mem=0.90 judge.qwen.gpu_mem=0.92" \
+    EXTRA_SETS="${extra} fit_data.engine=hf fit_data.batch_size=128 extract.batch_size=128 generate.batch_size=128 judge.qwen.gpu_mem=0.82" \
     bash run_stages.sh
 }
 
