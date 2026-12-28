@@ -96,8 +96,8 @@ LLAMA_CFG="configs/data/v3_no_llm_adaptive.yaml"
 run_selot_on_gpu() {
   local gpu="$1" run_id="$2" model="$3" dcfg="$4" extra="$5"
 
-  if [ -f "${RESULTS_ROOT}/results_${run_id}/summary.md" ]; then
-    echo ">>> [GPU${gpu}] [$(date '+%F %T')] SKIP (already completed): ${run_id} <<<"
+  if [ -f "${RESULTS_ROOT}/results_${run_id}/summary.md" ] || [ -d "${WORK}/generations/${run_id}" ]; then
+    echo ">>> [GPU${gpu}] [$(date '+%F %T')] SKIP (already running or completed by another GPU): ${run_id} <<<"
     return 0
   fi
 
@@ -122,10 +122,10 @@ run_selot_on_gpu() {
 }
 
 # ------------------------------------------------------------------
-# Strictly disjoint tail split (GPU 6 keeps running beta=50, 150, m=0, 16, 32):
-#   Worker GPU 0 (3 Llama runs, ~6.5h): m=128 -> k=1 -> k=5
-#   Worker GPU 1 (1 Gemma + 3 Llama, ~7.1h): Gemma stopm a=2.5 -> k=10 -> k=20 -> m=96
-# Both finish >1.5 hours BEFORE GPU 6 reaches m=128 (zero collision!).
+# Strictly disjoint tail split (GPU 6 untouched: keeps running beta=50, 150, m=0, 16, 32):
+#   Worker GPU 0 (~7.1h; GPU-6-shared runs done in 5.0h): m=128 -> k=1 -> Gemma stopm a=2.5 -> m=96
+#   Worker GPU 1 (~6.5h):                                 k=5   -> k=10 -> k=20
+# Zero collision guaranteed by timing margin + per-RUN_ID generations/ guard above.
 # ------------------------------------------------------------------
 worker_gpu_a() {
   local g="${GPU_A}"
@@ -133,21 +133,21 @@ worker_gpu_a() {
     "model.layers=[12] method.k=2 method.m=128 method.beta=100 method.target=split steer.alphas=[0.6]"
   run_selot_on_gpu "${g}" "selot5_llama_L12_k1_m64_b100_a0.6" "llama3.1-8b" "${LLAMA_CFG}" \
     "model.layers=[12] method.k=1 method.m=64 method.beta=100 method.target=split steer.alphas=[0.6]"
-  run_selot_on_gpu "${g}" "selot5_llama_L12_k5_m64_b100_a0.6" "llama3.1-8b" "${LLAMA_CFG}" \
-    "model.layers=[12] method.k=5 method.m=64 method.beta=100 method.target=split steer.alphas=[0.6]"
+  run_selot_on_gpu "${g}" "selot5_gemma_L16_k5_m64_tsplit_stopm_a2.5" "gemma2-9b" "${GEMMA_CFG}" \
+    "model.layers=[16] method.k=5 method.m=64 method.target=split method.selector=topm steer.alphas=[2.5]"
+  run_selot_on_gpu "${g}" "selot5_llama_L12_k2_m96_b100_a0.6" "llama3.1-8b" "${LLAMA_CFG}" \
+    "model.layers=[12] method.k=2 method.m=96 method.beta=100 method.target=split steer.alphas=[0.6]"
   echo "=== [GPU${g}] [$(date '+%F %T')] WORKER GPU ${g} ALL DONE ==="
 }
 
 worker_gpu_b() {
   local g="${GPU_B}"
-  run_selot_on_gpu "${g}" "selot5_gemma_L16_k5_m64_tsplit_stopm_a2.5" "gemma2-9b" "${GEMMA_CFG}" \
-    "model.layers=[16] method.k=5 method.m=64 method.target=split method.selector=topm steer.alphas=[2.5]"
+  run_selot_on_gpu "${g}" "selot5_llama_L12_k5_m64_b100_a0.6" "llama3.1-8b" "${LLAMA_CFG}" \
+    "model.layers=[12] method.k=5 method.m=64 method.beta=100 method.target=split steer.alphas=[0.6]"
   run_selot_on_gpu "${g}" "selot5_llama_L12_k10_m64_b100_a0.6" "llama3.1-8b" "${LLAMA_CFG}" \
     "model.layers=[12] method.k=10 method.m=64 method.beta=100 method.target=split steer.alphas=[0.6]"
   run_selot_on_gpu "${g}" "selot5_llama_L12_k20_m64_b100_a0.6" "llama3.1-8b" "${LLAMA_CFG}" \
     "model.layers=[12] method.k=20 method.m=64 method.beta=100 method.target=split steer.alphas=[0.6]"
-  run_selot_on_gpu "${g}" "selot5_llama_L12_k2_m96_b100_a0.6" "llama3.1-8b" "${LLAMA_CFG}" \
-    "model.layers=[12] method.k=2 method.m=96 method.beta=100 method.target=split steer.alphas=[0.6]"
   echo "=== [GPU${g}] [$(date '+%F %T')] WORKER GPU ${g} ALL DONE ==="
 }
 
