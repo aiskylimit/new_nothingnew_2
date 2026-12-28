@@ -1,4 +1,4 @@
-#1 +120
+#i VLM_Embed_Gvendi.txt
 #selot
 #v1
 
