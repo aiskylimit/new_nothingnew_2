@@ -10,7 +10,8 @@ def name(arm, lr, seed, rows=0, kind=''):
 def J(arm, lr, seed, rows=0, kind=''):
     return {'arm': arm, 'lr': lr, 'seed': seed, 'rows': rows, 'kind': kind, 'n': name(arm, lr, seed, rows, kind), 'sets': H if rows else Z}
 S = 25000
-JOBS = [J('drop', '5e-5', 101, 0, 'c1'), J('plain', '5e-5', 101), J('drop', '5e-5', 102), J('plain', '2e-4', 102), J('plain', '5e-5', 101, S, 'c1'), J('drop', '5e-5', 101, S, 'r1'), J('drop', '5e-5', 101, S, 'r2'), *[J(a, l, b, S, k) for b in (102, 103) for a, l, k in (('drop', '5e-5', 'c1'), ('drop', '5e-5', ''), ('plain', '2e-4', ''), ('plain', '2e-4', 't1'))], J('drop', '5e-5', 102, 0, 'c1'), J('drop', '5e-5', 103), J('drop', '5e-5', 103, 0, 'c1'), J('plain', '5e-5', 102), J('plain', '2e-4', 103), J('plain', '5e-5', 103), J('drop', '5e-5', 101, S, 'm1'), J('plain', '5e-5', 101, S, 'm1'), J('plain', '2e-4', 101, 0, 't1'), J('plain', '2e-4', 101, 0, 'c1')]
+JOBS = [J('drop', '5e-5', 101, 0, 'c1'), J('plain', '5e-5', 101), J('drop', '5e-5', 102), J('plain', '2e-4', 102), J('plain', '5e-5', 101, S, 'c1'), J('drop', '5e-5', 101, S, 'r1'), J('drop', '5e-5', 101, S, 'r2'), J('drop', '5e-5', 101, S, 'r8'), J('drop', '5e-5', 101, S, 'r9'), *[J(a, l, b, S, k) for b in (102, 103) for a, l, k in (('drop', '5e-5', 'c1'), ('drop', '5e-5', ''), ('plain', '2e-4', ''), ('plain', '2e-4', 't1'))], J('drop', '5e-5', 102, 0, 'c1'), J('drop', '5e-5', 103), J('drop', '5e-5', 101, 0, 'r1'), J('drop', '5e-5', 103, 0, 'c1'), J('plain', '5e-5', 102), J('plain', '2e-4', 103), J('plain', '5e-5', 103), J('drop', '5e-5', 101, S, 'm1'), J('plain', '5e-5', 101, S, 'm1'), J('plain', '2e-4', 101, 0, 't1'), J('plain', '2e-4', 101, 0, 'c1')]
+GIVEN = ('r8', 'r9')
 FLAG = {'c': 'cut', 'm': 'mix', 't': 'thin', 'r': 'rep'}
 
 def now():
@@ -23,7 +24,7 @@ def now():
         if len(a) > 2 and a[0].endswith('na27/bin/python') and (a[1] in ('h1.py', 'n1.py')) and ('--arm' in a):
             g = lambda k, d='': a[a.index(k) + 1] if k in a else d
             k = next((s + g('--' + f) for s, f in FLAG.items() if g('--' + f)), '')
-            R.append('given' if a[1] == 'n1.py' else name(g('--arm'), g('--lr'), g('--seed'), int(g('--rows', '0')), k))
+            R.append(name(g('--arm'), g('--lr'), g('--seed'), int(g('--rows', '0')), k))
     return R
 
 def other():
@@ -60,7 +61,7 @@ def main():
         if todo and max(len(on), len(T)) < LIMIT and (time.time() - last > 150) and (free() > 62000):
             j = todo[0]
             tries[j['n']], last = (tries.get(j['n'], 0) + 1, time.time())
-            c = ['h1.py', '--model', 'ouro14', '--sets', '', *(['--rows', str(j['rows'])] if j['rows'] else []), '--arm', j['arm'], '--lr', j['lr'], '--seed', str(j['seed']), *(['--' + FLAG[j['kind'][0]], j['kind'][1]] if j['kind'] else [])]
+            c = [*(['n1.py', 'train'] if j['kind'] in GIVEN else ['h1.py']), '--model', 'ouro14', '--sets', '', *(['--rows', str(j['rows'])] if j['rows'] else []), '--arm', j['arm'], '--lr', j['lr'], '--seed', str(j['seed']), *(['--' + FLAG[j['kind'][0]], j['kind'][1]] if j['kind'] else [])]
             T[j['n']] = start('f_' + j['n'], c, LP_OUT=SRC)
         if w and w.poll() is not None:
             log(f'{step[0]} rc={w.returncode}')
