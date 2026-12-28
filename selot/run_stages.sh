@@ -109,6 +109,8 @@ lazy = os.environ.get("SELOT_MODELS_ON_DEMAND") == "1"
 if not lazy and not (Path(cfg["model"]["path"]) / "config.json").exists():
     missing.append(f"model: {cfg['model']['path']}/config.json (download it: README \"Models\")")
 for name, p in cfg["data"]["fit"].items():
+    if name == "borderline" and not p:
+        continue
     if not p or not resolve_path(p).exists():
         missing.append(f"data.fit.{name}: {p}")
 stages = os.environ.get("STAGES", "label").split(",")
