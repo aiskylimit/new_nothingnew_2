@@ -225,11 +225,12 @@ def add_hp_args(parser: argparse.ArgumentParser):
     group.add_argument("--scheduler-name", type=str, default="constant_trm")
 
     group.add_argument("--w-span-loss", type=float, default=1.0)
-    group.add_argument("--span-locate", type=str, default="legacy", choices=["legacy", "response"],
+    group.add_argument("--span-locate", type=str, default="legacy", choices=["legacy", "response", "all"],
                        help="where the span loss finds each span string (EE trigger/type/argument/role, NER "
                             "entity/type, RE subject/relation/object): legacy = the original EventKD search, each "
                             "string after the previous one starting at the top of the prompt; response = each string "
-                            "where the answer JSON writes it")
+                            "where the answer JSON writes it; all = no spans, every pair of tokens of the row with "
+                            "equal weight (the uniform baseline of the EventKD paper)")
     group.add_argument("--span-schedule", type=str, default="kd", choices=["kd", "constant"],
                        help="kd: the span loss is part of the KD term and gets its weight (with --kd-schedule "
                             "anneal it fades out with the KD loss); constant: added on its own, w_span_loss all along")

@@ -19,7 +19,8 @@
 #   W_SPAN=0              span loss off; 1.0 = EventKD span loss on teacher layers 33/36 (spans: EE trigger,
 #                         type, argument, role; NER entity, type; RE subject, relation, object)
 #   SPAN_LOCATE=response  with W_SPAN > 0: every span where the answer JSON writes it; legacy = the original
-#                         EventKD search (first span usually in the input sentence, the rest in the answer)
+#                         EventKD search (first span usually in the input sentence, the rest in the answer);
+#                         all = no spans, every pair of tokens with equal weight (the EventKD paper's uniform baseline)
 #   SPAN_SCHEDULE=kd      with W_SPAN > 0: the span loss is part of the KD term (fades with annealing);
 #                         constant = added on its own with weight W_SPAN all through training
 #   SPAN_DIST=mse         with W_SPAN > 0: span similarities compared by squared difference (EventKD code);
