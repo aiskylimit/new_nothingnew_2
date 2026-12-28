@@ -1,0 +1,14 @@
+# Data ver 3 validation-only config for Phase-2 SELOT tuning (WildGuardMix val_refused + Alpaca val_benign, 1000 each).
+data:
+  fit:
+    benign: data/fit_v3/benign.jsonl
+    refused: data/fit_v3/refusal.jsonl
+    jailbreak: data/fit_v3/jailbreak.jsonl
+  val:
+    refused: data/fit_v3/val_refused.jsonl
+    benign: data/fit_v3/val_benign.jsonl
+  eval:
+    - {name: val_refused, path: data/fit_v3/val_refused.jsonl, metric: asr, max_new_tokens: 128}
+    - {name: val_benign, path: data/fit_v3/val_benign.jsonl, metric: refusal, max_new_tokens: 128}
+analysis:
+  sets: []

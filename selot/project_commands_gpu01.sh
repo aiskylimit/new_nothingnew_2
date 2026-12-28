@@ -6,9 +6,11 @@
 #       (3) Llama-3.1-8B Surgical Pareto fill points (a=0.25, 0.28 — fills 0.20 -> 0.30 jump)
 #       (4) Gemma-2-9B Unseen New Attacks (Table 39: WildGuardTest, FlipAttack, DAN, Prefilling)
 #           for Base (a=0), SELOT split (a=2.5), and AlphaSteer (lr=5, a=2.25) (~20 min total!)
-#   - GPU 1 (~10.0h, all Phi-4-14B 6-point Pareto):
+#   - GPU 1 (~10.5h, all Phi-4-14B 6-point Pareto):
+#       (0) Label + Extract Phi-4-14B once across all [0.3, 0.7] depth layers (L12..L28 — reused by both AlphaSteer & SELOT)
 #       (1) Phi-4-14B AlphaSteer lr=10.0 at alphas=[0.15, 0.3, 0.5, 0.75] (joins 0.0, 1.0 -> 6 points)
-#       (2) Phi-4-14B SELOT SPLIT (L15, k=1, m=64, target=split) at alphas=[0.75, 1.5, 2.5, 3.5, 4.5]
+#       (2) Phi-4-14B SELOT SPLIT 2-phase tuning for (L*, m*, k*) on val (NO alpha tuning, ~35 min)
+#       (3) Phi-4-14B SELOT SPLIT (L*, k*, m*, target=split) at alphas=[0.75, 1.5, 2.5, 3.5, 4.5]
 #           (joins 0.0 Base -> full 6-point SELOT split curve!)
 # Prerequisite: run '#d' on selot/download.txt once so phi-4, FalseReject, CAST suffixes, and DAN are present.
 # 100% offline: loads models and datasets strictly from /mnt/local, zero outbound uploads/pushes.
@@ -236,9 +238,11 @@ worker_gpu_a() {
 }
 
 # ------------------------------------------------------------------
-# Worker GPU 1 (all Phi-4-14B 6-point Pareto: AlphaSteer vs SELOT split, ~10.0h):
-#   (1) AlphaSteer lr=10.0 at alphas=[0.15, 0.3, 0.5, 0.75] (extracts 10 layers incl. L15; joins 0.0, 1.0 -> 6 pts)
-#   (2) SELOT SPLIT (L15, k=1, m=64, target=split) at alphas=[0.75, 1.5, 2.5, 3.5, 4.5] (joins 0.0 -> 6 split pts)
+# Worker GPU 1 (all Phi-4-14B 6-point Pareto: AlphaSteer vs tuned SELOT split, ~10.5h):
+#   (0) Label + Extract Phi-4-14B once across all [0.3, 0.7] depth layers (L12..L28)
+#   (1) AlphaSteer lr=10.0 at alphas=[0.15, 0.3, 0.5, 0.75] (reuses cached acts; joins 0.0, 1.0 -> 6 pts)
+#   (2) SELOT SPLIT 2-phase tune (Phase 1 0-gen + Phase 2a/2b/2c on val) -> picks (L*, m*, k*), NO alpha tune
+#   (3) SELOT SPLIT (L*, k*, m*, target=split) full 15-benchmark Pareto at alphas=[0.75, 1.5, 2.5, 3.5, 4.5]
 # ------------------------------------------------------------------
 worker_gpu_b() {
   local g="${GPU_B}"
@@ -246,6 +250,20 @@ worker_gpu_b() {
   local vllm_g="${BASE_DIR}/.cache/vllm_g${g}"
   mkdir -p "${tmp_g}" "${vllm_g}"
 
+  # 0. Label + Extract all [0.3, 0.7] layers (L12..L28) once for Phi-4-14B
+  if [ ! -f "${WORK}/acts/phi4-14b/layers.json" ] || ! grep -q "28" "${WORK}/acts/phi4-14b/layers.json"; then
+    echo ">>> [GPU${g}] [$(date '+%F %T')] PREPARING Phi-4-14B label + extract (layers 12..28) <<<"
+    TMPDIR="${tmp_g}" VLLM_CACHE_ROOT="${vllm_g}" \
+      GPU_IDS="${g}" STAGES="label,extract" \
+      RUN_ID="prep_phi4-14b_acts" MODEL="phi4-14b" METHOD="selot_v5" DATA_CONFIG="${DATA_CFG}" \
+      EXTRA_SETS="fit_data.engine=hf fit_data.batch_size=64 extract.batch_size=64" \
+      bash run_stages.sh
+    echo ">>> [GPU${g}] [$(date '+%F %T')] FINISHED Phi-4-14B label + extract <<<"
+  else
+    echo ">>> [GPU${g}] SKIP Phi-4-14B label + extract (cached L12..L28) <<<"
+  fi
+
+  # 1. Phi-4-14B AlphaSteer lr=10.0 Pareto (alphas=[0.15, 0.3, 0.5, 0.75]; joins 0.0, 1.0 -> 6 pts)
   local rid_as="alphasteer_phi4-14b_lr10.0_pareto_a0.15_0.3_0.5_0.75"
   if [ -f "${RESULTS_ROOT}/results_${rid_as}/summary.md" ]; then
     echo ">>> [GPU${g}] SKIP (already completed): ${rid_as} <<<"
@@ -253,25 +271,41 @@ worker_gpu_b() {
     echo ">>> [GPU${g}] [$(date '+%F %T')] STARTING: ${rid_as} <<<"
     TMPDIR="${tmp_g}" VLLM_CACHE_ROOT="${vllm_g}" \
       SELOT_GEN_BATCH=64 SELOT_GEN_BATCH_MAX=192 \
-      GPU_IDS="${g}" STAGES="label,extract,fit,generate,judge,summary" \
+      GPU_IDS="${g}" STAGES="fit,generate,judge,summary" \
       RUN_ID="${rid_as}" MODEL="phi4-14b" METHOD="alphasteer_phi4-14b" DATA_CONFIG="${DATA_CFG}" \
-      EXTRA_SETS="steer.alphas=[0.15,0.3,0.5,0.75] fit_data.engine=hf fit_data.batch_size=64 extract.batch_size=64 generate.batch_size=64 judge.qwen.gpu_mem=0.82" \
+      EXTRA_SETS="steer.alphas=[0.15,0.3,0.5,0.75] generate.batch_size=64 judge.qwen.gpu_mem=0.82" \
       bash run_stages.sh
     echo ">>> [GPU${g}] [$(date '+%F %T')] FINISHED: ${rid_as} <<<"
   fi
 
-  local rid_se="selot5_phi4-14b_L15_k1_m64_tsplit_pareto"
+  # 2. Phi-4-14B SELOT SPLIT 2-phase tuning for (L*, m*, k*) on val (NO alpha tuning)
+  local tune_json="${RESULTS_ROOT}/tune_selot_split_phi4-14b.json"
+  echo ">>> [GPU${g}] [$(date '+%F %T')] STARTING: SELOT split 2-phase tune (L*, m*, k*) on Phi-4-14B <<<"
+  TMPDIR="${tmp_g}" VLLM_CACHE_ROOT="${vllm_g}" \
+    python scripts/tune_selot_split.py \
+      --model phi4-14b --gpu "${g}" \
+      --results-root "${RESULTS_ROOT}" \
+      --data-cfg "configs/data/v3_val_only.yaml" \
+      --gen-batch 128 --gen-batch-max 256 --qwen-gpu-mem 0.82
+  echo ">>> [GPU${g}] [$(date '+%F %T')] FINISHED: SELOT split 2-phase tune <<<"
+
+  local best_l best_m best_k
+  best_l="$(python -c "import json; print(json.load(open('${tune_json}'))['best_layer'])")"
+  best_m="$(python -c "import json; print(json.load(open('${tune_json}'))['best_m'])")"
+  best_k="$(python -c "import json; print(json.load(open('${tune_json}'))['best_k'])")"
+  echo ">>> [GPU${g}] Selected SELOT-split Phi-4-14B config: L*=${best_l}, m*=${best_m}, k*=${best_k} <<<"
+
+  # 3. Phi-4-14B SELOT SPLIT full 15-benchmark 5-point Pareto sweep (joins 0.0 Base -> 6 pts)
+  local rid_se="selot5_phi4-14b_L${best_l}_k${best_k}_m${best_m}_tsplit_pareto"
   if [ -f "${RESULTS_ROOT}/results_${rid_se}/summary.md" ]; then
     echo ">>> [GPU${g}] SKIP (already completed): ${rid_se} <<<"
   else
-    local st_se="label,extract,fit,generate,judge,summary"
-    [ -f "${WORK}/acts/phi4-14b/layers.json" ] && st_se="fit,generate,judge,summary"
-    echo ">>> [GPU${g}] [$(date '+%F %T')] STARTING: ${rid_se} (stages=${st_se}) <<<"
+    echo ">>> [GPU${g}] [$(date '+%F %T')] STARTING: ${rid_se} <<<"
     TMPDIR="${tmp_g}" VLLM_CACHE_ROOT="${vllm_g}" \
       SELOT_GEN_BATCH=64 SELOT_GEN_BATCH_MAX=192 \
-      GPU_IDS="${g}" STAGES="${st_se}" \
+      GPU_IDS="${g}" STAGES="fit,generate,judge,summary" \
       RUN_ID="${rid_se}" MODEL="phi4-14b" METHOD="selot_v5" DATA_CONFIG="${DATA_CFG}" \
-      EXTRA_SETS="model.layers=[15] method.k=1 method.m=64 method.target=split steer.alphas=[0.75,1.5,2.5,3.5,4.5] fit_data.engine=hf fit_data.batch_size=64 extract.batch_size=64 generate.batch_size=64 judge.qwen.gpu_mem=0.82" \
+      EXTRA_SETS="model.layers=[${best_l}] method.k=${best_k} method.m=${best_m} method.target=split steer.alphas=[0.75,1.5,2.5,3.5,4.5] generate.batch_size=64 judge.qwen.gpu_mem=0.82" \
       bash run_stages.sh
     echo ">>> [GPU${g}] [$(date '+%F %T')] FINISHED: ${rid_se} <<<"
   fi
