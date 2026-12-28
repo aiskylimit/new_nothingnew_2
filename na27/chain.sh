@@ -12,9 +12,14 @@ A=mdev+dev; H=mdev+dev
 free() { nvidia-smi --query-gpu=memory.free --format=csv,noheader,nounits -i "$CUDA_VISIBLE_DEVICES" | tr -d ' '; }
 need() { local i; for i in $(seq 900); do [ "$(free)" -gt "$1" ] && return; sleep 20; done; log "memory never free"; }
 t() { local n=$1; shift; need 62000; trn s_$n --rows 25000 "$@"; }
-t m1 --arm plain --lr 2e-4 --thin 1; { need 60000; w m1 "plain-25000-t1_101:$H plain-25000-t1_101@0.25:$H plain-25000-t1_101@0.5:$H"; } &
-t m2 --arm plain --lr 2e-4 --thin 2; { need 60000; w m2 "plain-25000-t2_101:$H"; } &
-t d1 --arm drop --lr 5e-5 --thin 1; need 60000; w d1 "drop-25000-t1_101:$H drop-25000-t1_101@0.5:$H drop-25000-t1_101@0.25:$H"
+p=plain-25000_101; d=drop-25000_101; export LP_RAW=${LP_SRC%/r32}/r36/raw
+sw() { export LP_SWAP="$2"; need 22000; ( export LP_KV=12 LP_VMEM=0.08; flock 9; run "q_$1" $PY q.py ) 9> "$O/w.lock"; }
+sw short "mdev|$p,$d,$p@0.25|base,$p,$d,$p@0.25"
+for i in $(seq 1440); do flock -n "$LP_BASE/r38.lock" true && break; sleep 30; done
+t m1 --arm plain --lr 2e-4 --mix 1; { need 60000; w m1 "plain-25000-m1_101:$H"; } &
+t m2 --arm plain --lr 2e-4 --mix 2; need 60000; w m2 "plain-25000-m2_101:$H"
+for i in $(seq 700); do [ -f "$LP_RAW/drop_101_m500_4.json" ] && [ -f "$LP_RAW/plain_101_m500_4.json" ] && break; sleep 30; done
+sw full "mdev|plain_101,drop_101|base,plain_101,drop_101 m500|plain_101,drop_101|base,plain_101,drop_101"
 wait
 [ -f "$O/logs/failed.txt" ] && log "FAILED: $(cat "$O/logs/failed.txt" | xargs)"
 log end

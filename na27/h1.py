@@ -1,4 +1,4 @@
-import argparse, glob, hashlib, json, math, os, random, time
+import argparse, glob, hashlib, json, math, os, random, re, time
 import torch
 import torch.nn as nn
 import torch.nn.functional as F
@@ -82,6 +82,32 @@ def tail(tok, ids, b):
         if x.strip() and any((q > u and p < v for u, v in C)):
             out.append(a + j)
         p = q
+    return out
+
+def mix(tok, ex, E, kind, seed, share=0.05):
+    c = os.path.join(OUT, 'big', f'mix_{len(ex)}_{seed}.pt')
+    if not os.path.exists(c):
+        n, r = (int(len(ex) * share), random.Random(seed))
+        z = lambda s: ' '.join(s.split())
+        no, one, Z = ({z(q) for k in ('mdev', 'm500') for q, _ in E[k]}, re.compile('-?[\\d,]+'), ([], []))
+        src = [x for x in json.load(open(sorted(glob.glob(os.path.join(BASE, 'x', 'm_meta', '*')))[0])) if x['type'].startswith('MATH')]
+        r.shuffle(src)
+        for x in src:
+            w, m, v = x['response'].rpartition('The answer is: ')
+            v = v.strip()
+            j = int(bool(one.fullmatch(v)))
+            if len(Z[j]) >= n or not m or (not v) or ('\n' in v) or (z(x['original_question']) in no) or (z(x['query']) in no):
+                continue
+            e = encode(tok, x['query'], f'{w.rstrip()}\n#### {v}\nThe answer is: {v}', 512)
+            if e:
+                Z[j].append(e)
+        assert len(Z[0]) == len(Z[1]) == n, (len(Z[0]), len(Z[1]), n)
+        torch.save((r.sample(range(len(ex)), n), Z), c + '.tmp')
+        os.replace(c + '.tmp', c)
+    P, Z = torch.load(c, weights_only=False)
+    out = list(ex)
+    for p, e in zip(P, Z[kind - 1]):
+        out[p] = e
     return out
 
 def thin(tok, ex, kind, seed):
@@ -289,6 +315,7 @@ def main():
     ap.add_argument('--scales', default='1')
     ap.add_argument('--tl', type=int, default=4)
     ap.add_argument('--thin', type=int, default=0)
+    ap.add_argument('--mix', type=int, default=0)
     ap.add_argument('--half', type=int, default=0)
     ap.add_argument('--sets', default='gsm,m500,dev,mdev')
     a = ap.parse_args()
@@ -301,10 +328,13 @@ def main():
     m = Core.load(MD, dtype=torch.bfloat16 if DEV != 'cpu' else torch.float32, device=DEV, n_loops=a.tl)
     m.requires_grad_(False)
     hold, ex = (ex, ex[:a.rows] if a.rows else ex)
+    if a.mix:
+        ex = mix(tok, ex, E, a.mix, a.seed)
+        log(f'mixed rows {a.mix}: {sum((x is not y for x, y in zip(ex, hold)))} of {len(ex)}')
     if a.thin:
         ex = thin(tok, ex, a.thin, a.seed)
         log(f'left out of the loss: {sum((len(k) for _, _, k in ex))} of {sum((len(i) - b for i, b, _ in ex))} targets, {sum((not k for _, _, k in ex))} examples without any')
-    ctx, name, info = ({}, 'base' if a.arm == 'base' else f"{a.arm}{('' if a.lam == 1 else format(a.lam, 'g'))}{('' if a.lr == (0.0002 if a.arm == 'plain' else 5e-05) else 'lr' + format(a.lr, 'g'))}{('-' + str(a.rows) if a.rows else '')}{('' if a.tl == 4 else f'-L{a.tl}')}{(f'-t{a.thin}' if a.thin else '')}_{a.seed}", {'arm': a.arm, 'lr': a.lr, 'seed': a.seed, 'lam': a.lam, 'rows': a.rows})
+    ctx, name, info = ({}, 'base' if a.arm == 'base' else f"{a.arm}{('' if a.lam == 1 else format(a.lam, 'g'))}{('' if a.lr == (0.0002 if a.arm == 'plain' else 5e-05) else 'lr' + format(a.lr, 'g'))}{('-' + str(a.rows) if a.rows else '')}{('' if a.tl == 4 else f'-L{a.tl}')}{(f'-t{a.thin}' if a.thin else '')}{(f'-m{a.mix}' if a.mix else '')}_{a.seed}", {'arm': a.arm, 'lr': a.lr, 'seed': a.seed, 'lam': a.lam, 'rows': a.rows})
     if a.arm != 'base':
         ctx, par = add(m, a.seed)
         W = os.path.join(OUT, 'big', a.model, name + '.pt')
