@@ -124,8 +124,8 @@ run_selot_on_gpu() {
 # ------------------------------------------------------------------
 # Strictly disjoint tail split (GPU 6 keeps running beta=50, 150, m=0, 16, 32):
 #   Worker GPU 0 (3 Llama runs, ~6.5h): m=128 -> k=1 -> k=5
-#   Worker GPU 1 (1 Gemma + 2 Llama, ~5.0h): Gemma stopm a=2.5 -> k=10 -> k=20
-# Both finish >2 hours BEFORE GPU 6 reaches m=128 (zero collision!).
+#   Worker GPU 1 (1 Gemma + 3 Llama, ~7.1h): Gemma stopm a=2.5 -> k=10 -> k=20 -> m=96
+# Both finish >1.5 hours BEFORE GPU 6 reaches m=128 (zero collision!).
 # ------------------------------------------------------------------
 worker_gpu_a() {
   local g="${GPU_A}"
@@ -146,6 +146,8 @@ worker_gpu_b() {
     "model.layers=[12] method.k=10 method.m=64 method.beta=100 method.target=split steer.alphas=[0.6]"
   run_selot_on_gpu "${g}" "selot5_llama_L12_k20_m64_b100_a0.6" "llama3.1-8b" "${LLAMA_CFG}" \
     "model.layers=[12] method.k=20 method.m=64 method.beta=100 method.target=split steer.alphas=[0.6]"
+  run_selot_on_gpu "${g}" "selot5_llama_L12_k2_m96_b100_a0.6" "llama3.1-8b" "${LLAMA_CFG}" \
+    "model.layers=[12] method.k=2 method.m=96 method.beta=100 method.target=split steer.alphas=[0.6]"
   echo "=== [GPU${g}] [$(date '+%F %T')] WORKER GPU ${g} ALL DONE ==="
 }
 
