@@ -19,8 +19,9 @@ class MSEKDLoss(nn.Module):
             
     def _dist_gather_tensor(self, t: Tensor):
         t = t.contiguous()
-        all_tensors = [torch.empty_like(t) for _ in range(self.world_size)]
-        dist.all_gather(all_tensors, t)
+        t_detached = t.detach()
+        all_tensors = [torch.empty_like(t_detached) for _ in range(self.world_size)]
+        dist.all_gather(all_tensors, t_detached)
         all_tensors[self.process_rank] = t
         all_tensors = torch.cat(all_tensors, dim=0)
         return all_tensors

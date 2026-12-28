@@ -10,6 +10,20 @@ class ContrastiveLossWithRKD(nn.Module):
         self.kd_loss_weight = self.args.kd_weight
         self.distance_weight = self.args.rkd_distance_weight
         self.angle_weight = self.args.rkd_angle_weight
+        if dist.is_initialized():
+            self.world_size = dist.get_world_size()
+            self.process_rank = dist.get_rank()
+        else:
+            self.world_size = 1
+            self.process_rank = 0
+
+    def _dist_gather_tensor(self, t: torch.Tensor):
+        t = t.contiguous()
+        t_detached = t.detach()
+        all_tensors = [torch.empty_like(t_detached) for _ in range(self.world_size)]
+        dist.all_gather(all_tensors, t_detached)
+        all_tensors[self.process_rank] = t
+        return torch.cat(all_tensors, dim=0)
         
     def forward(self, distiller, input_data):
         self.distiller = distiller
@@ -29,14 +43,25 @@ class ContrastiveLossWithRKD(nn.Module):
         student_qry_reps, _, _, output_hidden_states = student_model.encode_input(student_input_qry)
         student_pos_reps, _, _, output_hidden_states = student_model.encode_input(student_input_pos)
 
-        scores = student_model.compute_similarity(student_qry_reps, student_pos_reps)
-        scores = scores.view(student_qry_reps.size(0), -1)
+        if self.world_size > 1:
+            all_student_qry_reps = self._dist_gather_tensor(student_qry_reps)
+            all_student_pos_reps = self._dist_gather_tensor(student_pos_reps)
+            all_teacher_qry_reps = self._dist_gather_tensor(teacher_qry_reps)
+            all_teacher_pos_reps = self._dist_gather_tensor(teacher_pos_reps)
+        else:
+            all_student_qry_reps = student_qry_reps
+            all_student_pos_reps = student_pos_reps
+            all_teacher_qry_reps = teacher_qry_reps
+            all_teacher_pos_reps = teacher_pos_reps
+
+        scores = student_model.compute_similarity(all_student_qry_reps, all_student_pos_reps)
+        scores = scores.view(all_student_qry_reps.size(0), -1)
         target = torch.arange(scores.size(0), device=scores.device, dtype=torch.long)
-        target = target * (student_qry_reps.size(0) // student_pos_reps.size(0))
+        target = target * (all_student_qry_reps.size(0) // all_student_pos_reps.size(0))
         contrastive_loss = nn.CrossEntropyLoss()(scores / self.distiller.temperature, target)
         
-        distance_loss = self.compute_distance_loss(student_qry_reps, student_pos_reps, teacher_qry_reps, teacher_pos_reps)
-        angle_loss = self.compute_angle_loss(student_qry_reps, student_pos_reps, teacher_qry_reps, teacher_pos_reps)
+        distance_loss = self.compute_distance_loss(all_student_qry_reps, all_student_pos_reps, all_teacher_qry_reps, all_teacher_pos_reps)
+        angle_loss = self.compute_angle_loss(all_student_qry_reps, all_student_pos_reps, all_teacher_qry_reps, all_teacher_pos_reps)
 
         kd_loss = (0.5 * distance_loss + 0.5 * angle_loss)
 
@@ -48,8 +73,9 @@ class ContrastiveLossWithRKD(nn.Module):
         }
     
     def pairwise_distance(self, x):
+        x = x.float()
         norm = (x**2).sum(dim=1, keepdim=True)
-        dist = norm + norm.t() - 2.0 * torch.mm(x, x.t())
+        dist = (norm + norm.t() - 2.0 * torch.mm(x, x.t())).clamp_min(0.0)
         return dist
     
     def compute_distance_loss(self, student_qry, student_pos, teacher_qry, teacher_pos):
@@ -80,10 +106,9 @@ class ContrastiveLossWithRKD(nn.Module):
         return loss
     
     def angle_potentials(self, x):
-        n = x.size(0)
+        x = x.float()
         diffs = x.unsqueeze(0) - x.unsqueeze(1)
-        norms = torch.norm(diffs, dim=-1, keepdim=True) + 1e-8
-        e = diffs / norms
+        e = F.normalize(diffs, p=2, dim=-1, eps=1e-8)
         
         cos_angles = torch.einsum('ijd,kjd->ijk', e, e)
         return cos_angles
