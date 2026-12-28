@@ -72,15 +72,39 @@ def encode(tok, q, a, cap=1024):
     ids = ids + [tok.eos_token_id]
     return (ids, b) if len(ids) <= cap else None
 
+def tail(tok, ids, b):
+    a = max(b, len(ids) - 80)
+    S = [tok.decode([t]) for t in ids[a:-1]]
+    s, out, p = (''.join(S), [], 0)
+    C = [(m, s.find('\n', m) if s.find('\n', m) >= 0 else len(s)) for m in (s.rfind(k) + len(k) for k in ('####', 'The answer is:') if k in s)]
+    for j, x in enumerate(S):
+        q = p + len(x)
+        if x.strip() and any((q > u and p < v for u, v in C)):
+            out.append(a + j)
+        p = q
+    return out
+
+def thin(tok, ex, kind, seed):
+    r, out = (random.Random(seed), [])
+    for i, b in ex:
+        k = tail(tok, i, b)
+        if kind == 2:
+            z = range(b, min(k) if k else len(i) - 1)
+            k = r.sample(z, min(len(k), len(z)))
+        out.append((i, b, k))
+    return out
+
 def pack(ex):
-    T = max((len(i) for g in ex for i, _ in g))
+    T = max((len(e[0]) for g in ex for e in g))
     n = sum((len(g) for g in ex))
     ids, w, r = (torch.zeros(n, T, dtype=torch.long), torch.zeros(n, T), 0)
     for g in ex:
-        c = sum((len(i) - b for i, b in g))
-        for i, b in g:
+        c = sum((len(i) - b - sum(map(len, k)) for i, b, *k in g))
+        for i, b, *k in g:
             ids[r, :len(i)] = torch.tensor(i)
             w[r, b - 1:len(i) - 1] = 1.0 / c
+            for q in k:
+                w[r, [j - 1 for j in q]] = 0.0
             r += 1
     return (ids.to(DEV, non_blocking=True), w.to(DEV, non_blocking=True))
 
@@ -264,6 +288,7 @@ def main():
     ap.add_argument('--rows', type=int, default=0)
     ap.add_argument('--scales', default='1')
     ap.add_argument('--tl', type=int, default=4)
+    ap.add_argument('--thin', type=int, default=0)
     ap.add_argument('--half', type=int, default=0)
     ap.add_argument('--sets', default='gsm,m500,dev,mdev')
     a = ap.parse_args()
@@ -276,7 +301,10 @@ def main():
     m = Core.load(MD, dtype=torch.bfloat16 if DEV != 'cpu' else torch.float32, device=DEV, n_loops=a.tl)
     m.requires_grad_(False)
     hold, ex = (ex, ex[:a.rows] if a.rows else ex)
-    ctx, name, info = ({}, 'base' if a.arm == 'base' else f"{a.arm}{('' if a.lam == 1 else format(a.lam, 'g'))}{('' if a.lr == (0.0002 if a.arm == 'plain' else 5e-05) else 'lr' + format(a.lr, 'g'))}{('-' + str(a.rows) if a.rows else '')}{('' if a.tl == 4 else f'-L{a.tl}')}_{a.seed}", {'arm': a.arm, 'lr': a.lr, 'seed': a.seed, 'lam': a.lam, 'rows': a.rows})
+    if a.thin:
+        ex = thin(tok, ex, a.thin, a.seed)
+        log(f'left out of the loss: {sum((len(k) for _, _, k in ex))} of {sum((len(i) - b for i, b, _ in ex))} targets, {sum((not k for _, _, k in ex))} examples without any')
+    ctx, name, info = ({}, 'base' if a.arm == 'base' else f"{a.arm}{('' if a.lam == 1 else format(a.lam, 'g'))}{('' if a.lr == (0.0002 if a.arm == 'plain' else 5e-05) else 'lr' + format(a.lr, 'g'))}{('-' + str(a.rows) if a.rows else '')}{('' if a.tl == 4 else f'-L{a.tl}')}{(f'-t{a.thin}' if a.thin else '')}_{a.seed}", {'arm': a.arm, 'lr': a.lr, 'seed': a.seed, 'lam': a.lam, 'rows': a.rows})
     if a.arm != 'base':
         ctx, par = add(m, a.seed)
         W = os.path.join(OUT, 'big', a.model, name + '.pt')
