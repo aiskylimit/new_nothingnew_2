@@ -11,8 +11,16 @@ def name(arm, lr, seed, rows=0, kind=''):
 def J(arm, lr, seed, rows=0, kind='', m=''):
     return {'m': m, 'id': m + name(arm, lr, seed, rows, kind), 'arm': arm, 'lr': lr, 'seed': seed, 'rows': rows, 'kind': kind, 'n': name(arm, lr, seed, rows, kind), 'sets': H if rows else Z}
 S = 25000
-JOBS = [J('drop', '5e-5', 101, 0, 'c1'), J('plain', '5e-5', 101), J('drop', '5e-5', 102), J('plain', '2e-4', 102), J('plain', '5e-5', 101, S, 'c1'), *[J('drop', '5e-5', 101, S, k) for k in ('r1', 'r2', 'r8', 'r9')], *[J(a, l, b, S, k) for b, a, l, k in ((102, 'drop', '5e-5', 'c1'), (102, 'drop', '5e-5', ''), (103, 'drop', '5e-5', ''), (102, 'plain', '2e-4', ''), (102, 'plain', '2e-4', 't1'), (103, 'drop', '5e-5', 'c1'), (103, 'plain', '2e-4', ''))], J('drop', '5e-5', 102, 0, 'c1'), J('drop', '5e-5', 103, 0, 'c1'), J('drop', '5e-5', 103), J('drop', '5e-5', 101, 0, 'r1'), *[J(a, l, b, 0, k, 'L:') for b in (101, 102, 103) for a, l, k in (('drop', '1e-4', ''), ('drop', '1e-4', 'c1'), ('plain', '2e-4', ''))]]
+JOBS = [J('drop', '5e-5', 101, 0, 'c1'), J('plain', '5e-5', 101), J('drop', '5e-5', 102), J('plain', '2e-4', 102), J('plain', '5e-5', 101, S, 'c1'), *[J('drop', '5e-5', 101, S, k) for k in ('r1', 'r2', 'r8', 'r9')], *[J(a, l, b, S, k) for b, a, l, k in ((102, 'drop', '5e-5', 'c1'), (102, 'drop', '5e-5', ''), (103, 'drop', '5e-5', ''), (102, 'plain', '2e-4', ''), (102, 'plain', '2e-4', 't1'), (103, 'drop', '5e-5', 'c1'), (103, 'plain', '2e-4', ''))], J('drop', '5e-5', 102, 0, 'c1'), J('drop', '5e-5', 103, 0, 'c1'), J('drop', '5e-5', 103), J('drop', '5e-5', 101, 0, 'r1'), *[J(a, l, 101, 0, '', 'L:') for a, l in (('drop', '1e-4'), ('plain', '2e-4'))]]
+WIDE = 'mm+tq+arcc+arce+hs+wg+pi+cs+ob+bq'
+TU = 'he+mb+ife+' + WIDE
+CHAT = [{'m': '', 'id': f'tu-{a}_{b}', 'n': f'tu-{a}_{b}', 'arm': a, 'seed': b, 'kind': 'tu', 'sets': TU} for b in (101,) for a in ('plain', 'drop')]
+BASE = {'m': '', 'id': 'base', 'n': 'base', 'kind': 'tu', 'sets': TU}
 MORE = [{'m': '', 'id': f'{a}_{b}', 'n': f'{a}_{b}', 'sets': 'sv+ma+gp+as+mt'} for b, A in ((101, ('drop-c1', 'drop', 'plain', 'dropref')),) for a in A]
+MORE += [{**j, 'sets': 'sv+ma+gp+as+mt'} for j in JOBS if j['m']]
+MORE += [{'m': m, 'id': m + n, 'n': n, 'kind': 'tu', 'sets': WIDE} for m, n in (('', 'plain_101'), ('', 'drop_101'), ('', 'dropref_101'), ('L:', 'droplr0.0001_101'), ('L:', 'plain_101'), ('L:', 'base'))]
+MORE += [{'m': m, 'id': m + 'base', 'n': 'base', 'kind': 'v', 'sets': 'gsm+m500+sv+ma+gp+as+mt'} for m in ('', 'L:')]
+JOBS = CHAT + JOBS
 GIVEN = ('r8', 'r9')
 FLAG = {'c': 'cut', 'm': 'mix', 't': 'thin', 'r': 'rep'}
 
@@ -27,6 +35,8 @@ def now():
             g = lambda k, d='': a[a.index(k) + 1] if k in a else d
             k = next((s + g('--' + f) for s, f in FLAG.items() if g('--' + f)), '')
             R.append(('L:' if g('--model') == SIZE['L:'] else '') + name(g('--arm'), g('--lr'), g('--seed'), int(g('--rows', '0')), k))
+        elif len(a) > 2 and a[0].endswith('na27/bin/python') and (a[1:3] == ['tu.py', 'train']):
+            R.append(f"tu-{a[a.index('--arm') + 1]}_{a[a.index('--seed') + 1]}")
     return R
 
 def other():
@@ -35,7 +45,7 @@ def other():
             a = open(p).read().split('\x00')
         except OSError:
             continue
-        if len(a) > 1 and a[0].endswith('na27/bin/python') and (a[1] in ('v.py', 'q.py')):
+        if len(a) > 1 and a[0].endswith('na27/bin/python') and (a[1] in ('v.py', 'q.py') or a[1:3] in (['tu.py', 'write'], ['tu.py', 'check'])):
             return True
     return False
 
@@ -47,16 +57,19 @@ def start(n, cmd, **env):
     return subprocess.Popen([PY, *cmd], stdout=open(f'{O}/logs/{n}.log', 'a'), stderr=subprocess.STDOUT, env={**os.environ, **env})
 
 def saved(j):
-    return os.path.exists(f"{SRC}/big/{SIZE[j['m']]}/{j['n']}.pt")
+    return j['n'] == 'base' or os.path.exists(f"{SRC}/big/{SIZE[j['m']]}/{j['n']}.pt")
 
 def places(R):
     return sum((2 if n.startswith('L:') else 1 for n in R))
+
+def code(j):
+    return 'tu.py' if j.get('kind') == 'tu' else 'v.py'
 
 def pick(todo, R):
     wait = any((j['m'] for j in todo)) and (not any((n.startswith('L:') for n in R)))
     for j in todo:
         c = places([j['id']])
-        if places(R) + c <= LIMIT and (j['m'] or not wait or places(R) + c + 2 <= LIMIT):
+        if places(R) + c <= LIMIT and (j['m'] or j['kind'] == 'tu' or (not wait) or (places(R) + c + 2 <= LIMIT)):
             return j
 
 def written(j):
@@ -76,24 +89,26 @@ def main():
                 log(f'{n} rc={p.returncode}')
                 del T[n]
         on, need = (now(), [j for j in JOBS if not saved(j)])
-        todo = [j for j in need if j['id'] not in on and j['id'] not in T and (tries.get(j['id'], 0) < 3)]
+        todo = [j for j in need if (j['kind'] != 'tu' or len(glob.glob(ROOT + '/x/u_*/*')) >= 8) and j['id'] not in on and (j['id'] not in T) and (tries.get(j['id'], 0) < 3)]
         j = pick(todo, set(on) | set(T))
         if j and time.time() - last > 150 and (free() > (115000 if j['m'] else 62000)):
             tries[j['id']], last = (tries.get(j['id'], 0) + 1, time.time())
-            c = [*(['n1.py', 'train'] if j['kind'] in GIVEN else ['h1.py']), '--model', SIZE[j['m']], '--sets', '', *(['--rows', str(j['rows'])] if j['rows'] else []), '--arm', j['arm'], '--lr', j['lr'], '--seed', str(j['seed']), *(['--' + FLAG[j['kind'][0]], j['kind'][1]] if j['kind'] else [])]
+            c = [] if j['kind'] == 'tu' else [*(['n1.py', 'train'] if j['kind'] in GIVEN else ['h1.py']), '--model', SIZE[j['m']], '--sets', '', *(['--rows', str(j['rows'])] if j['rows'] else []), '--arm', j['arm'], '--lr', j['lr'], '--seed', str(j['seed']), *(['--' + FLAG[j['kind'][0]], j['kind'][1]] if j['kind'] else [])]
+            if j['kind'] == 'tu':
+                c = ['tu.py', 'train', '--arm', j['arm'], '--seed', str(j['seed'])]
             T[j['id']] = start('f_' + j['id'].replace(':', '-'), c, LP_OUT=SRC)
         if w and w.poll() is not None:
             log(f'{step[0]} rc={w.returncode}')
             if step[1] == 'write':
-                step, w = ((step[2] and 'c_' + step[2]['id'], 'check', step[2]), start('c_' + step[2]['id'].replace(':', '-'), ['v.py', 'check'], LP_MODEL=SIZE[step[2]['m']], LP_JOBS=f"{step[2]['n']}:{step[2]['sets']}"))
+                step, w = ((step[2] and 'c_' + step[2]['id'], 'check', step[2]), start('c_' + step[2]['id'].replace(':', '-'), [code(step[2]), 'check'], LP_MODEL=SIZE[step[2]['m']], LP_JOBS=f"{step[2]['n']}:{step[2]['sets']}"))
             else:
                 if step[1] == 'swap' and w.returncode == 0:
                     sdone.add(step[0])
                 w = None
                 time.sleep(30)
-        ready = [j for j in JOBS if j not in need and (not written(j)) and (tries.get('w' + j['id'], 0) < 12)]
-        if len(glob.glob(ROOT + '/x/t_*/*')) >= 13:
-            x = [j for j in MORE if saved(j) and (not written(j)) and (tries.get('w' + j['n'] + j['sets'], 0) < 6)]
+        ready = [j for j in [*JOBS, *([BASE] if any((saved(j) for j in CHAT)) else [])] if j not in need and (not written(j)) and (tries.get('w' + j['id'], 0) < 12)]
+        if len(glob.glob(ROOT + '/x/[tuw]_*/*')) >= 29:
+            x = [j for j in MORE if saved(j) and (not written(j)) and (tries.get('w' + j['id'] + j['sets'], 0) < 6)]
             ready = [j for j in x if j['n'].endswith('_101')] + ready + [j for j in x if not j['n'].endswith('_101')]
         if not w and time.time() - last > 100 and (not other()):
             f, turn = (free(), turn + 1)
@@ -101,7 +116,7 @@ def main():
                 j, e = (ready[0], {'LP_KV': '24', 'LP_VMEM': '0.16'} if f > 45000 and places(on) >= LIMIT else {'LP_KV': '14', 'LP_VMEM': '0.14' if ready[0]['m'] else '0.1'})
                 q = 'w' + j['id'] + (j['sets'] if 'mt' in j['sets'] else '')
                 tries[q] = tries.get(q, 0) + 1
-                step, w = (('w_' + j['id'], 'write', j), start('w_' + j['id'].replace(':', '-'), ['v.py', 'write'], LP_MODEL=SIZE[j['m']], LP_JOBS=f"{j['n']}:{j['sets']}", **e))
+                step, w = (('w_' + j['id'], 'write', j), start('w_' + j['id'].replace(':', '-'), [code(j), 'write'], LP_MODEL=SIZE[j['m']], LP_JOBS=f"{j['n']}:{j['sets']}", **e))
             elif f > 24000:
                 for s, x in W:
                     if s not in sdone and tries.get(s, 0) < 4 and have(x):
