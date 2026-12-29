@@ -72,6 +72,9 @@ def pick(todo, R):
         if places(R) + c <= LIMIT and (j['m'] or j['kind'] == 'tu' or (not wait) or (places(R) + c + 2 <= LIMIT)):
             return j
 
+def key(j):
+    return 'w' + j['id'] + j['sets']
+
 def written(j):
     return all((os.path.exists(f"{O}/k/{SIZE[j['m']]}/{j['n']}_{s}_4.jsonl") for s in j['sets'].split('+')))
 
@@ -106,15 +109,15 @@ def main():
                     sdone.add(step[0])
                 w = None
                 time.sleep(30)
-        ready = [j for j in [*JOBS, *([BASE] if any((saved(j) for j in CHAT)) else [])] if j not in need and (not written(j)) and (tries.get('w' + j['id'], 0) < 12)]
+        ready = [j for j in [*JOBS, *([BASE] if any((saved(j) for j in CHAT)) else [])] if j not in need and (not written(j)) and (tries.get(key(j), 0) < 12)]
         if len(glob.glob(ROOT + '/x/[tuw]_*/*')) >= 29:
-            x = [j for j in MORE if saved(j) and (not written(j)) and (tries.get('w' + j['id'] + j['sets'], 0) < 6)]
-            ready = [j for j in x if j['n'].endswith('_101')] + ready + [j for j in x if not j['n'].endswith('_101')]
+            x = [j for j in MORE if saved(j) and (not written(j)) and (tries.get(key(j), 0) < 6)]
+            ready = sorted(ready, key=lambda j: bool(j.get('rows'))) + [j for j in x if j['n'].endswith('_101')] + [j for j in x if not j['n'].endswith('_101')]
         if not w and time.time() - last > 100 and (not other()):
             f, turn = (free(), turn + 1)
             if ready and f > (30000 if ready[0]['m'] else 24000) and (not (turn % 4 == 3 and any((s not in sdone and tries.get(s, 0) < 4 and have(x) for s, x in W)))):
                 j, e = (ready[0], {'LP_KV': '24', 'LP_VMEM': '0.16'} if f > 45000 and places(on) >= LIMIT else {'LP_KV': '14', 'LP_VMEM': '0.14' if ready[0]['m'] else '0.1'})
-                q = 'w' + j['id'] + (j['sets'] if 'mt' in j['sets'] else '')
+                q = key(j)
                 tries[q] = tries.get(q, 0) + 1
                 step, w = (('w_' + j['id'], 'write', j), start('w_' + j['id'].replace(':', '-'), [code(j), 'write'], LP_MODEL=SIZE[j['m']], LP_JOBS=f"{j['n']}:{j['sets']}", **e))
             elif f > 24000:

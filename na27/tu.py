@@ -166,9 +166,9 @@ def choose(m, ctx, tok, E):
     Q, back = ([], [])
     for i, (c, O, _) in enumerate(E):
         a = tok(c)['input_ids'] if isinstance(c, str) else None
-        if a and all((len(o) == 1 for o in O)):
-            Q.append((a, [tok(c + ' ' + o)['input_ids'][len(a):] for o in O]))
-            assert all((len(y) == 1 for y in Q[-1][1]))
+        Y = [tok(c + ' ' + o)['input_ids'][len(a):] for o in O] if a and all((len(o) == 1 for o in O)) else [[]]
+        if all((len(y) == 1 for y in Y)):
+            Q.append((a, Y))
             back.append((i, None))
         else:
             for h, o in zip([c] * len(O) if a else c, O):
