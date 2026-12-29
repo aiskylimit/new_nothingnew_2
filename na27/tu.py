@@ -199,6 +199,7 @@ def main_check():
     if not J:
         return log('no choices left')
     from transformers import AutoTokenizer
+    os.makedirs(v.K, exist_ok=True)
     tok, E = (AutoTokenizer.from_pretrained(v.MD, trust_remote_code=True), options())
     m = h1.Core.load(v.MD, dtype=torch.bfloat16 if DEV != 'cpu' else torch.float32, device=DEV, n_loops=4)
     m.requires_grad_(False)

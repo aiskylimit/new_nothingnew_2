@@ -15,12 +15,14 @@ JOBS = [J('drop', '5e-5', 101, 0, 'c1'), J('plain', '5e-5', 101), J('drop', '5e-
 WIDE = 'mm+tq+arcc+arce+hs+wg+pi+cs+ob+bq'
 TU = 'he+mb+ife+' + WIDE
 CHAT = [{'m': '', 'id': f'tu-{a}_{b}', 'n': f'tu-{a}_{b}', 'arm': a, 'seed': b, 'kind': 'tu', 'sets': TU} for b in (101,) for a in ('plain', 'drop')]
+CHAT26 = [{**j, 'm': 'L:', 'id': 'L:' + j['id']} for j in CHAT]
 BASE = {'m': '', 'id': 'base', 'n': 'base', 'kind': 'tu', 'sets': TU}
 MORE = [{'m': '', 'id': f'{a}_{b}', 'n': f'{a}_{b}', 'sets': 'sv+ma+gp+as+mt'} for b, A in ((101, ('drop-c1', 'drop', 'plain', 'dropref')),) for a in A]
 MORE += [{**j, 'sets': 'sv+ma+gp+as+mt'} for j in JOBS if j['m']]
-MORE += [{'m': m, 'id': m + n, 'n': n, 'kind': 'tu', 'sets': WIDE} for m, n in (('', 'plain_101'), ('', 'drop_101'), ('', 'dropref_101'), ('L:', 'droplr0.0001_101'), ('L:', 'plain_101'), ('L:', 'base'))]
+MORE += [{'m': m, 'id': m + n, 'n': n, 'kind': 'tu', 'sets': WIDE} for m, n in (('', 'plain_101'), ('', 'drop_101'), ('', 'dropref_101'), ('L:', 'droplr0.0001_101'), ('L:', 'plain_101'))]
+MORE += [{**BASE, 'm': 'L:', 'id': 'L:base'}]
 MORE += [{'m': m, 'id': m + 'base', 'n': 'base', 'kind': 'v', 'sets': 'gsm+m500+sv+ma+gp+as+mt'} for m in ('', 'L:')]
-JOBS = CHAT + JOBS
+JOBS = CHAT + JOBS + CHAT26
 GIVEN = ('r8', 'r9')
 FLAG = {'c': 'cut', 'm': 'mix', 't': 'thin', 'r': 'rep'}
 
@@ -36,7 +38,7 @@ def now():
             k = next((s + g('--' + f) for s, f in FLAG.items() if g('--' + f)), '')
             R.append(('L:' if g('--model') == SIZE['L:'] else '') + name(g('--arm'), g('--lr'), g('--seed'), int(g('--rows', '0')), k))
         elif len(a) > 2 and a[0].endswith('na27/bin/python') and (a[1:3] == ['tu.py', 'train']):
-            R.append(f"tu-{a[a.index('--arm') + 1]}_{a[a.index('--seed') + 1]}")
+            R.append(('L:' if SIZE['L:'] in a else '') + f"tu-{a[a.index('--arm') + 1]}_{a[a.index('--seed') + 1]}")
     return R
 
 def other():
@@ -98,7 +100,7 @@ def main():
             tries[j['id']], last = (tries.get(j['id'], 0) + 1, time.time())
             c = [] if j['kind'] == 'tu' else [*(['n1.py', 'train'] if j['kind'] in GIVEN else ['h1.py']), '--model', SIZE[j['m']], '--sets', '', *(['--rows', str(j['rows'])] if j['rows'] else []), '--arm', j['arm'], '--lr', j['lr'], '--seed', str(j['seed']), *(['--' + FLAG[j['kind'][0]], j['kind'][1]] if j['kind'] else [])]
             if j['kind'] == 'tu':
-                c = ['tu.py', 'train', '--arm', j['arm'], '--seed', str(j['seed'])]
+                c = ['tu.py', 'train', *(['--model', SIZE[j['m']]] if j['m'] else []), '--arm', j['arm'], '--seed', str(j['seed'])]
             T[j['id']] = start('f_' + j['id'].replace(':', '-'), c, LP_OUT=SRC)
         if w and w.poll() is not None:
             log(f'{step[0]} rc={w.returncode}')
