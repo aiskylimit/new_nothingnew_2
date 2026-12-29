@@ -4,6 +4,12 @@ one() {
   local r f
   for r in r31 r32 r34 r35 r36 r37 r38 r39 r40 r41 r42 r43 r44 r45; do
     for f in "$R/out/$r"/logs/*; do case "$f" in *.pt) ;; *) [ -f "$f" ] && [ "$(stat -c %s "$f")" -lt 5000000 ] && cp -p "$f" "$S/${r}_$(basename "$f")" ;; esac; done
+    if [ $r = r45 ]; then
+      (cd "$R/out/$r" && T="$S/.t$r.$$" && for x in a b c; do
+        case $x in a) L=$(ls k/ouro14/*.jsonl | grep -vE '_(mt|gp|sv|as|ma)_4'); N=k ;; b) L=$(ls k/ouro14/*.jsonl | grep -E '_(mt|gp|sv|as|ma)_4'); N=k2 ;; c) L=$(ls k/ouro26/*.jsonl 2>/dev/null); N=k3 ;; esac
+        [ -n "$L" ] && tar -czf "$T" $L && mv "$T" "$S/${r}_$N.tgz"; done)
+      continue
+    fi
     [ -d "$R/out/$r/k" ] && (cd "$R/out/$r" && tar --exclude="*.tmp" --exclude="*.pt" -czf "$S/.t$r.$$" k 2>/dev/null; mv "$S/.t$r.$$" "$S/${r}_k.tgz")
   done
 }

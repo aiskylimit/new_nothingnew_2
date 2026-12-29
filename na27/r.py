@@ -1,17 +1,18 @@
 import glob, os, re, subprocess, sys, time
 SRC, O, ROOT = (os.environ['LP_SRC'], os.environ['LP_OUT'], os.environ['LP_BASE'])
-G, PY, LIMIT = (SRC + '/big/ouro14', sys.executable, 3)
+PY, LIMIT = (sys.executable, 3)
+SIZE = {'': 'ouro14', 'L:': 'ouro26'}
 Z, H = ('m500+gsm+mdev+dev', 'mdev+dev')
 log = lambda s: print(time.strftime('[%FT%TZ] ', time.gmtime()) + s, flush=True)
 
 def name(arm, lr, seed, rows=0, kind=''):
-    return f"{arm}{('' if lr == {'plain': '2e-4', 'drop': '5e-5'}[arm] else 'lr5e-05')}{(f'-{rows}' if rows else '')}{('-' + kind if kind else '')}_{seed}"
+    return f"{arm}{('' if lr == {'plain': '2e-4', 'drop': '5e-5'}[arm] else 'lr' + format(float(lr), 'g'))}{(f'-{rows}' if rows else '')}{('-' + kind if kind else '')}_{seed}"
 
-def J(arm, lr, seed, rows=0, kind=''):
-    return {'arm': arm, 'lr': lr, 'seed': seed, 'rows': rows, 'kind': kind, 'n': name(arm, lr, seed, rows, kind), 'sets': H if rows else Z}
+def J(arm, lr, seed, rows=0, kind='', m=''):
+    return {'m': m, 'id': m + name(arm, lr, seed, rows, kind), 'arm': arm, 'lr': lr, 'seed': seed, 'rows': rows, 'kind': kind, 'n': name(arm, lr, seed, rows, kind), 'sets': H if rows else Z}
 S = 25000
-JOBS = [J('drop', '5e-5', 101, 0, 'c1'), J('plain', '5e-5', 101), J('drop', '5e-5', 102), J('plain', '2e-4', 102), J('plain', '5e-5', 101, S, 'c1'), *[J('drop', '5e-5', 101, S, k) for k in ('r1', 'r2', 'r8', 'r9')], *[J(a, l, b, S, k) for b, a, l, k in ((102, 'drop', '5e-5', 'c1'), (102, 'drop', '5e-5', ''), (103, 'drop', '5e-5', ''), (102, 'plain', '2e-4', ''), (102, 'plain', '2e-4', 't1'), (103, 'drop', '5e-5', 'c1'), (103, 'plain', '2e-4', ''))], J('drop', '5e-5', 102, 0, 'c1'), J('drop', '5e-5', 103, 0, 'c1'), J('drop', '5e-5', 103), J('plain', '5e-5', 102, S, 'c1'), J('plain', '5e-5', 103, S, 'c1'), J('plain', '2e-4', 103, S, 't1'), J('drop', '5e-5', 101, 0, 'r1'), J('plain', '2e-4', 103), J('plain', '5e-5', 102), J('plain', '5e-5', 103), J('drop', '5e-5', 101, S, 'm1'), J('plain', '5e-5', 101, S, 'm1'), J('plain', '2e-4', 101, 0, 't1'), J('plain', '2e-4', 101, 0, 'c1')]
-MORE = [{'n': f'{a}_{b}', 'sets': 'sv+ma+gp+as+mt'} for b, A in ((101, ('drop-c1', 'drop', 'plain', 'dropref')), (102, ('drop-c1', 'drop', 'plain')), (103, ('drop-c1', 'drop', 'plain'))) for a in A]
+JOBS = [J('drop', '5e-5', 101, 0, 'c1'), J('plain', '5e-5', 101), J('drop', '5e-5', 102), J('plain', '2e-4', 102), J('plain', '5e-5', 101, S, 'c1'), *[J('drop', '5e-5', 101, S, k) for k in ('r1', 'r2', 'r8', 'r9')], *[J(a, l, b, S, k) for b, a, l, k in ((102, 'drop', '5e-5', 'c1'), (102, 'drop', '5e-5', ''), (103, 'drop', '5e-5', ''), (102, 'plain', '2e-4', ''), (102, 'plain', '2e-4', 't1'), (103, 'drop', '5e-5', 'c1'), (103, 'plain', '2e-4', ''))], J('drop', '5e-5', 102, 0, 'c1'), J('drop', '5e-5', 103, 0, 'c1'), J('drop', '5e-5', 103), J('drop', '5e-5', 101, 0, 'r1'), *[J(a, l, b, 0, k, 'L:') for b in (101, 102, 103) for a, l, k in (('drop', '1e-4', ''), ('drop', '1e-4', 'c1'), ('plain', '2e-4', ''))]]
+MORE = [{'m': '', 'id': f'{a}_{b}', 'n': f'{a}_{b}', 'sets': 'sv+ma+gp+as+mt'} for b, A in ((101, ('drop-c1', 'drop', 'plain', 'dropref')),) for a in A]
 GIVEN = ('r8', 'r9')
 FLAG = {'c': 'cut', 'm': 'mix', 't': 'thin', 'r': 'rep'}
 
@@ -25,7 +26,7 @@ def now():
         if len(a) > 2 and a[0].endswith('na27/bin/python') and (a[1] in ('h1.py', 'n1.py')) and ('--arm' in a):
             g = lambda k, d='': a[a.index(k) + 1] if k in a else d
             k = next((s + g('--' + f) for s, f in FLAG.items() if g('--' + f)), '')
-            R.append(name(g('--arm'), g('--lr'), g('--seed'), int(g('--rows', '0')), k))
+            R.append(('L:' if g('--model') == SIZE['L:'] else '') + name(g('--arm'), g('--lr'), g('--seed'), int(g('--rows', '0')), k))
     return R
 
 def other():
@@ -45,8 +46,21 @@ def start(n, cmd, **env):
     log(n)
     return subprocess.Popen([PY, *cmd], stdout=open(f'{O}/logs/{n}.log', 'a'), stderr=subprocess.STDOUT, env={**os.environ, **env})
 
+def saved(j):
+    return os.path.exists(f"{SRC}/big/{SIZE[j['m']]}/{j['n']}.pt")
+
+def places(R):
+    return sum((2 if n.startswith('L:') else 1 for n in R))
+
+def pick(todo, R):
+    wait = any((j['m'] for j in todo)) and (not any((n.startswith('L:') for n in R)))
+    for j in todo:
+        c = places([j['id']])
+        if places(R) + c <= LIMIT and (j['m'] or not wait or places(R) + c + 2 <= LIMIT):
+            return j
+
 def written(j):
-    return all((os.path.exists(f"{O}/k/ouro14/{j['n']}_{s}_4.jsonl") for s in j['sets'].split('+')))
+    return all((os.path.exists(f"{O}/k/{SIZE[j['m']]}/{j['n']}_{s}_4.jsonl") for s in j['sets'].split('+')))
 
 def main():
     T, tries, w, step, last, said = ({}, {}, None, None, 0.0, 0.0)
@@ -61,33 +75,33 @@ def main():
             if p.poll() is not None:
                 log(f'{n} rc={p.returncode}')
                 del T[n]
-        on, need = (now(), [j for j in JOBS if not os.path.exists(f"{G}/{j['n']}.pt")])
-        todo = [j for j in need if j['n'] not in on and j['n'] not in T and (tries.get(j['n'], 0) < 3)]
-        if todo and max(len(on), len(T)) < LIMIT and (time.time() - last > 150) and (free() > 62000):
-            j = todo[0]
-            tries[j['n']], last = (tries.get(j['n'], 0) + 1, time.time())
-            c = [*(['n1.py', 'train'] if j['kind'] in GIVEN else ['h1.py']), '--model', 'ouro14', '--sets', '', *(['--rows', str(j['rows'])] if j['rows'] else []), '--arm', j['arm'], '--lr', j['lr'], '--seed', str(j['seed']), *(['--' + FLAG[j['kind'][0]], j['kind'][1]] if j['kind'] else [])]
-            T[j['n']] = start('f_' + j['n'], c, LP_OUT=SRC)
+        on, need = (now(), [j for j in JOBS if not saved(j)])
+        todo = [j for j in need if j['id'] not in on and j['id'] not in T and (tries.get(j['id'], 0) < 3)]
+        j = pick(todo, set(on) | set(T))
+        if j and time.time() - last > 150 and (free() > (115000 if j['m'] else 62000)):
+            tries[j['id']], last = (tries.get(j['id'], 0) + 1, time.time())
+            c = [*(['n1.py', 'train'] if j['kind'] in GIVEN else ['h1.py']), '--model', SIZE[j['m']], '--sets', '', *(['--rows', str(j['rows'])] if j['rows'] else []), '--arm', j['arm'], '--lr', j['lr'], '--seed', str(j['seed']), *(['--' + FLAG[j['kind'][0]], j['kind'][1]] if j['kind'] else [])]
+            T[j['id']] = start('f_' + j['id'].replace(':', '-'), c, LP_OUT=SRC)
         if w and w.poll() is not None:
             log(f'{step[0]} rc={w.returncode}')
             if step[1] == 'write':
-                step, w = ((step[2] and 'c_' + step[2]['n'], 'check', step[2]), start('c_' + step[2]['n'], ['v.py', 'check'], LP_JOBS=f"{step[2]['n']}:{step[2]['sets']}"))
+                step, w = ((step[2] and 'c_' + step[2]['id'], 'check', step[2]), start('c_' + step[2]['id'].replace(':', '-'), ['v.py', 'check'], LP_MODEL=SIZE[step[2]['m']], LP_JOBS=f"{step[2]['n']}:{step[2]['sets']}"))
             else:
                 if step[1] == 'swap' and w.returncode == 0:
                     sdone.add(step[0])
                 w = None
                 time.sleep(30)
-        ready = [j for j in JOBS if j not in need and (not written(j)) and (tries.get('w' + j['n'], 0) < 12)]
+        ready = [j for j in JOBS if j not in need and (not written(j)) and (tries.get('w' + j['id'], 0) < 12)]
         if len(glob.glob(ROOT + '/x/t_*/*')) >= 13:
-            x = [j for j in MORE if os.path.exists(f"{G}/{j['n']}.pt") and (not written(j)) and (tries.get('w' + j['n'] + j['sets'], 0) < 6)]
+            x = [j for j in MORE if saved(j) and (not written(j)) and (tries.get('w' + j['n'] + j['sets'], 0) < 6)]
             ready = [j for j in x if j['n'].endswith('_101')] + ready + [j for j in x if not j['n'].endswith('_101')]
         if not w and time.time() - last > 100 and (not other()):
             f, turn = (free(), turn + 1)
-            if ready and f > 24000 and (not (turn % 4 == 3 and any((s not in sdone and tries.get(s, 0) < 4 and have(x) for s, x in W)))):
-                j, e = (ready[0], {'LP_KV': '24', 'LP_VMEM': '0.16'} if f > 45000 and len(on) >= LIMIT else {'LP_KV': '14', 'LP_VMEM': '0.1'})
-                q = 'w' + j['n'] + (j['sets'] if 'mt' in j['sets'] else '')
+            if ready and f > (30000 if ready[0]['m'] else 24000) and (not (turn % 4 == 3 and any((s not in sdone and tries.get(s, 0) < 4 and have(x) for s, x in W)))):
+                j, e = (ready[0], {'LP_KV': '24', 'LP_VMEM': '0.16'} if f > 45000 and places(on) >= LIMIT else {'LP_KV': '14', 'LP_VMEM': '0.14' if ready[0]['m'] else '0.1'})
+                q = 'w' + j['id'] + (j['sets'] if 'mt' in j['sets'] else '')
                 tries[q] = tries.get(q, 0) + 1
-                step, w = (('w_' + j['n'], 'write', j), start('w_' + j['n'], ['v.py', 'write'], LP_JOBS=f"{j['n']}:{j['sets']}", **e))
+                step, w = (('w_' + j['id'], 'write', j), start('w_' + j['id'].replace(':', '-'), ['v.py', 'write'], LP_MODEL=SIZE[j['m']], LP_JOBS=f"{j['n']}:{j['sets']}", **e))
             elif f > 24000:
                 for s, x in W:
                     if s not in sdone and tries.get(s, 0) < 4 and have(x):
@@ -101,8 +115,8 @@ def main():
             break
         if time.time() - said > 1800:
             said = time.time()
-            log(f"training {on} | next {[j['n'] for j in todo][:3]} | writing {(step[0] if w else '-')}")
+            log(f"training {on} | next {[j['id'] for j in todo][:3]} | writing {(step[0] if w else '-')}")
         time.sleep(10)
-    log('failed: ' + (' '.join((j['n'] for j in JOBS if not written(j))) or 'none'))
+    log('failed: ' + (' '.join((j['id'] for j in JOBS if not written(j))) or 'none'))
 if __name__ == '__main__':
     main()

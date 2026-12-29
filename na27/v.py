@@ -3,7 +3,9 @@ os.environ['VLLM_ENABLE_V1_MULTIPROCESSING'] = '0'
 import torch
 import h1
 from h1 import CAP, HEAD, STOPS, log
-SRC, MD, K, RAW = (os.environ['LP_SRC'], os.path.join(h1.BASE, 'models', os.environ.get('LP_MODEL', 'ouro14')), os.path.join(h1.OUT, 'k/ouro14'), os.path.join(h1.OUT, 'raw'))
+SIZE = os.environ.get('LP_MODEL', 'ouro14')
+ALT = '' if SIZE == 'ouro14' else SIZE
+SRC, MD, K, RAW = (os.environ['LP_SRC'], os.path.join(h1.BASE, 'models', SIZE), os.path.join(h1.OUT, 'k', SIZE), os.path.join(h1.OUT, 'raw', ALT).rstrip('/'))
 LOOPS = int(os.environ.get('LP_LOOPS', '4'))
 LIM, CUT = (int(os.environ.get('LP_LIMIT', '0')), int(os.environ.get('LP_CAP', '99999')))
 
@@ -11,7 +13,7 @@ def jobs():
     for j in os.environ['LP_JOBS'].split():
         a, _, s = j.partition(':')
         n, _, c = a.partition('@')
-        pt = os.path.join(SRC, 'big/ouro14', n + '.pt')
+        pt = os.path.join(SRC, 'big', SIZE, n + '.pt')
         if n != 'base' and (not os.path.exists(pt)):
             log(f'{n}: no adapter yet')
             continue
@@ -34,7 +36,7 @@ def questions():
 
 def export(pt, n, c):
     from safetensors.torch import save_file
-    d = os.path.join(h1.OUT, 'big', f'{n}_x{c:g}')
+    d = os.path.join(h1.OUT, 'big', f"{ALT and ALT + '-'}{n}_x{c:g}")
     os.makedirs(d, exist_ok=True)
     S = torch.load(pt, weights_only=False)[0]
     r, t, L = (S[0].shape[0], {}, len(S) // (2 * len(h1.NAMES)))

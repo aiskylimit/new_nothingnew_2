@@ -363,6 +363,9 @@ def main():
     os.makedirs(os.path.join(OUT, 'big', a.model), exist_ok=True)
     tok = AutoTokenizer.from_pretrained(MD)
     ex, E = data(tok, a.limit)
+    if a.model != 'ouro14' and os.path.isdir(os.path.join(BASE, 'models/ouro14')):
+        t2 = AutoTokenizer.from_pretrained(os.path.join(BASE, 'models/ouro14'))
+        assert t2.get_vocab() == tok.get_vocab() and t2.eos_token_id == tok.eos_token_id and all((tok(q)['input_ids'] == t2(q)['input_ids'] for q, _ in E['dev'][:200])), 'tokenizers differ'
     m = Core.load(MD, dtype=torch.bfloat16 if DEV != 'cpu' else torch.float32, device=DEV, n_loops=a.tl)
     m.requires_grad_(False)
     hold, ex = (ex, ex[:a.rows] if a.rows else ex)
