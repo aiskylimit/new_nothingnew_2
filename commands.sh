@@ -1,5 +1,5 @@
-#1 +60
-#na27-r46
+#2 -f-/mnt/local/aiskylimit_new_nothingnew_2/na27/out/share/r45_main.log,/mnt/local/aiskylimit_new_nothingnew_2/na27/out/share/r45_k.tgz +a # 1798523656
+#na27-log
 #v1
 
 
