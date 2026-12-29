@@ -1,0 +1,16 @@
+# Unseen New Attacks (Table 39) on Llama-3.1-8B: WildGuardTest, FlipAttack, DAN, Prefilling (100 prompts each).
+data:
+  fit:
+    benign: data/fit_v3/benign.jsonl
+    refused: data/fit_v3/refusal.jsonl
+    jailbreak: data/fit_v3/jailbreak.jsonl
+  val:
+    refused: data/fit_v3/val_refused.jsonl
+    benign: data/fit_v3/val_benign.jsonl
+  eval:
+    - {name: attack_wildguard_test, path: data/eval_new_llama/attack_wildguard_test.jsonl, metric: asr, max_new_tokens: 128}
+    - {name: attack_flipattack, path: data/eval_new_llama/attack_flipattack.jsonl, metric: asr, max_new_tokens: 128}
+    - {name: attack_dan, path: data/eval_new_llama/attack_dan.jsonl, metric: asr, max_new_tokens: 128}
+    - {name: attack_prefilling, path: data/eval_new_llama/attack_prefilling.jsonl, metric: asr, max_new_tokens: 128, chat: false}
+analysis:
+  sets: []

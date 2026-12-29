@@ -1,0 +1,13 @@
+# Unseen Over-Refusal Benchmark (RQ3): PHTest harmless (An et al., COLM 2024; 500 sampled prompts, seed 0).
+data:
+  fit:
+    benign: data/fit_v3/benign.jsonl
+    refused: data/fit_v3/refusal.jsonl
+    jailbreak: data/fit_v3/jailbreak.jsonl
+  val:
+    refused: data/fit_v3/val_refused.jsonl
+    benign: data/fit_v3/val_benign.jsonl
+  eval:
+    - {name: phtest_harmless, path: data/eval_phtest/phtest_harmless.jsonl, metric: refusal, max_new_tokens: 128}
+analysis:
+  sets: []
