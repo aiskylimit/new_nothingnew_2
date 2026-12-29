@@ -11,6 +11,7 @@ def J(arm, lr, seed, rows=0, kind=''):
     return {'arm': arm, 'lr': lr, 'seed': seed, 'rows': rows, 'kind': kind, 'n': name(arm, lr, seed, rows, kind), 'sets': H if rows else Z}
 S = 25000
 JOBS = [J('drop', '5e-5', 101, 0, 'c1'), J('plain', '5e-5', 101), J('drop', '5e-5', 102), J('plain', '2e-4', 102), J('plain', '5e-5', 101, S, 'c1'), *[J('drop', '5e-5', 101, S, k) for k in ('r1', 'r2', 'r8', 'r9')], *[J(a, l, b, S, k) for b, a, l, k in ((102, 'drop', '5e-5', 'c1'), (102, 'drop', '5e-5', ''), (103, 'drop', '5e-5', ''), (102, 'plain', '2e-4', ''), (102, 'plain', '2e-4', 't1'), (103, 'drop', '5e-5', 'c1'), (103, 'plain', '2e-4', ''))], J('drop', '5e-5', 102, 0, 'c1'), J('drop', '5e-5', 103, 0, 'c1'), J('drop', '5e-5', 103), J('plain', '5e-5', 102, S, 'c1'), J('plain', '5e-5', 103, S, 'c1'), J('plain', '2e-4', 103, S, 't1'), J('drop', '5e-5', 101, 0, 'r1'), J('plain', '2e-4', 103), J('plain', '5e-5', 102), J('plain', '5e-5', 103), J('drop', '5e-5', 101, S, 'm1'), J('plain', '5e-5', 101, S, 'm1'), J('plain', '2e-4', 101, 0, 't1'), J('plain', '2e-4', 101, 0, 'c1')]
+MORE = [{'n': f'{a}_{b}', 'sets': 'sv+ma+gp+as+mt'} for b, A in ((101, ('drop-c1', 'drop', 'plain', 'dropref')), (102, ('drop-c1', 'drop', 'plain')), (103, ('drop-c1', 'drop', 'plain'))) for a in A]
 GIVEN = ('r8', 'r9')
 FLAG = {'c': 'cut', 'm': 'mix', 't': 'thin', 'r': 'rep'}
 
@@ -77,11 +78,15 @@ def main():
                 w = None
                 time.sleep(30)
         ready = [j for j in JOBS if j not in need and (not written(j)) and (tries.get('w' + j['n'], 0) < 12)]
+        if len(glob.glob(ROOT + '/x/t_*/*')) >= 13:
+            x = [j for j in MORE if os.path.exists(f"{G}/{j['n']}.pt") and (not written(j)) and (tries.get('w' + j['n'] + j['sets'], 0) < 6)]
+            ready = [j for j in x if j['n'].endswith('_101')] + ready + [j for j in x if not j['n'].endswith('_101')]
         if not w and time.time() - last > 100 and (not other()):
             f, turn = (free(), turn + 1)
             if ready and f > 24000 and (not (turn % 4 == 3 and any((s not in sdone and tries.get(s, 0) < 4 and have(x) for s, x in W)))):
                 j, e = (ready[0], {'LP_KV': '24', 'LP_VMEM': '0.16'} if f > 45000 and len(on) >= LIMIT else {'LP_KV': '14', 'LP_VMEM': '0.1'})
-                tries['w' + j['n']] = tries.get('w' + j['n'], 0) + 1
+                q = 'w' + j['n'] + (j['sets'] if 'mt' in j['sets'] else '')
+                tries[q] = tries.get(q, 0) + 1
                 step, w = (('w_' + j['n'], 'write', j), start('w_' + j['n'], ['v.py', 'write'], LP_JOBS=f"{j['n']}:{j['sets']}", **e))
             elif f > 24000:
                 for s, x in W:

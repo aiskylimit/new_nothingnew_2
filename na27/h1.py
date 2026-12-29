@@ -10,7 +10,7 @@ DEV = os.environ.get('LP_DEV', 'cuda')
 FUSE, KV_GB, GROW = (int(os.environ.get('LP_FUSE', '2')), float(os.environ.get('LP_KV', '45')), 256)
 HEAD = 'Below is an instruction that describes a task. Write a response that appropriately completes the request.\n\n### Instruction:\n{q}\n\n### Response:'
 STOPS = ('Question', 'USER', 'ASSISTANT', 'Instruction', 'Response')
-CAP = {'gsm': 512, 'dev': 512, 'm500': 2048, 'mdev': 2048}
+CAP = {'gsm': 512, 'dev': 512, 'm500': 2048, 'mdev': 2048, 'mt': 2048, 'gp': 512, 'sv': 512, 'as': 512, 'ma': 512}
 NAMES = ('q_proj', 'k_proj', 'v_proj', 'o_proj', 'gate_proj', 'up_proj', 'down_proj')
 log = lambda s: print(time.strftime('%H:%M:%S ', time.gmtime()) + s, flush=True)
 
@@ -283,6 +283,31 @@ def off(m, ctx, P, R, k=48):
             n, bad = (n + len(y), bad + int((L.max(-1).values - L.gather(1, torch.tensor(y, device=DEV)[:, None])[:, 0] > 0.5).sum()))
     return (bad, n)
 
+def number(a):
+    m = re.fullmatch('\\s*(-?[\\d,]*\\.?\\d+)\\.?\\s*(\\([^)]*\\))?\\s*', str(a))
+    return m and m.group(1).replace(',', '')
+
+def more(X, E):
+    import pandas as pd
+    has = lambda *D: all((glob.glob(os.path.join(BASE, 'x', d, '*')) for d in D))
+    rd = lambda d: json.load(open(X(d), encoding='utf-8'))
+    R, T = ({}, ('t_alg', 't_cou', 't_geo', 't_int', 't_num', 't_prealg', 't_precal'))
+    if has(*T):
+        old = {' '.join(q.split()) for s in ('m500', 'mdev') for q, _ in E[s]}
+        W = [(r['problem'], r['solution']) for d in T for r in pd.read_parquet(X(d)).to_dict('records')]
+        R['mt'] = sorted((r for r in W if ' '.join(r[0].split()) not in old and '\\boxed' in r[1]), key=lambda r: h('mt', r[0]))
+    if has('t_gp'):
+        R['gp'] = [(r['question'], number(r['answer'])) for r in map(json.loads, open(X('t_gp'), encoding='utf-8'))]
+    if has('t_sv1', 't_sv2'):
+        R['sv'] = [(r['Body'].strip().rstrip('.') + '. ' + r['Question'].strip(), number(r['Answer'])) for d in ('t_sv1', 't_sv2') for r in rd(d)]
+    if has('t_as'):
+        R['as'] = [(r['body'].strip() + ' ' + r['question'].strip(), number(r['answer'])) for r in pd.read_parquet(X('t_as')).to_dict('records')]
+    if has('t_ma1', 't_ma2'):
+        R['ma'] = [(r['question'].strip(), number(r['final_ans'])) for d in ('t_ma1', 't_ma2') for r in rd(d)]
+    for s in R:
+        R[s] = list({' '.join(q.split()): (q, a) for q, a in R[s] if a}.values())[:1500 if s == 'mt' else None]
+    return R
+
 def data(tok, limit):
     import pandas as pd
     X = lambda d: sorted(glob.glob(os.path.join(BASE, 'x', d, '*')))[0]
@@ -310,6 +335,7 @@ def data(tok, limit):
             M += [(r['problem'], r['solution']) for r in pd.read_parquet(X(d)).to_dict('records')]
     test = {q.strip() for q, _ in E['m500']}
     E['mdev'] = sorted((r for r in M if r[0].strip() not in test), key=lambda r: h('mdev', r[0]))[:1000]
+    E.update(more(X, {**E, 'mdev': M}))
     return (ex, {k: v[:limit] if limit else v for k, v in E.items()})
 
 def main():
