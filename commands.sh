@@ -1,4 +1,4 @@
-#1 +60
+#2 -f-/mnt/local/aiskylimit_new_nothingnew_2/unified-ie/log2/ +a
 #selot-01
 #v1
 
