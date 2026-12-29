@@ -1,5 +1,5 @@
-#1 +60
-#selot-01
+#2 -f-/mnt/local/aiskylimit_new_nothingnew_2/na27/out/share/r45_main.log,/mnt/local/aiskylimit_new_nothingnew_2/na27/out/share/r45_k.tgz,/mnt/local/aiskylimit_new_nothingnew_2/na27/out/share/r41_f_ref.log +a # 1798512535
+#na27-log
 #v1
 
 
