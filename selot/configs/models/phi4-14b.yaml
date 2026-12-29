@@ -1,0 +1,6 @@
+# microsoft/phi-4 (40 decoder layers). Path: models/<folder>; layers default to 30-70% of depth.
+model:
+  path: models/phi-4
+  tag: phi4-14b
+  dtype: bfloat16
+  num_layers: 40
