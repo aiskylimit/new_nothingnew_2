@@ -10,7 +10,7 @@ def name(arm, lr, seed, rows=0, kind=''):
 def J(arm, lr, seed, rows=0, kind=''):
     return {'arm': arm, 'lr': lr, 'seed': seed, 'rows': rows, 'kind': kind, 'n': name(arm, lr, seed, rows, kind), 'sets': H if rows else Z}
 S = 25000
-JOBS = [J('drop', '5e-5', 101, 0, 'c1'), J('plain', '5e-5', 101), J('drop', '5e-5', 102), J('plain', '2e-4', 102), J('plain', '5e-5', 101, S, 'c1'), J('drop', '5e-5', 101, S, 'r1'), J('drop', '5e-5', 101, S, 'r2'), J('drop', '5e-5', 101, S, 'r8'), J('drop', '5e-5', 101, S, 'r9'), *[J(a, l, b, S, k) for b in (102, 103) for a, l, k in (('drop', '5e-5', 'c1'), ('drop', '5e-5', ''), ('plain', '2e-4', ''), ('plain', '2e-4', 't1'))], J('drop', '5e-5', 102, 0, 'c1'), J('drop', '5e-5', 103), J('drop', '5e-5', 101, 0, 'r1'), J('drop', '5e-5', 103, 0, 'c1'), J('plain', '5e-5', 102), J('plain', '2e-4', 103), J('plain', '5e-5', 103), J('drop', '5e-5', 101, S, 'm1'), J('plain', '5e-5', 101, S, 'm1'), J('plain', '2e-4', 101, 0, 't1'), J('plain', '2e-4', 101, 0, 'c1')]
+JOBS = [J('drop', '5e-5', 101, 0, 'c1'), J('plain', '5e-5', 101), J('drop', '5e-5', 102), J('plain', '2e-4', 102), J('plain', '5e-5', 101, S, 'c1'), J('drop', '5e-5', 101, S, 'r1'), J('drop', '5e-5', 101, S, 'r2'), J('drop', '5e-5', 101, S, 'r8'), J('drop', '5e-5', 101, S, 'r9'), *[J(a, l, b, S, k) for b in (102, 103) for a, l, k in (('drop', '5e-5', 'c1'), ('drop', '5e-5', ''), ('plain', '2e-4', ''), ('plain', '2e-4', 't1'))], J('plain', '5e-5', 102, S, 'c1'), J('plain', '5e-5', 103, S, 'c1'), J('drop', '5e-5', 102, 0, 'c1'), J('drop', '5e-5', 103), J('drop', '5e-5', 101, 0, 'r1'), J('drop', '5e-5', 103, 0, 'c1'), J('plain', '5e-5', 102), J('plain', '2e-4', 103), J('plain', '5e-5', 103), J('drop', '5e-5', 101, S, 'm1'), J('plain', '5e-5', 101, S, 'm1'), J('plain', '2e-4', 101, 0, 't1'), J('plain', '2e-4', 101, 0, 'c1')]
 GIVEN = ('r8', 'r9')
 FLAG = {'c': 'cut', 'm': 'mix', 't': 'thin', 'r': 'rep'}
 
@@ -49,8 +49,12 @@ def written(j):
 
 def main():
     T, tries, w, step, last, said = ({}, {}, None, None, 0.0, 0.0)
-    S = [(s, f'{x}|plain_{b},drop_{b}|base,plain_{b},drop_{b}') for b in (102, 103) for s, x in ((f'q{b}', 'm500'), (f'r{b}', 'mdev'))]
-    sdone = set()
+    one = lambda s, *n: ' '.join((f'{x}|{a}|{a}' for a in n for x in s.split('+')))
+    W = [(s, f'{x}|plain_{b},drop_{b}|base,plain_{b},drop_{b}') for b in (102, 103) for s, x in ((f'q{b}', 'm500'), (f'r{b}', 'mdev'))]
+    W += [('v1', one('mdev', 'drop-25000-r1_101', 'drop-25000-r2_101')), ('v2', one('mdev', 'drop-25000-r8_101', 'drop-25000-r9_101')), ('v3', one('mdev', 'drop-25000_102', 'drop-25000_103')), ('v4', one('m500+mdev', 'dropref_101')), ('v5', one('m500+mdev', 'drop-r1_101'))]
+    RAW = [O + '/raw', ROOT + '/out/r41/raw']
+    have = lambda x: all((any((os.path.exists(f"{d}/{b}_{t.split('|')[0]}_4.json") for d in RAW)) for t in x.split() for b in t.split('|')[1].split(',')))
+    sdone, turn = (set(), 0)
     while True:
         for n, p in list(T.items()):
             if p.poll() is not None:
@@ -74,19 +78,18 @@ def main():
                 time.sleep(30)
         ready = [j for j in JOBS if j not in need and (not written(j)) and (tries.get('w' + j['n'], 0) < 12)]
         if not w and time.time() - last > 100 and (not other()):
-            f = free()
-            if ready and f > 24000:
+            f, turn = (free(), turn + 1)
+            if ready and f > 24000 and (not (turn % 4 == 3 and any((s not in sdone and tries.get(s, 0) < 4 and have(x) for s, x in W)))):
                 j, e = (ready[0], {'LP_KV': '24', 'LP_VMEM': '0.16'} if f > 45000 and len(on) >= LIMIT else {'LP_KV': '14', 'LP_VMEM': '0.1'})
                 tries['w' + j['n']] = tries.get('w' + j['n'], 0) + 1
                 step, w = (('w_' + j['n'], 'write', j), start('w_' + j['n'], ['v.py', 'write'], LP_JOBS=f"{j['n']}:{j['sets']}", **e))
-            elif not ready and f > 24000:
-                for s, x in S:
-                    b, g = (s[1:], x.split('|')[0])
-                    if s not in sdone and tries.get(s, 0) < 4 and all((os.path.exists(f'{O}/raw/{a}_{b}_{g}_4.json') for a in ('plain', 'drop'))):
+            elif f > 24000:
+                for s, x in W:
+                    if s not in sdone and tries.get(s, 0) < 4 and have(x):
                         tries[s] = tries.get(s, 0) + 1
-                        step, w = ((s, 'swap', None), start(s, ['q.py'], LP_SWAP=x, LP_RAW=O + '/raw', LP_KV='14', LP_VMEM='0.1'))
+                        step, w = ((s, 'swap', None), start(s, ['q.py'], LP_SWAP=x, LP_RAW=':'.join((d for d in RAW if os.path.isdir(d))), LP_KV='14', LP_VMEM='0.1'))
                         break
-        if not need and (not ready) and (not w) and (not T) and (len(sdone) == len(S)):
+        if not need and (not ready) and (not w) and (not T) and (len(sdone) == len(W)):
             break
         if not w and (not T) and (not on) and (not ready) and (not todo) and (not other()):
             log('nothing left that can run')
