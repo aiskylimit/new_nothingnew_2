@@ -1,13 +1,4 @@
-#d
-#models
---hf microsoft/phi-4 /mnt/local/@PROJECT@/selot/models/phi-4
-#datasets
---url https://huggingface.co/datasets/AmazonScience/FalseReject/resolve/main/train.jsonl /mnt/local/@PROJECT@/selot/raw_src/AmazonScience__FalseReject
---url https://raw.githubusercontent.com/IBM/activation-steering/main/docs/demo-data/behavior_refusal.json /mnt/local/@PROJECT@/selot/raw_src/IBM__activation-steering
---hf-dataset TrustAIRLab/in-the-wild-jailbreak-prompts /mnt/local/@PROJECT@/selot/raw_src/TrustAIRLab__in-the-wild-jailbreak-prompts
-
-
-#datasets
+#1 +60
 #selot-01
 #v1
 
