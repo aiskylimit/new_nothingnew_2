@@ -1,5 +1,5 @@
-#2 -f-/mnt/local/aiskylimit_new_nothingnew_2/na27/out/share/r45_main.log,/mnt/local/aiskylimit_new_nothingnew_2/na27/out/share/r45_k.tgz,/mnt/local/aiskylimit_new_nothingnew_2/na27/out/share/r41_f_ref.log +a # 1798512535
-#na27-log
+#1 +60
+#na27-r45e
 #v1
 
 
@@ -20,8 +20,8 @@ export NCCL_DEBUG=WARN
 
 # CUDA_VISIBLE_DEVICES=0,1,2,3,4,5,6,7 python ./talas_vlm_embed/multi_gpu_v2.py
 
-cd ./selot
-bash project_commands_gpu01.sh
+# cd ./selot
+# bash project_commands_gpu01.sh
 # bash ./project_commands.sh
 
 # cd ./unified-ie
@@ -43,5 +43,5 @@ bash project_commands_gpu01.sh
 # cd ./grit
 # bash ./project_commands.sh
 
-# cd ./na27
-# bash ./project_commands.sh
+cd ./na27
+bash ./project_commands.sh
