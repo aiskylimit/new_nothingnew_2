@@ -1,10 +1,11 @@
-#2 -f-/mnt/local/aiskylimit_new_nothingnew_2/na27/out/share/r45_main.log,/mnt/local/aiskylimit_new_nothingnew_2/na27/out/share/r45_k3.tgz,/mnt/local/aiskylimit_new_nothingnew_2/na27/out/share/r45_k4.tgz,/mnt/local/aiskylimit_new_nothingnew_2/na27/out/share/r45_k2.tgz,/mnt/local/aiskylimit_new_nothingnew_2/na27/out/share/r45_f_L-droplr0.0001_101.log +a # 1798606216
-#na27-log
+#1 +120
+#arot
 #v2
 
 
 
 # sleep 15
+kill -9 802700 804149 804207
 nvidia-smi
 
 #2 -f-/mnt/local/aiskylimit_new_nothingnew_2/OS_VDKL/results/ +a
@@ -40,8 +41,8 @@ export NCCL_DEBUG=WARN
 # cd ./adfp
 # bash ./project_commands.sh
 
-# cd ./arot
-# bash ./project_commands.sh
+cd ./arot
+bash ./project_commands.sh
 
 # cd ./na27
 # bash ./project_commands.sh
