@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# AROT: so 4 phuong phap SFT train tiep, DiSPaT, AROT (cua thay, da sua), OT self-play tren SmolLM-360M, 11 bo du lieu, seed 42 43 44. Offline hoan toan.
+# AROT: so 4 phuong phap SFT train tiep, DiSPaT, AROT (cua thay, da sua), OT self-play tren SmolLM-360M, 11 bo du lieu, seed 42. Offline hoan toan.
 #   bash project_commands.sh                chuan bi du lieu -> kiem tra -> chay thu -> chay that ca 4 phuong phap -> bao cao
 #   bash project_commands_{sft,dispat,arot,otsp}.sh      chi mot phuong phap
 #   bash project_commands.sh analyze|report                   phan tich / viet lai bao cao voi nhung gi dang co
@@ -20,7 +20,7 @@ ROOT="$PWD"
 : "${SHARE_IDLE_GPU:=1}"            # 1: phuong phap het viec thi giup phuong phap khac
 : "${MIN_FREE_MB:=80000}"           # GPU con trong it hon muc nay thi khong chay (tranh dung cho nguoi khac)
 : "${DATASETS:=table1}"             # table1 = du 11 bo; small = bo fakejob; hoac ten: vifd ecoli lymphography ...
-: "${SEEDS:=42 43 44}"
+: "${SEEDS:=42}"                    # them seed: "42 43 44"; ket qua da co duoc giu nguyen
 : "${METHODS:=sft_cont dispat arot otsp}"
 : "${ABLATION_DATASETS:=vifd ecoli}" # chay them arot_flat, arot_orig, otsp_flat o seed dau
 : "${AROT_BETA:=0.5}"
