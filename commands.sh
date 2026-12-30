@@ -1,4 +1,9 @@
-#1 +60
+#d
+#models
+--hf HuggingFaceTB/SmolLM-360M /mnt/local/@PROJECT@/arot/models/SmolLM-360M
+#datasets
+--hf-dataset victor/real-or-fake-fake-jobposting-prediction /mnt/local/@PROJECT@/arot/raw/fakejob
+
 #na27-r51
 #v2
 
