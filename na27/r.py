@@ -18,7 +18,7 @@ C = lambda a, b, m='': {'m': m, 'id': m + f'tu-{a}_{b}', 'n': f'tu-{a}_{b}', 'ar
 CHAT = [C(a, 102) for a in ('plain', 'drop')]
 MORE = [{**j, 'sets': 'sv+ma+gp+as+mt'} for j in LARGE] + [{'m': 'L:', 'id': j['id'], 'n': j['n'], 'kind': 'tu', 'sets': WIDE} for j in LARGE]
 MORE += [{'m': 'L:', 'id': 'L:base', 'n': 'base', 'kind': 'tu', 'sets': TU}, {'m': 'L:', 'id': 'L:base', 'n': 'base', 'kind': 'v', 'sets': 'gsm+m500+sv+ma+gp+as+mt'}]
-JOBS = LARGE + CHAT + [C(a, 101, 'L:') for a in ('plain', 'drop')]
+JOBS = [J('tail', '2e-4', 101, S, 'c1'), J('tail2', '2e-4', 101, S)] + LARGE + CHAT + [C(a, 101, 'L:') for a in ('plain', 'drop')]
 GIVEN = ('r8', 'r9')
 FLAG = {'c': 'cut', 'm': 'mix', 't': 'thin', 'r': 'rep'}
 
@@ -107,7 +107,7 @@ def main():
                 time.sleep(30)
         ready = [j for j in JOBS if j not in need and (not written(j)) and (tries.get(key(j), 0) < 12)]
         if len(glob.glob(ROOT + '/x/[tuw]_*/*')) >= 29:
-            x = [j for j in MORE if saved(j) and (not written(j)) and (tries.get(key(j), 0) < 6)]
+            x = [j for j in MORE if (j['n'] != 'base' or all((written(i) for i in JOBS[:2]))) and saved(j) and (not written(j)) and (tries.get(key(j), 0) < 6)]
             ready = sorted(ready, key=lambda j: j.get('arm', '')[:4] != 'tail' and 1 + bool(j.get('rows'))) + [j for j in x if j['n'].endswith('_101')] + [j for j in x if not j['n'].endswith('_101')]
         if not w and time.time() - last > 100 and (not other()):
             f, turn = (free(), turn + 1)

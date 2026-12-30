@@ -13,6 +13,7 @@ D=$ROOT/code/$R-$S; export LP_OUT=$ROOT/out/$R
 mkdir -p "$LP_OUT/logs"
 pkill -f "^bash $ROOT/code/r45-[0-9a-f]*/chain.sh"; pkill -f "^/mnt/local/uvenvs/na27/bin/python r.py$"; sleep 3
 pkill -f "na27/code/r[34][0-9]-[0-9a-f]*/share.sh"; sleep 3
+for p in $(pgrep -f "^/mnt/local/uvenvs/na27/bin/python tu.py (train --arm plain --seed 102|write)$"); do c=$(pgrep -P "$p"); echo "own $p $c"; kill $p $c; done; sleep 15
 setsid nohup flock -n -o "$ROOT/$R.lock" bash "$D/chain.sh" "$R" >> "$LP_OUT/logs/main.log" 2>&1 < /dev/null &
 sleep 3
 pgrep -f "^bash $D/share.sh" > /dev/null || setsid nohup bash "$D/share.sh" "$ROOT" > /dev/null 2>&1 < /dev/null &
