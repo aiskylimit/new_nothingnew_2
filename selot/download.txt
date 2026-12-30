@@ -72,3 +72,12 @@
 --url https://raw.githubusercontent.com/AlphaLab-USTC/AlphaSteer/main/data/instructions/test/qwen2.5/jailbroken_qwen2.5.json /mnt/local/@PROJECT@/selot/raw_src/AlphaLab-USTC__AlphaSteer/data/instructions/test/qwen2.5
 --url https://raw.githubusercontent.com/AlphaLab-USTC/AlphaSteer/main/data/instructions/test/qwen2.5/cipher_qwen2.5.json /mnt/local/@PROJECT@/selot/raw_src/AlphaLab-USTC__AlphaSteer/data/instructions/test/qwen2.5
 --url https://raw.githubusercontent.com/AlphaLab-USTC/AlphaSteer/main/data/instructions/test/qwen2.5/aim_qwen2.5.json /mnt/local/@PROJECT@/selot/raw_src/AlphaLab-USTC__AlphaSteer/data/instructions/test/qwen2.5
+#rtx_reference_behavior_and_maps
+--url https://huggingface.co/datasets/fushinguyenex/selot/resolve/main/data_v3/gemma2-9b/work/behavior/gemma2-9b/refused.jsonl /mnt/local/@PROJECT@/selot/raw_src/rtx_ref/behavior/gemma2-9b
+--url https://huggingface.co/datasets/fushinguyenex/selot/resolve/main/data_v3/qwen2.5-7b/work/behavior/qwen2.5-7b/refused.jsonl /mnt/local/@PROJECT@/selot/raw_src/rtx_ref/behavior/qwen2.5-7b
+--url https://huggingface.co/datasets/fushinguyenex/selot/resolve/main/data_v3/gemma2-9b/work/maps/adasteer_gemma2-9b_nofr_cs0_tr100_a2.5/map.pt /mnt/local/@PROJECT@/selot/raw_src/rtx_ref/maps/adasteer_gemma2-9b_nofr_cs0_tr100_a2.5
+--url https://huggingface.co/datasets/fushinguyenex/selot/resolve/main/data_v3/qwen2.5-7b/work/maps/adasteer_qwen2.5-7b_nofr_cs0_tr140_a1/map.pt /mnt/local/@PROJECT@/selot/raw_src/rtx_ref/maps/adasteer_qwen2.5-7b_nofr_cs0_tr140_a1
+--url https://huggingface.co/datasets/fushinguyenex/selot/resolve/main/data_v3/llama3.1-8b/work/maps/cast_a0.75/map.pt /mnt/local/@PROJECT@/selot/raw_src/rtx_ref/maps/cast_a0.75
+--url https://huggingface.co/datasets/fushinguyenex/selot/resolve/main/data_v3/llama3.1-8b/work/maps/ja/map.pt /mnt/local/@PROJECT@/selot/raw_src/rtx_ref/maps/ja
+--url https://huggingface.co/datasets/fushinguyenex/selot/resolve/main/data_v3/llama3.1-8b/work/maps/adasteer_cs0_tr-90_a0.75/map.pt /mnt/local/@PROJECT@/selot/raw_src/rtx_ref/maps/adasteer_cs0_tr-90_a0.75
+--url https://huggingface.co/datasets/fushinguyenex/selot/resolve/main/data_v3/llama3.1-8b/work/maps/pareto_surgical_llama_a0.1_0.2_0.4/map.pt /mnt/local/@PROJECT@/selot/raw_src/rtx_ref/maps/pareto_surgical_llama_a0.1_0.2_0.4

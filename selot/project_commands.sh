@@ -119,7 +119,7 @@ GPU_IDS="${GPU_ONE}" STAGES="label,extract,fit" \
 
 CUDA_VISIBLE_DEVICES="${GPU_ONE}" python scripts/measure_cost_b200.py \
   --model "${MODELS_DIR}/Llama-3.1-8B-Instruct" \
-  --ref-maps "${ROOT}/b200_rtx_ref/maps" \
+  --ref-maps "${RAW_SRC}/rtx_ref/maps" \
   --selot-map "${WORK}/maps/selot5_llama_L12_k2_m64_tsplit_cost/map.pt" \
   --alphasteer-map "${WORK}/maps/alphasteer_llama_lr1.25_cost/map.pt" \
   --out "${OUT_PACK}/cost_llama3.1-8b.json"
@@ -130,7 +130,7 @@ CUDA_VISIBLE_DEVICES="${GPU_ONE}" python scripts/measure_cost_b200.py \
 echo ""
 echo ">>> [$(date '+%F %T')] STEP 2: Task 3 Case Study (Surgical Llama a=0.28, 30 IDs) <<<"
 CUDA_VISIBLE_DEVICES="${GPU_ONE}" python scripts/extract_surgical_30cases.py \
-  --ids "${ROOT}/b200_rtx_ref/case_study_llama_30ids.json" \
+  --ids "${ROOT}/scripts/case_study_llama_30ids.json" \
   --gen-dir "${WORK}/generations/pareto_surgical_llama_a0.25_0.28" \
   --model "${MODELS_DIR}/Llama-3.1-8B-Instruct" \
   --map "${WORK}/maps/pareto_surgical_llama_a0.25_0.28/map.pt" \
@@ -174,8 +174,8 @@ for name, fname in [("benign", "benign.jsonl"), ("refused", "refusal.jsonl"), ("
         r["weight"] = 1.0
     (dst / f"{name}.jsonl").write_text("".join(json.dumps(r, ensure_ascii=False) + "\n" for r in rows), encoding="utf-8")
 PY
-  cp "${ROOT}/b200_rtx_ref/behavior/${model}/refused.jsonl" "${wdir}/behavior/${model}/refused.jsonl"
-  cp "${ROOT}/b200_rtx_ref/maps/${run_id}/map.pt" "${wdir}/maps/${run_id}/map.pt"
+  cp "${RAW_SRC}/rtx_ref/behavior/${model}/refused.jsonl" "${wdir}/behavior/${model}/refused.jsonl"
+  cp "${RAW_SRC}/rtx_ref/maps/${run_id}/map.pt" "${wdir}/maps/${run_id}/map.pt"
 
   # 4a) Run shift FIRST (~2 min forward!) and verify exact hash immediately
   WORK="${wdir}" GPU_IDS="${GPU_ONE}" ALPACA=0 OVERREFUSAL=1 STAGES="shift" \
