@@ -1,4 +1,4 @@
-#i selot.txt seqqa.txt
+#i seqqa.txt
 #arot-log
 #v2
 
