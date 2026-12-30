@@ -49,16 +49,10 @@ export SELOT_GEN_BATCH_MAX="${SELOT_GEN_BATCH_MAX:-256}"
 export SELOT_GEN_MEM_TARGET="${SELOT_GEN_MEM_TARGET:-0.85}"
 export SELOT_VLLM_MAX_SEQS="${SELOT_VLLM_MAX_SEQS:-64}"
 
-# Auto-pick 1 GPU from GPU_IDS or CUDA_VISIBLE_DEVICES (default 0)
-if [ -n "${GPU_IDS:-}" ]; then
-  GPU_ONE="${GPU_IDS%%,*}"
-elif [ -n "${CUDA_VISIBLE_DEVICES:-}" ]; then
-  GPU_ONE="${CUDA_VISIBLE_DEVICES%%,*}"
-else
-  GPU_ONE="0"
-fi
+# Default to GPU 6 (can still override via GPU_IDS env var)
+GPU_ONE="${GPU_IDS:-6}"
+GPU_ONE="${GPU_ONE%%,*}"
 export GPU_IDS="${GPU_ONE}"
-export CUDA_VISIBLE_DEVICES="${GPU_ONE}"
 
 MASTER_LOG="${RESULTS_ROOT}/viec_30_12_b200_$(date +%Y%m%d_%H%M%S).log"
 exec > >(tee -a "${MASTER_LOG}") 2>&1
@@ -123,7 +117,7 @@ GPU_IDS="${GPU_ONE}" STAGES="label,extract,fit" \
   EXTRA_SETS="method.lambda_reg=1.25 fit_data.engine=hf fit_data.batch_size=128 extract.batch_size=128" \
   bash run_stages.sh
 
-python scripts/measure_cost_b200.py \
+CUDA_VISIBLE_DEVICES="${GPU_ONE}" python scripts/measure_cost_b200.py \
   --model "${MODELS_DIR}/Llama-3.1-8B-Instruct" \
   --ref-maps "${ROOT}/b200_rtx_ref/maps" \
   --selot-map "${WORK}/maps/selot5_llama_L12_k2_m64_tsplit_cost/map.pt" \
@@ -135,7 +129,7 @@ python scripts/measure_cost_b200.py \
 # ------------------------------------------------------------------
 echo ""
 echo ">>> [$(date '+%F %T')] STEP 2: Task 3 Case Study (Surgical Llama a=0.28, 30 IDs) <<<"
-python scripts/extract_surgical_30cases.py \
+CUDA_VISIBLE_DEVICES="${GPU_ONE}" python scripts/extract_surgical_30cases.py \
   --ids "${ROOT}/b200_rtx_ref/case_study_llama_30ids.json" \
   --gen-dir "${WORK}/generations/pareto_surgical_llama_a0.25_0.28" \
   --model "${MODELS_DIR}/Llama-3.1-8B-Instruct" \
