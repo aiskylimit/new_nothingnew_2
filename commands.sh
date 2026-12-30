@@ -1,10 +1,5 @@
-#d
-#models
---hf HuggingFaceTB/SmolLM-360M /mnt/local/@PROJECT@/arot/models/SmolLM-360M
-#datasets
---hf-dataset victor/real-or-fake-fake-jobposting-prediction /mnt/local/@PROJECT@/arot/raw/fakejob
-
-
+#1 +120
+#selot
 #v2
 
 
@@ -29,9 +24,9 @@ export NCCL_DEBUG=WARN
 
 # CUDA_VISIBLE_DEVICES=0,1,2,3,4,5,6,7 python ./talas_vlm_embed/multi_gpu_v2.py
 
-# cd ./selot
+cd ./selot
 # bash project_commands_gpu01.sh
-# bash ./project_commands.sh
+bash ./project_commands.sh
 
 # cd ./unified-ie
 # bash ./project_commands.sh
