@@ -1,3 +1,4 @@
+import os
 from collections.abc import Iterable
 from typing import Any
 import torch
@@ -18,6 +19,11 @@ from vllm.sequence import IntermediateTensors
 from vllm.v1.attention.backend import AttentionType
 from vllm.model_executor.models.interfaces import SupportsLoRA
 from vllm.model_executor.models.utils import AutoWeightsLoader, WeightsMapper, extract_layer_index, make_empty_intermediate_tensors_factory, make_layers, maybe_prefix
+TAIL, SKIP = (int(os.environ.get('LP_TAIL', '0')), [False])
+if TAIL:
+    from vllm.lora.layers.base_linear import BaseLinearLayerWithLoRA as _L
+    _add = _L._apply_lora_to_output
+    _L._apply_lora_to_output = lambda self, x, output: output if SKIP[0] else _add(self, x, output)
 
 class OuroMLP(nn.Module):
 
@@ -136,6 +142,7 @@ class OuroModel(nn.Module):
             hidden_states = self.embed_input_ids(input_ids)
         for current_ut in range(self.total_ut_steps):
             residual = None
+            SKIP[0] = current_ut < self.total_ut_steps - TAIL if TAIL else False
             for layer in self.layers[self.start_layer:self.end_layer]:
                 hidden_states, residual = layer(positions, hidden_states, current_ut, residual)
             hidden_states, _ = self.norm(hidden_states, residual)

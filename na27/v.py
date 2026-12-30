@@ -6,6 +6,7 @@ from h1 import CAP, HEAD, STOPS, log
 SIZE = os.environ.get('LP_MODEL', 'ouro14')
 ALT = '' if SIZE == 'ouro14' else SIZE
 SRC, MD, K, RAW = (os.environ['LP_SRC'], os.path.join(h1.BASE, 'models', SIZE), os.path.join(h1.OUT, 'k', SIZE), os.path.join(h1.OUT, 'raw', ALT).rstrip('/'))
+TAIL = lambda n: int(n.startswith(('tail', 'tu-tail')))
 LOOPS = int(os.environ.get('LP_LOOPS', '4'))
 LIM, CUT = (int(os.environ.get('LP_LIMIT', '0')), int(os.environ.get('LP_CAP', '99999')))
 
@@ -56,6 +57,8 @@ def main_write():
     J = [j for j in jobs() if not os.path.exists(f'{K}/{j[4]}.jsonl') and (not os.path.exists(f'{RAW}/{j[4]}.json'))]
     if not J:
         return log('nothing to write')
+    assert len({TAIL(j[0]) for j in J}) == 1, 'one kind per engine'
+    os.environ['LP_TAIL'] = str(TAIL(J[0][0]))
     tok, E, P, stop = questions()
     ModelRegistry.register_model('OuroForCausalLM', 'ouro_m:OuroForCausalLM')
     ad = {}
@@ -85,6 +88,7 @@ def main_check():
     m.requires_grad_(False)
     zero, bad = ([torch.zeros_like(p) for p in par], [])
     for n, c, pt, s, f in J:
+        ctx['tail'] = TAIL(n)
         S = zero if n == 'base' else torch.load(pt, weights_only=False)[0]
         [p.copy_(x) for p, x in zip(par, S)]
         for x in m.modules():

@@ -117,6 +117,7 @@ def main_train():
     m = h1.Core.load(MD, dtype=torch.bfloat16 if DEV != 'cpu' else torch.float32, device=DEV, n_loops=4)
     m.requires_grad_(False)
     ctx, par = h1.add(m, a.seed)
+    ctx['tail'] = int(a.arm == 'tail')
     L, sec = train(m, ctx, par, ex, a.arm, a.lr, a.seed, a.steps or math.ceil(len(ex) / (GROUP * ACC)))
     info = {'loss': L, 'sec': sec, 'rows': len(ex), 'lr': a.lr, 'peak_gb': round(torch.cuda.max_memory_allocated() / 1000000000.0, 1) if DEV != 'cpu' else 0}
     log(f"tu-{a.arm}_{a.seed} peak {info['peak_gb']} GB, {sec}s")
@@ -208,6 +209,7 @@ def main_check():
     zero = [torch.zeros_like(p) for p in par]
     for n, c, pt, s, f in J:
         t0 = time.time()
+        ctx['tail'] = v.TAIL(n)
         [p.copy_(x) for p, x in zip(par, zero if n == 'base' else torch.load(pt, weights_only=False)[0])]
         R = choose(m, ctx, tok, E[s])
         with open(f'{v.K}/{f}.tmp', 'w') as g:

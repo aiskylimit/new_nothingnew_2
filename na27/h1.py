@@ -28,6 +28,8 @@ class Lora(nn.Module):
         nn.init.kaiming_uniform_(self.A, a=math.sqrt(5))
 
     def forward(self, x):
+        if self.ctx.get('skip'):
+            return self.base(x)
         d = F.linear(F.linear(x, self.A.to(x.dtype)), self.B.to(x.dtype)) * self.scale
         g = self.ctx.get('g')
         return self.base(x) + (d if g is None else d * g.to(d.dtype)[:, None, None])
@@ -46,9 +48,11 @@ def fwd(m, ids, ctx, gates=None):
     B, T = ids.shape
     x = m.embed_tokens(ids)
     cos, sin = m._cos_sin(torch.arange(T, device=ids.device)[None], x.dtype)
-    out = []
+    out, train = ([], torch.is_grad_enabled())
     for u in range(m.n_loops):
         ctx['g'] = None if gates is None else gates[u]
+        ctx['skip'] = bool(ctx.get('tail')) and u < m.n_loops - ctx['tail']
+        torch.set_grad_enabled(train and (not ctx['skip']))
         for l in m.layers:
             r = x
             y = l.input_layernorm(x)
@@ -60,7 +64,8 @@ def fwd(m, ids, ctx, gates=None):
             x = r + l.post_attention_layernorm_2(l.down_proj(F.silu(l.gate_proj(y)) * l.up_proj(y)))
         x = m.norm(x)
         out.append(x)
-    ctx['g'] = None
+    ctx['g'], ctx['skip'] = (None, False)
+    torch.set_grad_enabled(train)
     return out
 
 def encode(tok, q, a, cap=1024):
@@ -199,7 +204,7 @@ def train(m, ctx, par, ex, arm, lr, seed, steps, half=None, lam=1.0, micro=8, ac
         for q in opt.param_groups:
             q['lr'] = lr * f
         G = [[ex[order[(s * micro * acc + a * micro + j) % len(order)]] for j in range(micro)] for a in range(acc)]
-        M = [(torch.rand(m.n_loops, micro, generator=mg) >= p).float() / (1 - p) for _ in G] if arm != 'plain' else None
+        M = [(torch.rand(m.n_loops, micro, generator=mg) >= p).float() / (1 - p) for _ in G] if arm not in ('plain', 'tail') else None
         opt.zero_grad(set_to_none=True)
         for c in range(0, acc, FUSE):
             ids, w = pack(G[c:c + FUSE])
@@ -377,9 +382,10 @@ def main():
     if a.thin:
         ex = thin(tok, ex, a.thin, a.seed)
         log(f'left out of the loss: {sum((len(k) for _, _, k in ex))} of {sum((len(i) - b for i, b, _ in ex))} targets, {sum((not k for _, _, k in ex))} examples without any')
-    ctx, name, info = ({}, 'base' if a.arm == 'base' else f"{a.arm}{('' if a.lam == 1 else format(a.lam, 'g'))}{('' if a.lr == (0.0002 if a.arm == 'plain' else 5e-05) else 'lr' + format(a.lr, 'g'))}{('-' + str(a.rows) if a.rows else '')}{('' if a.tl == 4 else f'-L{a.tl}')}{(f'-t{a.thin}' if a.thin else '')}{(f'-c{a.cut}' if a.cut else '')}{(f'-m{a.mix}' if a.mix else '')}{(f'-r{a.rep}' if a.rep else '')}_{a.seed}", {'arm': a.arm, 'lr': a.lr, 'seed': a.seed, 'lam': a.lam, 'rows': a.rows})
+    ctx, name, info = ({}, 'base' if a.arm == 'base' else f"{a.arm}{('' if a.lam == 1 else format(a.lam, 'g'))}{('' if a.lr == (5e-05 if a.arm == 'drop' else 0.0002) else 'lr' + format(a.lr, 'g'))}{('-' + str(a.rows) if a.rows else '')}{('' if a.tl == 4 else f'-L{a.tl}')}{(f'-t{a.thin}' if a.thin else '')}{(f'-c{a.cut}' if a.cut else '')}{(f'-m{a.mix}' if a.mix else '')}{(f'-r{a.rep}' if a.rep else '')}_{a.seed}", {'arm': a.arm, 'lr': a.lr, 'seed': a.seed, 'lam': a.lam, 'rows': a.rows})
     if a.arm != 'base':
         ctx, par = add(m, a.seed)
+        ctx['tail'] = int(a.arm == 'tail')
         W = os.path.join(OUT, 'big', a.model, name + '.pt')
         if os.path.exists(W):
             S, info = torch.load(W, weights_only=False)
@@ -387,7 +393,7 @@ def main():
                 [p.copy_(s) for p, s in zip(par, S)]
         else:
             L, sec = train(m, ctx, par, ex, a.arm, a.lr, a.seed, math.ceil(len(ex) / 32), W[:-3] + '_half.pt', a.lam)
-            info = {**info, 'loss': L, 'sec': sec, 'peak_gb': round(torch.cuda.max_memory_allocated() / 1000000000.0, 1) if DEV != 'cpu' else 0, 'loops': a.tl, 'probe': probe(m, ctx, hold) if a.tl == 4 else None}
+            info = {**info, 'loss': L, 'sec': sec, 'peak_gb': round(torch.cuda.max_memory_allocated() / 1000000000.0, 1) if DEV != 'cpu' else 0, 'loops': a.tl, 'probe': probe(m, ctx, hold) if a.tl == 4 and a.arm != 'tail' else None}
             log(f"{name} {info['probe']} peak {info['peak_gb']} GB, {sec}s")
             torch.save(([p.detach().cpu() for p in par], info), W + '.tmp')
             os.replace(W + '.tmp', W)
@@ -397,6 +403,7 @@ def main():
         name += '_half'
     m.requires_grad_(False)
     stop = {tok.eos_token_id} | {i for t, i in tok.get_vocab().items() if any((s in tok.decode([i]) for s in STOPS))}
+    assert a.arm != 'tail' or not a.sets
     for c, d in ((c, int(d)) for c in a.scales.split(',') for d in a.loops.split(',')):
         for x in m.modules():
             if isinstance(x, Lora):

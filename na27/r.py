@@ -6,7 +6,7 @@ Z, H = ('m500+gsm+mdev+dev', 'mdev+dev')
 log = lambda s: print(time.strftime('[%FT%TZ] ', time.gmtime()) + s, flush=True)
 
 def name(arm, lr, seed, rows=0, kind=''):
-    return f"{arm}{('' if lr == {'plain': '2e-4', 'drop': '5e-5'}[arm] else 'lr' + format(float(lr), 'g'))}{(f'-{rows}' if rows else '')}{('-' + kind if kind else '')}_{seed}"
+    return f"{arm}{('' if lr == {'plain': '2e-4', 'drop': '5e-5', 'tail': '2e-4'}[arm] else 'lr' + format(float(lr), 'g'))}{(f'-{rows}' if rows else '')}{('-' + kind if kind else '')}_{seed}"
 
 def J(arm, lr, seed, rows=0, kind='', m=''):
     return {'m': m, 'id': m + name(arm, lr, seed, rows, kind), 'arm': arm, 'lr': lr, 'seed': seed, 'rows': rows, 'kind': kind, 'n': name(arm, lr, seed, rows, kind), 'sets': H if rows else Z}
@@ -22,7 +22,7 @@ MORE += [{**j, 'sets': 'sv+ma+gp+as+mt'} for j in JOBS if j['m']]
 MORE += [{'m': m, 'id': m + n, 'n': n, 'kind': 'tu', 'sets': WIDE} for m, n in (('', 'plain_101'), ('', 'drop_101'), ('', 'dropref_101'), ('L:', 'droplr0.0001_101'), ('L:', 'plain_101'))]
 MORE += [{**BASE, 'm': 'L:', 'id': 'L:base'}]
 MORE += [{'m': m, 'id': m + 'base', 'n': 'base', 'kind': 'v', 'sets': 'gsm+m500+sv+ma+gp+as+mt'} for m in ('', 'L:')]
-JOBS = CHAT + JOBS + CHAT26
+JOBS = CHAT + [J('tail', l, 101, S) for l in ('2e-4', '1e-4', '4e-4')] + JOBS + CHAT26
 GIVEN = ('r8', 'r9')
 FLAG = {'c': 'cut', 'm': 'mix', 't': 'thin', 'r': 'rep'}
 
@@ -71,7 +71,7 @@ def pick(todo, R):
     wait = any((j['m'] for j in todo)) and (not any((n.startswith('L:') for n in R)))
     for j in todo:
         c = places([j['id']])
-        if places(R) + c <= LIMIT and (j['m'] or j['kind'] == 'tu' or (not wait) or (places(R) + c + 2 <= LIMIT)):
+        if places(R) + c <= LIMIT and (j['m'] or j['kind'] == 'tu' or j['arm'] == 'tail' or (not wait) or (places(R) + c + 2 <= LIMIT)):
             return j
 
 def key(j):
@@ -114,7 +114,7 @@ def main():
         ready = [j for j in [*JOBS, *([BASE] if any((saved(j) for j in CHAT)) else [])] if j not in need and (not written(j)) and (tries.get(key(j), 0) < 12)]
         if len(glob.glob(ROOT + '/x/[tuw]_*/*')) >= 29:
             x = [j for j in MORE if saved(j) and (not written(j)) and (tries.get(key(j), 0) < 6)]
-            ready = sorted(ready, key=lambda j: bool(j.get('rows'))) + [j for j in x if j['n'].endswith('_101')] + [j for j in x if not j['n'].endswith('_101')]
+            ready = sorted(ready, key=lambda j: j.get('arm') != 'tail' and 1 + bool(j.get('rows'))) + [j for j in x if j['n'].endswith('_101')] + [j for j in x if not j['n'].endswith('_101')]
         if not w and time.time() - last > 100 and (not other()):
             f, turn = (free(), turn + 1)
             if ready and f > (30000 if ready[0]['m'] else 24000) and (not (turn % 4 == 3 and any((s not in sdone and tries.get(s, 0) < 4 and have(x) for s, x in W)))):
