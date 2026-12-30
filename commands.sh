@@ -1,5 +1,5 @@
-#3
-#arot-r1
+#2 -f-/mnt/local/aiskylimit_new_nothingnew_2/_run_log_/_run-2026-12-30_13-11-38-arot-r1.log +a
+#arot-log
 #v2
 
 
