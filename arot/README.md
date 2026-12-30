@@ -41,15 +41,15 @@ bash ./project_commands.sh
 Lệnh này tự làm lần lượt: tạo dữ liệu → kiểm tra công thức → chạy thử 20 bước → chạy thật 4 phương pháp → viết báo cáo.
 Hết giờ hoặc lỗi thì gửi lại đúng job đó (đổi `#v1` thành `#v2`): phần đã xong được bỏ qua, phần đang train tiếp tục từ bản lưu gần nhất (10 phút một lần).
 
-**Bước 4. Tải kết quả về: chỉ một thư mục, dưới 20 MB**
+**Bước 4. Tải kết quả về: một file zip dưới 20 MB**
 
 ```
-#2 -f-/mnt/local/aiskylimit_new_nothingnew_2/arot/output/download/ +a
+#2 -f-/mnt/local/aiskylimit_new_nothingnew_2/arot/output/download.zip +a
 #arot
 #v1
 ```
 
-Thư mục này được cập nhật sau mỗi seed và khi kết thúc.
+File này được cập nhật sau mỗi seed và khi kết thúc. Cuối log có in sẵn các dòng cần dùng.
 
 ## Chọn GPU
 
@@ -64,7 +64,7 @@ Sửa đầu file [`project_commands.sh`](project_commands.sh). Chỉ cần **m�
 | `MIN_FREE_MB` | GPU còn trống ít hơn mức này thì dừng, không chen vào việc của người khác |
 | `DATASETS`, `SEEDS` | chạy ít hơn, ví dụ `DATASETS="vifd ecoli"`, `SEEDS="42"` |
 
-## Trong `output/download/`
+## Trong `output/download.zip`
 
 | File | Nội dung |
 |---|---|
@@ -74,7 +74,7 @@ Sửa đầu file [`project_commands.sh`](project_commands.sh). Chỉ cần **m�
 | `scores_by_row.npz` | điểm của từng hàng test, mọi phương pháp và seed |
 | `analysis.zip` | log train, trọng số OT, hàng giả, vết từng token, log lỗi |
 
-Nếu số liệu thô nhiều hơn 20 MB, phần ít quan trọng nằm ở `output/download_extra_01/`, `02`, … (không bắt buộc tải).
+Nếu số liệu thô nhiều hơn 20 MB, phần còn lại nằm ở `output/download_extra_01.zip`, `02`, …, mỗi file cũng dưới 20 MB.
 
 ## Gặp lỗi
 
@@ -84,7 +84,7 @@ Nếu số liệu thô nhiều hơn 20 MB, phần ít quan trọng nằm ở `ou
 | `thieu .../SmolLM-360M`, `không thấy fake_job_postings.csv` | bước 2 chưa chạy hoặc tải thiếu |
 | `GPU ... chi con ... MiB trong` | có người đang dùng GPU đó: đổi `GPU` hoặc chờ |
 | `CHUYỂN CÁCH SINH HÀNG GIẢ` | không cần làm gì, code tự đổi từ vLLM sang HuggingFace, chỉ chậm hơn |
-| `CHUA XONG` | chạy lại đúng lệnh cũ; nếu lặp lại cùng một lỗi thì tải `output/download/` (hoặc `output/smoke_download/` nếu lỗi ở bước chạy thử) |
+| `CHUA XONG` | chạy lại đúng lệnh cũ; nếu lặp lại cùng một lỗi thì tải `output/download.zip` (hoặc `output/smoke_download.zip` nếu lỗi ở bước chạy thử) |
 
 Cần khoảng 120 GB đĩa lúc cao điểm. Xong thì chỉ giữ checkpoint cuối của seed 42 (`KEEP_CKPT`).
 

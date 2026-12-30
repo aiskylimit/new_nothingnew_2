@@ -57,12 +57,12 @@ D="$AROT_BASE/output/download"
 on_exit() {
   local rc=$?
   if [ $rc -eq 0 ]; then say "ALL DONE ($WHAT)"; else say "CHUA XONG ($WHAT, ma $rc). Chay lai dung lenh cu de tiep tuc."; fi
-  if [ -d "$D" ]; then
-    echo "Tai ve MOT thu muc nay (duoi 20 MB):"
-    echo "#2 -f-$D/ +a"
-    for d in "$D"_extra_*/; do [ -d "$d" ] && echo "  (khong bat buoc, so lieu tho them) #2 -f-$d +a"; done
-  elif [ -d "$AROT_BASE/output/smoke_download" ]; then
-    echo "Neu loi o buoc chay thu, tai ve: #2 -f-$AROT_BASE/output/smoke_download/ +a"
+  local z
+  if [ -f "$D.zip" ]; then
+    echo "Tai ve (moi file duoi 20 MB):"
+    for z in "$D.zip" "$D"_extra_*.zip; do [ -f "$z" ] && echo "#2 -f-$z +a"; done
+  elif [ -f "$AROT_BASE/output/smoke_download.zip" ]; then
+    echo "Neu loi o buoc chay thu, tai ve: #2 -f-$AROT_BASE/output/smoke_download.zip +a"
   fi
   sleep 1
 }
@@ -115,7 +115,7 @@ fi
 if [ "$(cat "$W/smoke.done" 2>/dev/null || true)" != "$KEY" ] && [ "${SKIP_SMOKE:-0}" != 1 ]; then
   say "[3/4] Chay thu ca quy trinh voi 20 buoc tren 4 bo"
   if [ "$(cat "$W/smoke.key" 2>/dev/null || true)" != "$KEY" ]; then
-    rm -rf "$W/smoke" "$AROT_BASE/output/smoke" "$AROT_BASE/output/smoke_download"
+    rm -rf "$W/smoke" "$AROT_BASE/output/smoke" "$AROT_BASE/output/smoke_download" "$AROT_BASE/output/smoke_download.zip"
     echo "$KEY" > "$W/smoke.key"
   fi
   GPU_SFT="$FIRST" GPU_DISPAT="$FIRST" GPU_AROT="$FIRST" GPU_OTSP="$FIRST" run "$PY" src/run.py --method all --smoke
