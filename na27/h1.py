@@ -204,7 +204,7 @@ def train(m, ctx, par, ex, arm, lr, seed, steps, half=None, lam=1.0, micro=8, ac
         for q in opt.param_groups:
             q['lr'] = lr * f
         G = [[ex[order[(s * micro * acc + a * micro + j) % len(order)]] for j in range(micro)] for a in range(acc)]
-        M = [(torch.rand(m.n_loops, micro, generator=mg) >= p).float() / (1 - p) for _ in G] if arm not in ('plain', 'tail') else None
+        M = [(torch.rand(m.n_loops, micro, generator=mg) >= p).float() / (1 - p) for _ in G] if arm not in ('plain', 'tail', 'tail2') else None
         opt.zero_grad(set_to_none=True)
         for c in range(0, acc, FUSE):
             ids, w = pack(G[c:c + FUSE])
@@ -385,7 +385,7 @@ def main():
     ctx, name, info = ({}, 'base' if a.arm == 'base' else f"{a.arm}{('' if a.lam == 1 else format(a.lam, 'g'))}{('' if a.lr == (5e-05 if a.arm == 'drop' else 0.0002) else 'lr' + format(a.lr, 'g'))}{('-' + str(a.rows) if a.rows else '')}{('' if a.tl == 4 else f'-L{a.tl}')}{(f'-t{a.thin}' if a.thin else '')}{(f'-c{a.cut}' if a.cut else '')}{(f'-m{a.mix}' if a.mix else '')}{(f'-r{a.rep}' if a.rep else '')}_{a.seed}", {'arm': a.arm, 'lr': a.lr, 'seed': a.seed, 'lam': a.lam, 'rows': a.rows})
     if a.arm != 'base':
         ctx, par = add(m, a.seed)
-        ctx['tail'] = int(a.arm == 'tail')
+        ctx['tail'] = {'tail': 1, 'tail2': 2}.get(a.arm, 0)
         W = os.path.join(OUT, 'big', a.model, name + '.pt')
         if os.path.exists(W):
             S, info = torch.load(W, weights_only=False)
@@ -393,7 +393,7 @@ def main():
                 [p.copy_(s) for p, s in zip(par, S)]
         else:
             L, sec = train(m, ctx, par, ex, a.arm, a.lr, a.seed, math.ceil(len(ex) / 32), W[:-3] + '_half.pt', a.lam)
-            info = {**info, 'loss': L, 'sec': sec, 'peak_gb': round(torch.cuda.max_memory_allocated() / 1000000000.0, 1) if DEV != 'cpu' else 0, 'loops': a.tl, 'probe': probe(m, ctx, hold) if a.tl == 4 and a.arm != 'tail' else None}
+            info = {**info, 'loss': L, 'sec': sec, 'peak_gb': round(torch.cuda.max_memory_allocated() / 1000000000.0, 1) if DEV != 'cpu' else 0, 'loops': a.tl, 'probe': probe(m, ctx, hold) if a.tl == 4 and a.arm[:4] != 'tail' else None}
             log(f"{name} {info['probe']} peak {info['peak_gb']} GB, {sec}s")
             torch.save(([p.detach().cpu() for p in par], info), W + '.tmp')
             os.replace(W + '.tmp', W)
@@ -403,7 +403,7 @@ def main():
         name += '_half'
     m.requires_grad_(False)
     stop = {tok.eos_token_id} | {i for t, i in tok.get_vocab().items() if any((s in tok.decode([i]) for s in STOPS))}
-    assert a.arm != 'tail' or not a.sets
+    assert a.arm[:4] != 'tail' or not a.sets
     for c, d in ((c, int(d)) for c in a.scales.split(',') for d in a.loops.split(',')):
         for x in m.modules():
             if isinstance(x, Lora):

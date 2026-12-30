@@ -6,23 +6,19 @@ Z, H = ('m500+gsm+mdev+dev', 'mdev+dev')
 log = lambda s: print(time.strftime('[%FT%TZ] ', time.gmtime()) + s, flush=True)
 
 def name(arm, lr, seed, rows=0, kind=''):
-    return f"{arm}{('' if lr == {'plain': '2e-4', 'drop': '5e-5', 'tail': '2e-4'}[arm] else 'lr' + format(float(lr), 'g'))}{(f'-{rows}' if rows else '')}{('-' + kind if kind else '')}_{seed}"
+    return f"{arm}{('' if lr == {'plain': '2e-4', 'drop': '5e-5', 'tail': '2e-4', 'tail2': '2e-4'}[arm] else 'lr' + format(float(lr), 'g'))}{(f'-{rows}' if rows else '')}{('-' + kind if kind else '')}_{seed}"
 
 def J(arm, lr, seed, rows=0, kind='', m=''):
     return {'m': m, 'id': m + name(arm, lr, seed, rows, kind), 'arm': arm, 'lr': lr, 'seed': seed, 'rows': rows, 'kind': kind, 'n': name(arm, lr, seed, rows, kind), 'sets': H if rows else Z}
 S = 25000
-JOBS = [J('drop', '5e-5', 101, 0, 'c1'), J('plain', '5e-5', 101), J('drop', '5e-5', 102), J('plain', '2e-4', 102), J('plain', '5e-5', 101, S, 'c1'), *[J('drop', '5e-5', 101, S, k) for k in ('r1', 'r2', 'r8', 'r9')], *[J(a, l, b, S, k) for b, a, l, k in ((102, 'drop', '5e-5', 'c1'), (102, 'drop', '5e-5', ''), (103, 'drop', '5e-5', ''), (102, 'plain', '2e-4', ''), (102, 'plain', '2e-4', 't1'), (103, 'drop', '5e-5', 'c1'), (103, 'plain', '2e-4', ''))], J('drop', '5e-5', 102, 0, 'c1'), J('drop', '5e-5', 103, 0, 'c1'), J('drop', '5e-5', 103), J('drop', '5e-5', 101, 0, 'r1'), *[J(a, l, 101, 0, '', 'L:') for a, l in (('drop', '1e-4'), ('plain', '2e-4'))]]
+LARGE = [J(a, l, 101, 0, '', 'L:') for a, l in (('drop', '1e-4'), ('plain', '2e-4'))]
 WIDE = 'mm+tq+arcc+arce+hs+wg+pi+cs+ob+bq'
 TU = 'he+mb+ife+' + WIDE
-CHAT = [{'m': '', 'id': f'tu-{a}_{b}', 'n': f'tu-{a}_{b}', 'arm': a, 'seed': b, 'kind': 'tu', 'sets': TU} for b in (101,) for a in ('plain', 'drop')]
-CHAT26 = [{**j, 'm': 'L:', 'id': 'L:' + j['id']} for j in CHAT]
-BASE = {'m': '', 'id': 'base', 'n': 'base', 'kind': 'tu', 'sets': TU}
-MORE = [{'m': '', 'id': f'{a}_{b}', 'n': f'{a}_{b}', 'sets': 'sv+ma+gp+as+mt'} for b, A in ((101, ('drop-c1', 'drop', 'plain', 'dropref')),) for a in A]
-MORE += [{**j, 'sets': 'sv+ma+gp+as+mt'} for j in JOBS if j['m']]
-MORE += [{'m': m, 'id': m + n, 'n': n, 'kind': 'tu', 'sets': WIDE} for m, n in (('', 'plain_101'), ('', 'drop_101'), ('', 'dropref_101'), ('L:', 'droplr0.0001_101'), ('L:', 'plain_101'))]
-MORE += [{**BASE, 'm': 'L:', 'id': 'L:base'}]
-MORE += [{'m': m, 'id': m + 'base', 'n': 'base', 'kind': 'v', 'sets': 'gsm+m500+sv+ma+gp+as+mt'} for m in ('', 'L:')]
-JOBS = CHAT + [J('tail', l, 101, S) for l in ('2e-4', '1e-4', '4e-4')] + JOBS + CHAT26
+C = lambda a, b, m='': {'m': m, 'id': m + f'tu-{a}_{b}', 'n': f'tu-{a}_{b}', 'arm': a, 'seed': b, 'kind': 'tu', 'sets': TU}
+CHAT = [C(a, 102) for a in ('plain', 'drop')]
+MORE = [{**j, 'sets': 'sv+ma+gp+as+mt'} for j in LARGE] + [{'m': 'L:', 'id': j['id'], 'n': j['n'], 'kind': 'tu', 'sets': WIDE} for j in LARGE]
+MORE += [{'m': 'L:', 'id': 'L:base', 'n': 'base', 'kind': 'tu', 'sets': TU}, {'m': 'L:', 'id': 'L:base', 'n': 'base', 'kind': 'v', 'sets': 'gsm+m500+sv+ma+gp+as+mt'}]
+JOBS = LARGE + CHAT + [C(a, 101, 'L:') for a in ('plain', 'drop')]
 GIVEN = ('r8', 'r9')
 FLAG = {'c': 'cut', 'm': 'mix', 't': 'thin', 'r': 'rep'}
 
@@ -71,7 +67,7 @@ def pick(todo, R):
     wait = any((j['m'] for j in todo)) and (not any((n.startswith('L:') for n in R)))
     for j in todo:
         c = places([j['id']])
-        if places(R) + c <= LIMIT and (j['m'] or j['kind'] == 'tu' or j['arm'] == 'tail' or (not wait) or (places(R) + c + 2 <= LIMIT)):
+        if places(R) + c <= LIMIT and (j['m'] or j['kind'] == 'tu' or j['arm'][:4] == 'tail' or (not wait) or (places(R) + c + 2 <= LIMIT)):
             return j
 
 def key(j):
@@ -82,9 +78,7 @@ def written(j):
 
 def main():
     T, tries, w, step, last, said = ({}, {}, None, None, 0.0, 0.0)
-    one = lambda s, *n: ' '.join((f'{x}|{a}|{a}' for a in n for x in s.split('+')))
-    W = [(s, f'{x}|plain_{b},drop_{b}|base,plain_{b},drop_{b}') for b in (102, 103) for s, x in ((f'q{b}', 'm500'), (f'r{b}', 'mdev'))]
-    W += [('v1', one('mdev', 'drop-25000-r1_101', 'drop-25000-r2_101')), ('v2', one('mdev', 'drop-25000-r8_101', 'drop-25000-r9_101')), ('v3', one('mdev', 'drop-25000_102', 'drop-25000_103')), ('v4', one('m500+mdev', 'dropref_101')), ('v5', one('m500+mdev', 'drop-r1_101'))]
+    W = []
     RAW = [O + '/raw', ROOT + '/out/r41/raw']
     have = lambda x: all((any((os.path.exists(f"{d}/{b}_{t.split('|')[0]}_4.json") for d in RAW)) for t in x.split() for b in t.split('|')[1].split(',')))
     sdone, turn = (set(), 0)
@@ -111,10 +105,10 @@ def main():
                     sdone.add(step[0])
                 w = None
                 time.sleep(30)
-        ready = [j for j in [*JOBS, *([BASE] if any((saved(j) for j in CHAT)) else [])] if j not in need and (not written(j)) and (tries.get(key(j), 0) < 12)]
+        ready = [j for j in JOBS if j not in need and (not written(j)) and (tries.get(key(j), 0) < 12)]
         if len(glob.glob(ROOT + '/x/[tuw]_*/*')) >= 29:
             x = [j for j in MORE if saved(j) and (not written(j)) and (tries.get(key(j), 0) < 6)]
-            ready = sorted(ready, key=lambda j: j.get('arm') != 'tail' and 1 + bool(j.get('rows'))) + [j for j in x if j['n'].endswith('_101')] + [j for j in x if not j['n'].endswith('_101')]
+            ready = sorted(ready, key=lambda j: j.get('arm', '')[:4] != 'tail' and 1 + bool(j.get('rows'))) + [j for j in x if j['n'].endswith('_101')] + [j for j in x if not j['n'].endswith('_101')]
         if not w and time.time() - last > 100 and (not other()):
             f, turn = (free(), turn + 1)
             if ready and f > (30000 if ready[0]['m'] else 24000) and (not (turn % 4 == 3 and any((s not in sdone and tries.get(s, 0) < 4 and have(x) for s, x in W)))):

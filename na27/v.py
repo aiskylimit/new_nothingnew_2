@@ -6,7 +6,7 @@ from h1 import CAP, HEAD, STOPS, log
 SIZE = os.environ.get('LP_MODEL', 'ouro14')
 ALT = '' if SIZE == 'ouro14' else SIZE
 SRC, MD, K, RAW = (os.environ['LP_SRC'], os.path.join(h1.BASE, 'models', SIZE), os.path.join(h1.OUT, 'k', SIZE), os.path.join(h1.OUT, 'raw', ALT).rstrip('/'))
-TAIL = lambda n: int(n.startswith(('tail', 'tu-tail')))
+TAIL = lambda n: 2 if n.startswith('tail2') else int(n.startswith(('tail', 'tu-tail')))
 LOOPS = int(os.environ.get('LP_LOOPS', '4'))
 LIM, CUT = (int(os.environ.get('LP_LIMIT', '0')), int(os.environ.get('LP_CAP', '99999')))
 
