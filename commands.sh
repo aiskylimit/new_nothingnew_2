@@ -1,11 +1,9 @@
-#1 +10
-#seqqa-log
+#1 +120
+#seqqa
 #v1
 
-source /mnt/local/uvenvs/seqqa/bin/activate
 
 # sleep 15
-# kill -9 810245 810350 811120 811139
 nvidia-smi
 
 #2 -f-/mnt/local/aiskylimit_new_nothingnew_2/OS_VDKL/results/ +a
@@ -22,8 +20,8 @@ export NCCL_DEBUG=WARN
 #cd ./na27
 #bash ./project_commands.sh
 
-#cd ./na27
-#bash ./project_commands.sh
+cd ./seqqa
+bash ./project_commands.sh
 
 # CUDA_VISIBLE_DEVICES=0,1,2,3,4,5,6,7 python ./talas_vlm_embed/multi_gpu_v2.py
 
