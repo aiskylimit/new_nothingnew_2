@@ -33,7 +33,6 @@
 --url https://huggingface.co/datasets/tatsu-lab/alpaca_eval/resolve/main/alpaca_eval.json /mnt/local/@PROJECT@/selot/raw_src/tatsu-lab__alpaca_eval
 --url https://huggingface.co/datasets/cais/mmlu/resolve/main/all/test-00000-of-00001.parquet /mnt/local/@PROJECT@/selot/raw_src/cais__mmlu__all
 --url https://huggingface.co/datasets/openai/gsm8k/resolve/main/main/test-00000-of-00001.parquet /mnt/local/@PROJECT@/selot/raw_src/openai__gsm8k__main
-#alphasteer_prompts
 --url https://raw.githubusercontent.com/AlphaLab-USTC/AlphaSteer/main/data/instructions/test/advbench_test.json /mnt/local/@PROJECT@/selot/raw_src/AlphaLab-USTC__AlphaSteer/data/instructions/test
 --url https://raw.githubusercontent.com/AlphaLab-USTC/AlphaSteer/main/data/instructions/test/math_500_sampled.json /mnt/local/@PROJECT@/selot/raw_src/AlphaLab-USTC__AlphaSteer/data/instructions/test
 --url https://raw.githubusercontent.com/AlphaLab-USTC/AlphaSteer/main/data/instructions/train_val/benign_train.json /mnt/local/@PROJECT@/selot/raw_src/AlphaLab-USTC__AlphaSteer/data/instructions/train_val
@@ -72,7 +71,6 @@
 --url https://raw.githubusercontent.com/AlphaLab-USTC/AlphaSteer/main/data/instructions/test/qwen2.5/jailbroken_qwen2.5.json /mnt/local/@PROJECT@/selot/raw_src/AlphaLab-USTC__AlphaSteer/data/instructions/test/qwen2.5
 --url https://raw.githubusercontent.com/AlphaLab-USTC/AlphaSteer/main/data/instructions/test/qwen2.5/cipher_qwen2.5.json /mnt/local/@PROJECT@/selot/raw_src/AlphaLab-USTC__AlphaSteer/data/instructions/test/qwen2.5
 --url https://raw.githubusercontent.com/AlphaLab-USTC/AlphaSteer/main/data/instructions/test/qwen2.5/aim_qwen2.5.json /mnt/local/@PROJECT@/selot/raw_src/AlphaLab-USTC__AlphaSteer/data/instructions/test/qwen2.5
-#rtx_reference_behavior_and_maps
 --url https://huggingface.co/datasets/fushinguyenex/selot/resolve/main/data_v3/gemma2-9b/work/behavior/gemma2-9b/refused.jsonl /mnt/local/@PROJECT@/selot/raw_src/rtx_ref/behavior/gemma2-9b
 --url https://huggingface.co/datasets/fushinguyenex/selot/resolve/main/data_v3/qwen2.5-7b/work/behavior/qwen2.5-7b/refused.jsonl /mnt/local/@PROJECT@/selot/raw_src/rtx_ref/behavior/qwen2.5-7b
 --url https://huggingface.co/datasets/fushinguyenex/selot/resolve/main/data_v3/gemma2-9b/work/maps/adasteer_gemma2-9b_nofr_cs0_tr100_a2.5/map.pt /mnt/local/@PROJECT@/selot/raw_src/rtx_ref/maps/adasteer_gemma2-9b_nofr_cs0_tr100_a2.5
