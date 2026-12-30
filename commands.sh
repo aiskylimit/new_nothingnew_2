@@ -1,5 +1,5 @@
-#3
-#arot-r1
+#2 -6 +a
+#arot-log
 #v1
 
 
