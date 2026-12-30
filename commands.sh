@@ -1,4 +1,9 @@
-#i arot.txt
+#d
+#models
+--hf HuggingFaceTB/SmolLM-360M /mnt/local/@PROJECT@/arot/models/SmolLM-360M
+#datasets
+--hf-dataset victor/real-or-fake-fake-jobposting-prediction /mnt/local/@PROJECT@/arot/raw/fakejob
+
 
 #v2
 
