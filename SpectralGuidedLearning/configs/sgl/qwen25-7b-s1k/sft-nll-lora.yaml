@@ -1,2 +1,0 @@
-defaults: [../tracks/qwen25-7b-s1k.yaml, ../methods/sft.yaml]
-name: sft-nll-lora
