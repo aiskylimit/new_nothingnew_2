@@ -1,8 +1,8 @@
-#i seqqa.txt
-#arot-log
+#1 +10
+#seqqa-log
 #v1
 
-
+source /mnt/local/uvenvs/VLM_Embed_Gvendi/bin/activate
 
 # sleep 15
 # kill -9 810245 810350 811120 811139
