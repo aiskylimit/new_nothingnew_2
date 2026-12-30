@@ -1,10 +1,10 @@
-#2 -6 +a
+#1 +10
 #arot-log
 #v1
 
 
 # sleep 15
-#nvidia-smi
+nvidia-smi
 
 #2 -f-/mnt/local/aiskylimit_new_nothingnew_2/_run_log_/_run-2026-12-30_13-11-38-arot-r1.log +a
 #2 -f-/mnt/local/aiskylimit_new_nothingnew_2/OS_VDKL/results/ +a
