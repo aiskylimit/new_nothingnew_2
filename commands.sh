@@ -1,9 +1,4 @@
-#d
-#models
---hf HuggingFaceTB/SmolLM-360M /mnt/local/@PROJECT@/arot/models/SmolLM-360M
-#datasets
---hf-dataset victor/real-or-fake-fake-jobposting-prediction /mnt/local/@PROJECT@/arot/raw/fakejob
-
+#1 +10
 
 #na27-r53
 #v2
@@ -12,7 +7,7 @@
 
 # sleep 15
 # kill -9 810245 810350 811120 811139
-#nvidia-smi
+nvidia-smi
 
 #2 -f-/mnt/local/aiskylimit_new_nothingnew_2/OS_VDKL/results/ +a
 #2 -f-/mnt/local/aiskylimit_new_nothingnew_2/VLM_Embed_Gvendi/MMEB-evaloutputs-json/ +a
@@ -53,8 +48,8 @@ bash ./project_commands.sh
 # cd ./adfp
 # bash ./project_commands.sh
 
-# cd ./arot
-# bash ./project_commands.sh
+#cd ./arot
+#bash ./project_commands.sh
 
 # cd ./na27
 # bash ./project_commands.sh
