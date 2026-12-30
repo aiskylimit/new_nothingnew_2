@@ -1,5 +1,5 @@
-#1 +120
-#selot
+#1 +60
+#na27-r53
 #v2
 
 
@@ -19,14 +19,17 @@ export TRANSFORMERS_OFFLINE=1
 export HF_DATASETS_OFFLINE=1
 export NCCL_DEBUG=WARN
 
+cd ./na27
+bash ./project_commands.sh
+
 #cd ./na27
 #bash ./project_commands.sh
 
 # CUDA_VISIBLE_DEVICES=0,1,2,3,4,5,6,7 python ./talas_vlm_embed/multi_gpu_v2.py
 
-cd ./selot
+# cd ./selot
 # bash project_commands_gpu01.sh
-bash ./project_commands.sh
+# bash ./project_commands.sh
 
 # cd ./unified-ie
 # bash ./project_commands.sh
