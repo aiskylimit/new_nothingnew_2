@@ -1,0 +1,11 @@
+/models/
+/data/
+/ckpt/
+/logs/
+/results/
+/done/
+/smoke/
+/.cache/
+/.hang/
+/.khoa
+__pycache__/
