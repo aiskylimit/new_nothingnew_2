@@ -1,5 +1,5 @@
-#1 +120
-#arot
+#1 +10
+#arot-log
 #v2
 
 
@@ -40,8 +40,8 @@ export NCCL_DEBUG=WARN
 # cd ./adfp
 # bash ./project_commands.sh
 
-cd ./arot
-bash ./project_commands.sh
+# cd ./arot
+# bash ./project_commands.sh
 
 # cd ./na27
 # bash ./project_commands.sh
