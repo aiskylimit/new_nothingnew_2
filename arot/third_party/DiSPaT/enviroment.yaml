@@ -1,0 +1,37 @@
+name: dispat
+channels:
+  - conda-forge
+  - defaults
+dependencies:
+  - python=3.10
+  - pip
+  - pip:
+    # Core (versions follow the original AnoLLM release, verified to run)
+    - numpy==1.26.4
+    - pandas==2.2.2
+    - scikit_learn==1.6.1
+    - scipy==1.13.1
+    - tqdm==4.66.4
+
+    # LLM training / inference
+    - transformers==4.48.2
+    - peft==0.11.1
+    - datasets==2.20.0
+    - accelerate
+    - safetensors
+    - sentencepiece
+    - tiktoken
+
+    # vLLM for DiSPaT synthetic-sample generation.
+    # Install torch matching your CUDA driver BEFORE vllm (see README), then vllm.
+    - vllm==0.5.4
+
+    # Experiment management
+    - wandb==0.17.4
+
+    # Dataset loading / preprocessing (lazily imported; optional for the main pipeline)
+    - ucimlrepo==0.0.7
+    - feature_engine==1.8.3
+    - gensim==4.3.3
+    # deepod, pyod: install with --no-deps AFTER torch to avoid stale torch constraint
+    # pip install deepod==0.4.1 pyod==1.0.0 tf-keras==2.16.0 --no-deps

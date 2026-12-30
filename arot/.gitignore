@@ -1,0 +1,7 @@
+/models/
+/raw/
+/work/
+/output/
+/tmp/
+/.cache/
+__pycache__/

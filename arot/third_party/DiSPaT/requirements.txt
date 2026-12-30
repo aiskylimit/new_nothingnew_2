@@ -1,0 +1,37 @@
+# Core dependencies (versions follow the original AnoLLM release, verified to run)
+numpy==1.26.4
+pandas==2.2.2
+scikit_learn==1.6.1
+scipy==1.13.1
+tqdm==4.66.4
+
+# LLM training / inference
+transformers==4.48.2
+peft==0.11.1
+datasets==2.20.0
+accelerate
+safetensors
+sentencepiece
+tiktoken
+
+# vLLM for DiSPaT synthetic-sample generation
+vllm==0.5.4
+outlines==0.0.46  # pin to vllm 0.5.4's range (>=0.0.43,<0.1)
+# Note: outlines 0.0.46 imports pyairports at load time. If your package index
+# only has the broken pyairports==0.0.1, DiSPaT/_compat.py injects a stub
+# automatically, so no manual fix is needed.
+
+# Experiment management
+wandb==0.17.4
+
+# Dataset loading / preprocessing
+ucimlrepo==0.0.7
+feature_engine==1.8.3
+gensim==4.3.3
+
+# adbench, deepod, pyod, and tf-keras declare a stale torch<1.13.1 constraint
+# that conflicts with vllm's torch==2.4.0 requirement. Install them separately:
+#
+#   pip install adbench==0.1.11 deepod==0.4.1 pyod==1.0.0 tf-keras==2.16.0 --no-deps
+#
+# (--no-deps bypasses the stale torch constraint; these packages work fine with torch 2.x)
