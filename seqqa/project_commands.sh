@@ -6,6 +6,7 @@ cd "$(dirname "${BASH_SOURCE[0]}")"
 TEN="seqqa"
 GPU_MOI_RUN=1
 GPU_TOI_DA=2        # 1 hoac 2
+GPU_CO_DINH="2 3"   # de "" thi tu do GPU trong
 RUN_MOI_GPU=2       # so run chay cung luc tren mot GPU; moi run dung toi da khoang 65 GB
 CAN_CO="models/Qwen3-4B-Base/config.json data/wikitext/train-00000-of-00001.parquet data/gsm8k/train-00000-of-00001.parquet data/compose-cl"
 # Xep theo muc quan trong: bi cat giua chung thi phan da xong van dung duoc
@@ -121,6 +122,27 @@ chon_gpu() {
   done
 }
 
+bo_nho() { nvidia-smi -i "$1" --query-gpu=memory.free --format=csv,noheader,nounits 2>/dev/null | tr -d ' ' | grep -E '^[0-9]+$' | head -1; }
+
+# GPU da chi dinh: cho toi CHO_PHUT phut de GPU nao cung con trong du mot run (71000 MiB), het gio thi chi dung GPU du cho
+doi_gpu() {
+  local muon="$*" han g mem du
+  han=$(( $(date +%s) + ${CHO_PHUT:-20} * 60 ))
+  while :; do
+    du=""
+    for g in $muon; do
+      mem=$(bo_nho "$g")
+      [ "${mem:-0}" -ge 71000 ] && du="${du:+$du }$g"
+    done
+    echo "GPU chi dinh: $muon | du bo nho: ${du:-khong co} | $(date '+%T')"
+    if [ "$du" = "$muon" ] || [ "$(date +%s)" -ge "$han" ]; then break; fi
+    ngu 60
+  done
+  echo "index,MiB,tai%:"; mau_gpu
+  GPUS=$du
+  [ -n "$du" ]
+}
+
 # Moi nhom GPU lay run ke tiep trong hang doi; mot run hong khong lam dung cac run khac
 tho() {
   local gpu=$1 r ma=0
@@ -174,9 +196,11 @@ for f in $CAN_CO; do [ -e "$f" ] || loi "thieu $f, xem download.txt"; done
 [ "$GPU_TOI_DA" -le 2 ] && [ "$GPU_MOI_RUN" -le "$GPU_TOI_DA" ] || loi "GPU_TOI_DA phai la 1 hoac 2"
 can=$(( con_lai * GPU_MOI_RUN ))
 [ "$can" -gt "$GPU_TOI_DA" ] && can=$GPU_TOI_DA
-GPUS="${GPUS:-}"
-if [ -z "$GPUS" ]; then
-  command -v nvidia-smi >/dev/null || loi "khong co nvidia-smi"
+GPUS="${GPUS-$GPU_CO_DINH}"
+command -v nvidia-smi >/dev/null || loi "khong co nvidia-smi"
+if [ -n "$GPUS" ]; then
+  doi_gpu $GPUS || loi "het ${CHO_PHUT:-20} phut ma GPU chi dinh van khong du bo nho trong"
+else
   chon_gpu "$can" || loi "het ${CHO_PHUT:-20} phut van khong du GPU trong"
 fi
 echo "DUNG GPU: $GPUS"
@@ -198,15 +222,15 @@ buoc chay_thu "$g1" python run.py --smoke --out "$OUT" || loi "chay thu hong het
 [ "$(ls "$OUT"/done/ok_* 2>/dev/null | wc -l)" -ge 9 ] || rm -f "$OUT/done/chay_thu"
 [ "$SMOKE" = 1 ] && exit 0
 
-# Moi GPU co RUN_MOI_GPU tho, bot di neu GPU it bo nho (moi run can khoang 70 GB)
+# Moi GPU co RUN_MOI_GPU tho, bot di neu GPU con it bo nho trong (moi run can khoang 70 GB)
 chay_hang() {
   local moi_gpu=$1 g i cho mem ma=0 p pids=""
   rm -rf "$OUT/.hang"; mkdir -p "$OUT/.hang"
   for g in $GPUS; do
-    mem=$(nvidia-smi -i "$g" --query-gpu=memory.total --format=csv,noheader,nounits | tr -dc 0-9)
+    mem=$(bo_nho "$g")
     cho=$(( ${mem:-0} / 71000 )); [ "$cho" -lt 1 ] && cho=1
     [ "$cho" -gt "$moi_gpu" ] && cho=$moi_gpu
-    echo "GPU $g: ${mem:-?} MiB, $cho run cung luc"
+    echo "GPU $g: trong ${mem:-?} MiB, $cho run cung luc"
     for i in $(seq "$cho"); do tho "$g" & pids="$pids $!"; done
   done
   for p in $pids; do wait "$p" || ma=1; done
