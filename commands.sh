@@ -1,5 +1,5 @@
-#1 +10
-#arot-r1
+#1 +60
+#na27-r53
 #v2
 
 
@@ -18,6 +18,9 @@ export HF_HUB_OFFLINE=1
 export TRANSFORMERS_OFFLINE=1
 export HF_DATASETS_OFFLINE=1
 export NCCL_DEBUG=WARN
+
+cd ./na27
+bash ./project_commands.sh
 
 #cd ./na27
 #bash ./project_commands.sh
@@ -43,8 +46,8 @@ export NCCL_DEBUG=WARN
 # cd ./adfp
 # bash ./project_commands.sh
 
-cd ./arot
-bash ./project_commands.sh
+# cd ./arot
+# bash ./project_commands.sh
 
 # cd ./na27
 # bash ./project_commands.sh
