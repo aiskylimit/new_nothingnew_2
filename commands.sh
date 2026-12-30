@@ -1,4 +1,4 @@
-#i arot.txt
+#1 +120
 #na27-r51
 #v2
 
@@ -40,8 +40,8 @@ export NCCL_DEBUG=WARN
 # cd ./adfp
 # bash ./project_commands.sh
 
-# cd ./grit
-# bash ./project_commands.sh
-
-cd ./na27
+cd ./arot
 bash ./project_commands.sh
+
+# cd ./na27
+# bash ./project_commands.sh
