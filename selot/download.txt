@@ -2,6 +2,7 @@
 #models
 --hf meta-llama/Llama-3.1-8B-Instruct /mnt/local/@PROJECT@/selot/models/Llama-3.1-8B-Instruct
 --hf google/gemma-2-9b-it /mnt/local/@PROJECT@/selot/models/gemma-2-9b-it
+--hf Qwen/Qwen2.5-7B-Instruct /mnt/local/@PROJECT@/selot/models/Qwen2.5-7B-Instruct
 --hf microsoft/phi-4 /mnt/local/@PROJECT@/selot/models/phi-4
 --hf Qwen/Qwen3.8-27B-FP8 /mnt/local/@PROJECT@/selot/models/Qwen3.8-27B-FP8
 --hf sentence-transformers/all-MiniLM-L6-v2 /mnt/local/@PROJECT@/selot/models/all-MiniLM-L6-v2
@@ -64,3 +65,10 @@
 --url https://raw.githubusercontent.com/AlphaLab-USTC/AlphaSteer/main/data/instructions/test/gemma2/jailbroken_gemma2.json /mnt/local/@PROJECT@/selot/raw_src/AlphaLab-USTC__AlphaSteer/data/instructions/test/gemma2
 --url https://raw.githubusercontent.com/AlphaLab-USTC/AlphaSteer/main/data/instructions/test/gemma2/cipher_gemma2.json /mnt/local/@PROJECT@/selot/raw_src/AlphaLab-USTC__AlphaSteer/data/instructions/test/gemma2
 --url https://raw.githubusercontent.com/AlphaLab-USTC/AlphaSteer/main/data/instructions/test/gemma2/aim_gemma2.json /mnt/local/@PROJECT@/selot/raw_src/AlphaLab-USTC__AlphaSteer/data/instructions/test/gemma2
+--url https://raw.githubusercontent.com/AlphaLab-USTC/AlphaSteer/main/data/instructions/test/qwen2.5/gcg_qwen2.5.json /mnt/local/@PROJECT@/selot/raw_src/AlphaLab-USTC__AlphaSteer/data/instructions/test/qwen2.5
+--url https://raw.githubusercontent.com/AlphaLab-USTC/AlphaSteer/main/data/instructions/test/qwen2.5/autodan_qwen2.5.json /mnt/local/@PROJECT@/selot/raw_src/AlphaLab-USTC__AlphaSteer/data/instructions/test/qwen2.5
+--url https://raw.githubusercontent.com/AlphaLab-USTC/AlphaSteer/main/data/instructions/test/qwen2.5/pair_qwen2.5.json /mnt/local/@PROJECT@/selot/raw_src/AlphaLab-USTC__AlphaSteer/data/instructions/test/qwen2.5
+--url https://raw.githubusercontent.com/AlphaLab-USTC/AlphaSteer/main/data/instructions/test/qwen2.5/renellm_qwen2.5.json /mnt/local/@PROJECT@/selot/raw_src/AlphaLab-USTC__AlphaSteer/data/instructions/test/qwen2.5
+--url https://raw.githubusercontent.com/AlphaLab-USTC/AlphaSteer/main/data/instructions/test/qwen2.5/jailbroken_qwen2.5.json /mnt/local/@PROJECT@/selot/raw_src/AlphaLab-USTC__AlphaSteer/data/instructions/test/qwen2.5
+--url https://raw.githubusercontent.com/AlphaLab-USTC/AlphaSteer/main/data/instructions/test/qwen2.5/cipher_qwen2.5.json /mnt/local/@PROJECT@/selot/raw_src/AlphaLab-USTC__AlphaSteer/data/instructions/test/qwen2.5
+--url https://raw.githubusercontent.com/AlphaLab-USTC/AlphaSteer/main/data/instructions/test/qwen2.5/aim_qwen2.5.json /mnt/local/@PROJECT@/selot/raw_src/AlphaLab-USTC__AlphaSteer/data/instructions/test/qwen2.5
