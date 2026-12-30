@@ -1,0 +1,7 @@
+#d
+#datasets
+--url https://github.com/cozheyuanzhangde/compose-cl/archive/6139ba35d8fe14a21a0a7ec8ebfa15e0ddd3df30.tar.gz /mnt/local/@PROJECT@/seqqa/data/compose-cl
+--url https://huggingface.co/datasets/Salesforce/wikitext/resolve/main/wikitext-2-raw-v1/train-00000-of-00001.parquet /mnt/local/@PROJECT@/seqqa/data/wikitext
+--url https://huggingface.co/datasets/openai/gsm8k/resolve/main/main/train-00000-of-00001.parquet /mnt/local/@PROJECT@/seqqa/data/gsm8k
+#models
+--hf Qwen/Qwen3-4B-Base /mnt/local/@PROJECT@/seqqa/models/Qwen3-4B-Base
