@@ -1,6 +1,6 @@
 # AROT: 4 phương pháp trên SmolLM-360M (Bảng 1, 2, 3 của DiSPaT)
 
-Bốn cách train tiếp từ **cùng một checkpoint SFT**, cùng số bước, 11 bộ dữ liệu × 3 seed (42, 43, 44).
+Bốn cách train tiếp từ **cùng một checkpoint SFT**, cùng số bước, 11 bộ dữ liệu, seed 42. Thêm seed: sửa `SEEDS` ở đầu `project_commands.sh` rồi chạy lại, kết quả đã có được giữ nguyên.
 
 | Tên trong kết quả | Phương pháp | Chạy riêng |
 |---|---|---|
@@ -49,7 +49,7 @@ Hết giờ hoặc lỗi thì gửi lại đúng job đó (đổi `#v1` thành `
 #v1
 ```
 
-File này được cập nhật sau mỗi seed và khi kết thúc. Cuối log có in sẵn các dòng cần dùng.
+File này có khi chạy xong (nếu chạy nhiều seed thì cập nhật sau mỗi seed). Cuối log có in sẵn các dòng cần dùng.
 
 ## Chọn GPU
 
@@ -62,7 +62,7 @@ Sửa đầu file [`project_commands.sh`](project_commands.sh). Chỉ cần **m�
 | `GPU` | dồn cả 4 phương pháp vào một GPU, ví dụ `GPU=0` |
 | `JOBS_PER_GPU` | số việc cùng lúc của mỗi phương pháp trên một GPU (mặc định 1) |
 | `MIN_FREE_MB` | GPU còn trống ít hơn mức này thì dừng, không chen vào việc của người khác |
-| `DATASETS`, `SEEDS` | chạy ít hơn, ví dụ `DATASETS="vifd ecoli"`, `SEEDS="42"` |
+| `DATASETS`, `SEEDS` | đổi phạm vi chạy, ví dụ `DATASETS="vifd ecoli"`, `SEEDS="42 43"` |
 
 ## Trong `output/download.zip`
 
