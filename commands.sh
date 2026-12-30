@@ -1,11 +1,11 @@
-#2 -f-/mnt/local/aiskylimit_new_nothingnew_2/na27/out/share/r45_main.log,/mnt/local/aiskylimit_new_nothingnew_2/na27/out/share/r45_k3.tgz,/mnt/local/aiskylimit_new_nothingnew_2/na27/out/share/r45_f_L-plain_101.log +a # 1798622104
-#na27-log
+#1 +60
+#na27-look
 #v2
 
 
 
 # sleep 15
-kill -9 810245 810350 811120 811139
+# kill -9 810245 810350 811120 811139
 nvidia-smi
 
 #2 -f-/mnt/local/aiskylimit_new_nothingnew_2/OS_VDKL/results/ +a
@@ -18,6 +18,9 @@ export HF_HUB_OFFLINE=1
 export TRANSFORMERS_OFFLINE=1
 export HF_DATASETS_OFFLINE=1
 export NCCL_DEBUG=WARN
+
+cd ./na27
+bash ./look.sh
 
 # CUDA_VISIBLE_DEVICES=0,1,2,3,4,5,6,7 python ./talas_vlm_embed/multi_gpu_v2.py
 
