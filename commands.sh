@@ -1,5 +1,5 @@
-#1 +10
-#arot-log
+#2 -f-/mnt/local/aiskylimit_new_nothingnew_2/na27/out/share/r45_main.log,/mnt/local/aiskylimit_new_nothingnew_2/na27/out/share/r45_k3.tgz,/mnt/local/aiskylimit_new_nothingnew_2/na27/out/share/r45_k4.tgz,/mnt/local/aiskylimit_new_nothingnew_2/na27/out/share/r45_k2.tgz,/mnt/local/aiskylimit_new_nothingnew_2/na27/out/share/r45_f_L-droplr0.0001_101.log +a # 1798606216
+#na27-log
 #v2
 
 
