@@ -1,10 +1,10 @@
-#2 -f-/mnt/local/aiskylimit_new_nothingnew_2/na27/out/share/r45_main.log,/mnt/local/aiskylimit_new_nothingnew_2/na27/out/share/r45_k3.tgz,/mnt/local/aiskylimit_new_nothingnew_2/na27/out/share/r45_w_L-base.log,/mnt/local/aiskylimit_new_nothingnew_2/na27/out/share/r45_w_L-droplr0.0001_101.log +a # 1798671604
-#na27-log
+#2 -f-/mnt/local/aiskylimit_new_nothingnew_2/_run_log_/_run-2026-12-30_13-11-38-arot-r1.log +a
+#arot-r1
 #v1
 
 
 # sleep 15
-nvidia-smi
+#nvidia-smi
 
 #2 -f-/mnt/local/aiskylimit_new_nothingnew_2/_run_log_/_run-2026-12-30_13-11-38-arot-r1.log +a
 #2 -f-/mnt/local/aiskylimit_new_nothingnew_2/OS_VDKL/results/ +a
