@@ -1,5 +1,5 @@
-#2 -f-/mnt/local/aiskylimit_new_nothingnew_2/arot/output/download.zip,/mnt/local/aiskylimit_new_nothingnew_2/arot/output/download_extra_01.zip +a
-#arot-result
+#2 -f-/mnt/local/aiskylimit_new_nothingnew_2/na27/out/share/r45_main.log,/mnt/local/aiskylimit_new_nothingnew_2/na27/out/share/r45_k3.tgz,/mnt/local/aiskylimit_new_nothingnew_2/na27/out/share/r45_w_L-droplr0.0001_101.log,/mnt/local/aiskylimit_new_nothingnew_2/na27/out/share/r45_c_L-droplr0.0001_101.log,/mnt/local/aiskylimit_new_nothingnew_2/na27/out/share/r45_f_L-plain_101.log +a # 1798677005
+#na27-log
 #v2
 
 
