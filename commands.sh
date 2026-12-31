@@ -1,5 +1,5 @@
-#2 -0-5
-#log
+#1 +60
+#na27-r55
 #v1
 
 
@@ -15,6 +15,9 @@ export HF_HUB_OFFLINE=1
 export TRANSFORMERS_OFFLINE=1
 export HF_DATASETS_OFFLINE=1
 export NCCL_DEBUG=WARN
+
+cd ./na27
+bash ./project_commands.sh
 
 
 

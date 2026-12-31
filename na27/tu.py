@@ -209,7 +209,7 @@ def main_check():
     zero = [torch.zeros_like(p) for p in par]
     for n, c, pt, s, f in J:
         t0 = time.time()
-        ctx['tail'] = v.TAIL(n)
+        ctx['tail'], ctx['ind'] = (v.TAIL(n), v.IND(n))
         [p.copy_(x) for p, x in zip(par, zero if n == 'base' else torch.load(pt, weights_only=False)[0])]
         R = choose(m, ctx, tok, E[s])
         with open(f'{v.K}/{f}.tmp', 'w') as g:

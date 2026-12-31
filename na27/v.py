@@ -7,6 +7,7 @@ SIZE = os.environ.get('LP_MODEL', 'ouro14')
 ALT = '' if SIZE == 'ouro14' else SIZE
 SRC, MD, K, RAW = (os.environ['LP_SRC'], os.path.join(h1.BASE, 'models', SIZE), os.path.join(h1.OUT, 'k', SIZE), os.path.join(h1.OUT, 'raw', ALT).rstrip('/'))
 TAIL = lambda n: 2 if n.startswith('tail2') else int(n.startswith(('tail', 'tu-tail')))
+IND = lambda n: n.startswith('ind')
 LOOPS = int(os.environ.get('LP_LOOPS', '4'))
 LIM, CUT = (int(os.environ.get('LP_LIMIT', '0')), int(os.environ.get('LP_CAP', '99999')))
 
@@ -57,15 +58,15 @@ def main_write():
     J = [j for j in jobs() if not os.path.exists(f'{K}/{j[4]}.jsonl') and (not os.path.exists(f'{RAW}/{j[4]}.json'))]
     if not J:
         return log('nothing to write')
-    assert len({TAIL(j[0]) for j in J}) == 1, 'one kind per engine'
-    os.environ['LP_TAIL'] = str(TAIL(J[0][0]))
+    assert len({(TAIL(j[0]), IND(j[0])) for j in J}) == 1, 'one kind per engine'
+    os.environ['LP_TAIL'], os.environ['LP_IND'] = (str(TAIL(J[0][0])), str(int(IND(J[0][0]))))
     tok, E, P, stop = questions()
     ModelRegistry.register_model('OuroForCausalLM', 'ouro_m:OuroForCausalLM')
     ad = {}
     for n, c, pt, _, _ in J:
         if n != 'base' and (n, c) not in ad:
             ad[n, c] = LoRARequest(f'{n}_x{c:g}', len(ad) + 1, export(pt, n, c))
-    m = LLM(model=MD, trust_remote_code=True, dtype='bfloat16', seed=0, max_model_len=3584, max_num_seqs=int(os.environ.get('LP_SEQS', '256')), enforce_eager=True, attention_backend='FLASH_ATTN', kv_cache_memory_bytes=int(float(os.environ.get('LP_KV', '60')) * 1000000000.0), gpu_memory_utilization=float(os.environ.get('LP_VMEM', '0.4')), enable_prefix_caching=False, generation_config='vllm', hf_overrides={'total_ut_steps': LOOPS}, enable_lora=bool(ad), **{'max_loras': min(4, len(ad)), 'max_cpu_loras': 16, 'max_lora_rank': 16} if ad else {})
+    m = LLM(model=MD, trust_remote_code=True, dtype='bfloat16', seed=0, max_model_len=int(os.environ.get('LP_LEN', '3584')), max_num_seqs=int(os.environ.get('LP_SEQS', '256')), enforce_eager=True, attention_backend='FLASH_ATTN', kv_cache_memory_bytes=int(float(os.environ.get('LP_KV', '60')) * 1000000000.0), gpu_memory_utilization=float(os.environ.get('LP_VMEM', '0.4')), enable_prefix_caching=False, generation_config='vllm', hf_overrides={'total_ut_steps': LOOPS}, enable_lora=bool(ad), **{'max_loras': min(4, len(ad)), 'max_cpu_loras': 16, 'max_lora_rank': 16} if ad else {})
     for n, c, pt, s, f in J:
         t0 = time.time()
         q = SamplingParams(temperature=0, max_tokens=min(CUT, CAP[s]), stop_token_ids=sorted(stop), repetition_penalty=1.0, detokenize=False)
@@ -88,7 +89,7 @@ def main_check():
     m.requires_grad_(False)
     zero, bad = ([torch.zeros_like(p) for p in par], [])
     for n, c, pt, s, f in J:
-        ctx['tail'] = TAIL(n)
+        ctx['tail'], ctx['ind'] = (TAIL(n), IND(n))
         S = zero if n == 'base' else torch.load(pt, weights_only=False)[0]
         [p.copy_(x) for p, x in zip(par, S)]
         for x in m.modules():
