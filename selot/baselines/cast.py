@@ -357,6 +357,7 @@ class CastSteerer:
         self.prompt_len: Optional[int] = None
         self.mask: Optional[torch.Tensor] = None
         self.met: Optional[torch.Tensor] = None
+        self._any_met: bool = False
         self.last_sim: Optional[torch.Tensor] = None
         self._handles = []
 
@@ -379,11 +380,13 @@ class CastSteerer:
         hbar = (h[:, :n].float() * m).sum(1) / m.sum(1)
         self.last_sim = similarity(hbar, self.cond_vec)
         self.met = condition_met(self.last_sim, self.threshold, self.direction)
+        # Cache boolean flag once at prefill (avoids 8x per-token D2H CUDA syncs during decode; bit-identical output)
+        self._any_met = bool(self.met.any())
         return None
 
     def _hook(self, layer):
         def hook(module, args, kwargs):
-            if self.alpha == 0.0 or self.met is None or not bool(self.met.any()):
+            if self.alpha == 0.0 or self.met is None or not self._any_met:
                 return None
             h = _get_hidden(args, kwargs)
             add = (self.alpha * self.strength * self.vecs[layer]).to(h.dtype)
@@ -407,12 +410,13 @@ class CastSteerer:
     @contextmanager
     def prompt(self, prompt_len: int, mask: Optional[torch.Tensor] = None):
         """one batch: the decision is reset (the authors reset LeashLayer.condition_met after each response)"""
-        self.prompt_len, self.mask, self.met, self.last_sim = prompt_len, None if mask is None else mask.bool(), \
-            None, None
+        self.prompt_len, self.mask, self.met, self._any_met, self.last_sim = (
+            prompt_len, None if mask is None else mask.bool(), None, False, None
+        )
         try:
             yield self
         finally:
-            self.prompt_len, self.mask, self.met = None, None, None
+            self.prompt_len, self.mask, self.met, self._any_met = None, None, None, False
 
     def __enter__(self):
         return self.attach()
