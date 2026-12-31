@@ -45,6 +45,21 @@ val, v = arot_loss(lp, lq, y, cost, beta)
 assert (v != y).all(), "OT không can thiệp"
 assert torch.allclose(arot_loss(lp, lq, y, cost, beta, True)[0] - val, -(lq.exp() * (lq - lp)).sum(-1), atol=1e-4)
 
+# AROT có trọng số: bước chuyển của evidence.py
+from evidence import move_target, push_loss  # noqa: E402
+g_ = torch.Generator().manual_seed(1)
+e_ = torch.nn.functional.normalize(torch.randn(200, 16, generator=g_), dim=1)
+pk_, cn_ = (2 * torch.randn(5, 200, generator=g_)).softmax(1), torch.zeros(5, 200)
+cn_[:, :6] = 8 * torch.rand(5, 6, generator=g_)
+n_ = cn_.sum(1)
+Q_, out_, in_ = move_target(pk_, cn_, n_, 3.0, e_)
+P_ = (cn_ + 3 * pk_) / (n_ + 3)[:, None]
+assert torch.allclose(Q_.sum(1), torch.ones(5), atol=1e-5) and torch.allclose(out_.sum(1), in_.sum(1), atol=1e-5), "chuyển đi phải bằng nhận về"
+assert ((Q_ - pk_) * (P_ - Q_) >= -1e-9).all(), "chuyển quá đích"
+assert move_target(pk_, 0 * cn_, 0 * n_, 3.0, e_)[1].sum() < 1e-6, "không có bằng chứng mà vẫn đẩy"
+assert push_loss(Q_.clamp(min=1e-30).log(), pk_.log(), (cn_, n_), 3.0, e_)[0].abs().max() < 1e-5, "đã chuyển đủ mà vẫn còn lực"
+
+
 
 def tiny(vocab, seed):
     torch.manual_seed(seed)

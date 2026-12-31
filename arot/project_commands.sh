@@ -24,6 +24,11 @@ ROOT="$PWD"
 : "${METHODS:=sft_cont dispat arot otsp}"
 : "${ABLATION_DATASETS:=vifd ecoli}" # chay them arot_flat, arot_orig, otsp_flat o seed dau
 : "${AROT_BETA:=0.5}"
+: "${DISPAT_PAPER_BS:=}"            # cho dispat_paper va arot_w: doi batch phai doan, vi du "vifd=4 seismic=2"
+: "${AROT_PUSH:=1.0}"               # arot_w: luc day so voi luc hoc hang that. Nen thu 0.3, 1, 2; tu 3 tro len de day qua tay
+: "${AROT_KAPPA:=20}"               # arot_w: do than trong, lon hon thi day it hon. Nen thu 10, 20, 50
+: "${AROT_K:=20}"                   # arot_w: hang gan thu k dinh ban kinh lay bang chung
+: "${AROT_RHO:=0.8}"                # arot_w: 1 = tim hang giong theo cot lien quan, 0 = moi cot nhu nhau
 : "${OTSP_M:=0.1}"                  # OT self-play: hang gia bi day xuong toi da bao nhieu (log ti le moi token, trung binh)
 : "${FP32:=0}"                      # 0: trong so bf16 nhu code DiSPaT
 : "${KEEP_CKPT:=first}"             # sau khi phan tich xong giu checkpoint cuoi cua: first = seed dau | final = moi seed | all = ca cac vong | none
@@ -36,13 +41,13 @@ VENV="${AROT_VENV:-/mnt/local/uvenvs/arot}"
 export AROT_BASE="${AROT_BASE:-/mnt/local/${PROJECT_NAME}/arot}"   # phai trung voi download.txt
 MODEL="$AROT_BASE/models/SmolLM-360M"
 WHAT="${1:-all}"
-case "$WHAT" in all|sft|dispat|arot|otsp|analyze|report) ;; *) sed -n '2,6p' "$0"; exit 2 ;; esac
+case "$WHAT" in all|paper|sft|dispat|dispat_paper|arot|arot_w|otsp|analyze|report) ;; *) sed -n '2,6p' "$0"; exit 2 ;; esac
 
 [ -x "$VENV/bin/python" ] || { echo "ERROR: khong co moi truong $VENV. Chay job '#i arot.txt' truoc."; exit 1; }
 PY="$VENV/bin/python"
 export PATH="$VENV/bin:$PATH"
 unset PYTHONPATH PYTHONHOME VIRTUAL_ENV CONDA_PREFIX || true
-export ALL_SEEDS="$SEEDS" GPU_SFT GPU_DISPAT GPU_AROT GPU_OTSP OTSP_M JOBS_PER_GPU SHARE_IDLE_GPU DATASETS SEEDS METHODS ABLATION_DATASETS AROT_BETA FP32 KEEP_CKPT VLLM_MEM SNAP_SEC
+export DISPAT_PAPER_BS AROT_PUSH AROT_KAPPA AROT_K AROT_RHO ALL_SEEDS="$SEEDS" GPU_SFT GPU_DISPAT GPU_AROT GPU_OTSP OTSP_M JOBS_PER_GPU SHARE_IDLE_GPU DATASETS SEEDS METHODS ABLATION_DATASETS AROT_BETA FP32 KEEP_CKPT VLLM_MEM SNAP_SEC
 export USER="${USER:-arot}" LOGNAME="${LOGNAME:-${USER:-arot}}"   # vLLM can ten nguoi dung, trong container co the khong co
 export HF_HUB_OFFLINE=1 TRANSFORMERS_OFFLINE=1 HF_DATASETS_OFFLINE=1 HF_HUB_DISABLE_TELEMETRY=1 DO_NOT_TRACK=1 VLLM_NO_USAGE_STATS=1
 export WANDB_MODE=disabled WANDB_DISABLED=true VLLM_HOST_IP=127.0.0.1 CUDA_DEVICE_ORDER=PCI_BUS_ID
@@ -78,10 +83,10 @@ if [ "$WHAT" = report ]; then run "$PY" src/run.py --method report; exit 0; fi
 
 # ---------- 0. Kiem tra dau vao
 [ -s "$MODEL/model.safetensors" ] && [ -s "$MODEL/tokenizer.json" ] || { echo "ERROR: thieu $MODEL. Chay job '#d' voi arot/download.txt truoc."; exit 1; }
-case "$WHAT" in sft) GPUS="$GPU_SFT" ;; dispat) GPUS="$GPU_DISPAT" ;; arot|analyze) GPUS="$GPU_AROT" ;; otsp) GPUS="$GPU_OTSP" ;; *) GPUS="$GPU_SFT,$GPU_DISPAT,$GPU_AROT,$GPU_OTSP" ;; esac
+case "$WHAT" in sft) GPUS="$GPU_SFT" ;; dispat|dispat_paper) GPUS="$GPU_DISPAT" ;; arot|arot_w|analyze) GPUS="$GPU_AROT" ;; paper) GPUS="$GPU_DISPAT,$GPU_AROT" ;; otsp) GPUS="$GPU_OTSP" ;; *) GPUS="$GPU_SFT,$GPU_DISPAT,$GPU_AROT,$GPU_OTSP" ;; esac
 GPUS="$(echo "$GPUS" | tr ', ' '\n\n' | grep -v '^$' | awk '!s[$0]++')"
 nvidia-smi --query-gpu=index,name,memory.used,memory.free,utilization.gpu --format=csv || true
-if [ "$WHAT" = all ]; then  # chay rieng tung lenh thi cac lenh khac cua goi nay co the dang dung chung GPU
+if [ "$WHAT" = all ] || [ "$WHAT" = paper ]; then  # chay rieng tung lenh thi cac lenh khac cua goi nay co the dang dung chung GPU
   for g in $GPUS; do
     free="$(nvidia-smi -i "$g" --query-gpu=memory.free --format=csv,noheader,nounits 2>/dev/null | tr -d ' ' || true)"
     if [ -n "$free" ] && [ "$free" -lt "$MIN_FREE_MB" ]; then
@@ -112,13 +117,15 @@ if [ "$(cat "$W/check.done" 2>/dev/null || true)" != "$KEY" ]; then
   (cd "$W" && CUDA_VISIBLE_DEVICES="$FIRST" "$PY" "$ROOT/src/test_core.py")
   echo "$KEY" > "$W/check.done"
 fi
+case "$WHAT" in paper|dispat_paper|arot_w) SMOKE_WHAT=paper ;; *) SMOKE_WHAT=all ;; esac
+KEY="$KEY-$SMOKE_WHAT"
 if [ "$(cat "$W/smoke.done" 2>/dev/null || true)" != "$KEY" ] && [ "${SKIP_SMOKE:-0}" != 1 ]; then
   say "[3/4] Chay thu ca quy trinh voi 20 buoc tren 4 bo"
   if [ "$(cat "$W/smoke.key" 2>/dev/null || true)" != "$KEY" ]; then
     rm -rf "$W/smoke" "$AROT_BASE/output/smoke" "$AROT_BASE/output/smoke_download" "$AROT_BASE/output/smoke_download.zip"
     echo "$KEY" > "$W/smoke.key"
   fi
-  GPU_SFT="$FIRST" GPU_DISPAT="$FIRST" GPU_AROT="$FIRST" GPU_OTSP="$FIRST" run "$PY" src/run.py --method all --smoke
+  GPU_SFT="$FIRST" GPU_DISPAT="$FIRST" GPU_AROT="$FIRST" GPU_OTSP="$FIRST" run "$PY" src/run.py --method "$SMOKE_WHAT" --smoke
   echo "$KEY" > "$W/smoke.done"
   rm -rf "$W/smoke/runs"
   say "CHAY THU DAT"

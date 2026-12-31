@@ -1,6 +1,6 @@
-#1 +60
-#na27-r56
-#v2
+#1 +90
+#arot-paper-r1
+#v1
 
 
 nvidia-smi
@@ -16,8 +16,21 @@ export TRANSFORMERS_OFFLINE=1
 export HF_DATASETS_OFFLINE=1
 export NCCL_DEBUG=WARN
 
-cd ./na27
-bash ./project_commands.sh
+# cd ./na27
+# bash ./project_commands.sh
+
+# AROT: xem run cu, cat ket qua cu, dung run cu neu con chay (chi tien trinh cua moi truong arot), roi chay 2 phuong phap moi
+AROT_OUT=/mnt/local/aiskylimit_new_nothingnew_2/arot/output
+echo "== RUN CU"; tail -n 15 "$AROT_OUT/analyze/progress.log" || true
+[ -f "$AROT_OUT/download.zip" ] && cp -n "$AROT_OUT/download.zip" "$AROT_OUT/old_run1.zip" || true
+pkill -TERM -f "^/mnt/local/uvenvs/arot/bin/python src/run.py" || true
+sleep 15
+pkill -KILL -f "^/mnt/local/uvenvs/arot/bin/python" || true
+sleep 3
+pgrep -af "^/mnt/local/uvenvs/arot/bin/python" || echo "AROT DA DUNG HET"
+nvidia-smi
+cd ./arot
+bash ./project_commands_paper.sh
 
 # cd ./na27
 # bash ./project_commands.sh

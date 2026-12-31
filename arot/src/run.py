@@ -1,6 +1,6 @@
 """Bộ điều phối: chia việc cho nhiều GPU. Gọi qua project_commands.sh; mọi lựa chọn nằm ở đầu file đó.
 
-    run.py --method {all|sft|dispat|arot|otsp|analyze|report} [--smoke]
+    run.py --method {all|paper|sft|dispat|dispat_paper|arot|arot_w|otsp|analyze|report} [--smoke]
 
 Các phương pháp có thể chạy bằng các lệnh riêng cùng lúc. Checkpoint SFT xuất phát là chung: lệnh nào tới trước thì train,
 các lệnh khác chờ hoặc làm bộ khác. Phân tích chung chạy khi mọi phương pháp của một (bộ, seed) đã xong.
@@ -12,6 +12,7 @@ Dừng giữa chừng thì chạy lại đúng lệnh cũ để tiếp tục.
 import fcntl
 import ctypes
 import hashlib
+import json
 import os
 import shlex
 import shutil
@@ -39,8 +40,9 @@ if TINY:
     CFG = {d: (n, 1) for d, (n, _) in CFG.items()}
 MAIN = ["sft_cont", "dispat", "arot", "otsp"]
 ABL = {"arot_flat": "arot", "arot_orig": "arot", "otsp_flat": "otsp"}  # bản phụ để tách riêng giá trị của OT -> phương pháp chính
-SELFPLAY = ("dispat", "otsp", "otsp_flat")  # các phương pháp có sinh hàng giả
-CLI = {"all": MAIN, "sft": ["sft_cont"], "dispat": ["dispat"], "arot": ["arot"], "otsp": ["otsp"], "analyze": [], "report": []}
+SELFPLAY = ("dispat", "dispat_paper", "otsp", "otsp_flat")  # các phương pháp có sinh hàng giả
+CLI = {"all": MAIN, "sft": ["sft_cont"], "dispat": ["dispat"], "dispat_paper": ["dispat_paper"], "arot_w": ["arot_w"], "paper": ["dispat_paper", "arot_w"], "arot": ["arot"], "otsp": ["otsp"], "analyze": [], "report": []}
+PLANNED = CLI["paper"]  # dùng cấu hình từng bộ của tác giả DiSPaT (bảng PAPER), cùng SFT xuất phát, cùng lr, batch, số bước, số vòng
 MODE = sys.argv[sys.argv.index("--method") + 1] if "--method" in sys.argv else "all"
 if MODE not in CLI:
     sys.exit(f"--method chỉ nhận {list(CLI)}")
@@ -62,7 +64,7 @@ def expand(xs):
     return list(dict.fromkeys(r))
 
 
-GPUS = {"sft_cont": words("GPU_SFT", "0"), "dispat": words("GPU_DISPAT", "0"), "arot": words("GPU_AROT", "0"), "otsp": words("GPU_OTSP", "0")}
+GPUS = {"sft_cont": words("GPU_SFT", "0"), "dispat": words("GPU_DISPAT", "0"), "dispat_paper": words("GPU_DISPAT", "0"), "arot_w": words("GPU_AROT", "0"), "arot": words("GPU_AROT", "0"), "otsp": words("GPU_OTSP", "0")}
 JOBS, SHARE = int(env.get("JOBS_PER_GPU", "1")), env.get("SHARE_IDLE_GPU", "1") == "1"
 SEEDS = [42] if SMOKE else [int(s) for s in words("SEEDS", "42 43 44")]
 SEED0 = 42 if SMOKE else int((words("ALL_SEEDS") or SEEDS)[0])  # seed đầu của cả thí nghiệm: chạy thêm hai bản phụ, model gốc và vết token
@@ -72,13 +74,38 @@ METHODS = MAIN if SMOKE else words("METHODS", " ".join(MAIN))
 if set(METHODS) - set(MAIN):
     sys.exit(f"METHODS chỉ nhận {MAIN}")
 ACTIVE = [m for m in CLI[MODE] if m in METHODS or MODE != "all"]  # việc của lệnh này; METHODS là toàn bộ các phương pháp sẽ có
+PUSH, KAPPA, NEAR, RHO = env.get("AROT_PUSH", "1.0"), env.get("AROT_KAPPA", "20"), env.get("AROT_K", "20"), env.get("AROT_RHO", "0.8")  # riêng arot_w
 BETA, KEEP, MARGIN = env.get("AROT_BETA", "0.5"), env.get("KEEP_CKPT", "first"), env.get("OTSP_M", "0.1")
+# dispat: đúng script công bố. dispat_paper: cùng code đó, nhưng cấu hình là của các lần chạy ra số trong Bảng 1, đọc từ kho HuggingFace của tác giả
+# arot_w dùng lại nguyên bảng này.
+# (HoangTran223/AnoLLM_SmolLM-360M-*_Ours: tên thư mục model, log train, generation_info.json).
+# Chỗ KHÔNG có trong kho, phải đoán: batch của vifd và seismic (suy từ thời gian mỗi bước), số cột sinh của vifd, batch SFT của 20news.
+# identity: các model này không ghi tên loss; log 20news khớp identity, không khớp kl. Fakejob, lymphography: hai dạng cho loss như nhau.
+#                lr     beta    eps    loss       số bước batch vòng số cột sinh lr SFT
+PAPER = {
+    "ecoli":        ("5e-5", "0.1",  "0.05", "kl",       2000,  4, 4, 3, "5e-5"),
+    "vifd":         ("1e-3", "0.1",  "0.02", "identity", 2000,  8, 4, 4, "5e-5"),
+    "seismic":      ("5e-5", "0.2",  "0.05", "identity", 2000,  4, 4, 6, "5e-5"),
+    "lymphography": ("5e-6", "0.1",  "0.1",  "identity", 4000,  2, 1, 3, "5e-5"),
+    "fakejob":      ("1e-3", "0.05", "0.2",  "identity", 20000, 4, 1, 6, "5e-3"),
+    **{d: ("5e-5", "0.1", "0.02", "identity", 2000, 2, 2, 4, "5e-4") for d in NEWS}}
+PAPER_BS = dict(x.split("=") for x in words("DISPAT_PAPER_BS"))  # đổi batch của phần phải đoán, ví dụ "vifd=4 seismic=2"
+if set(PAPER_BS) - set(PAPER):
+    sys.exit(f"DISPAT_PAPER_BS: không biết bộ {set(PAPER_BS) - set(PAPER)}")
+PAPER = {d: (*v[:5], int(PAPER_BS.get(d, v[5])), *v[6:]) for d, v in PAPER.items()}
+DATA_AUTHOR = ROOT / "work" / "dataset_author"  # 20news của tác giả: code gốc lấy mẫu không đặt seed nên phải dùng đúng file của họ
 # bước sinh hàng giả: nếu vLLM không chạy được trên GPU này thì tự chuyển sang cách sau
 GEN = [("vLLM", {}), ("HuggingFace", {"GEN_BACKEND": "hf"})]
 VLLM_TRIES, vllm_ok = 2 if SMOKE else 3, set()  # vLLM có thể lỗi nhất thời khi chương trình khác trên cùng GPU đang lấy hoặc trả bộ nhớ
 MODEL, K, PERM = "smol-360", 2 if SMOKE or TINY else 4, 3 if SMOKE or TINY else 21
-COMMON = ["--setting", "semi_supervised", "--binning", "standard", "--n_splits", "1", "--split_idx", "0",
-          "--data_dir", DATA, "--model", MODEL, "--lr", "5e-5"]
+
+
+def common(data=DATA, lr="5e-5"):
+    return ["--setting", "semi_supervised", "--binning", "standard", "--n_splits", "1", "--split_idx", "0",
+            "--data_dir", data, "--model", MODEL, "--lr", lr]
+
+
+COMMON = common()
 
 procs, plock, stop = set(), threading.Lock(), threading.Event()
 
@@ -120,7 +147,7 @@ def fin(name):
 
 def config(name):
     d, _, m = name.split("/")
-    return f"{CFG[d]} K{K} STEPS{env.get('STEPS', '0')} FP32{env.get('FP32', '0')}" + (f" beta{BETA}" if m.startswith("arot") else f" M{MARGIN}" if m == "otsp" or m == "otsp_flat" else "")
+    return f"{CFG[d]} K{K} STEPS{env.get('STEPS', '0')} FP32{env.get('FP32', '0')}" + (f" {PAPER[d]} beta{BETA} push{PUSH} kappa{KAPPA} k{NEAR} rho{RHO}" if m in ("arot_w", "probe_paper") else f" beta{BETA}" if m.startswith("arot") else f" M{MARGIN}" if m == "otsp" or m == "otsp_flat" else f" {PAPER[d]}" if m in ("dispat_paper", "sft_paper") else "")
 
 
 def finished(name):
@@ -189,17 +216,41 @@ class Job:
             f.write(f"{self.ds}\t{self.seed}\t{name}\t{self.gpu}\t{time.time()-t:.1f}\n")
         return True
 
-    def score(self, ckpt, name, perm, brief=False):
+    def score(self, ckpt, name, perm, brief=False, data=DATA):
         f = self.sc / f"{name}.npz"
-        self.step(f"score_{name}", [SRC / "score.py", "--ckpt", ckpt, "--dataset", self.ds, "--data_dir", DATA, "--model", MODEL, "--out", f,
+        self.step(f"score_{name}", [SRC / "score.py", "--ckpt", ckpt, "--dataset", self.ds, "--data_dir", data, "--model", MODEL, "--out", f,
                                     "--n_perm", perm, "--batch_size", self.bs * 2] + (["--brief"] if brief else []), [f])
 
     @property
     def base(self):
         return self.run / "sft/models/anollm_lr5e-05_standard_smolLM360_test"
 
+    def plan(self, m):
+        """Cấu hình self-play của một phương pháp trên bộ này."""
+        v = PAPER[self.ds] if m in PLANNED else ("5e-5", "0.1", "0.02", "kl", self.steps, self.bs, K, 4, "5e-5")
+        p = dict(zip(("lr", "beta", "eps", "f", "steps", "bs", "rounds", "ncol", "sft_lr"), v))
+        if m in PLANNED and (SMOKE or TINY or int(env.get("STEPS", "0"))):
+            p.update(steps=self.steps if SMOKE or int(env.get("STEPS", "0")) else p["steps"], bs=1 if TINY else p["bs"], rounds=min(p["rounds"], K))
+        p["data"] = DATA_AUTHOR if m in PLANNED and self.ds in NEWS else DATA
+        p["own_sft"] = p["sft_lr"] != "5e-5" or p["data"] != DATA  # SFT xuất phát khác bản dùng chung
+        return p
+
     def iter_dir(self, m, k):
-        return self.run / m / f"models/anollm_lr5e-05_standard_smolLM360_iter{k}_steps{self.steps}_eps0.02_beta0.1_fkl_spin"
+        p = self.plan(m)
+        return self.run / m / "models/anollm_lr{:.0e}_standard_smolLM360_iter{}_steps{}_eps{}_beta{}_f{}_spin".format(
+            float(p["lr"]), k, p["steps"], float(p["eps"]), float(p["beta"]), p["f"])
+
+    def start(self, m):
+        """Checkpoint SFT xuất phát."""
+        p = self.plan(m)
+        return self.run / "sft_paper/models/anollm_lr{:.0e}_standard_smolLM360_test".format(float(p["sft_lr"])) if p["own_sft"] else self.base
+
+    def do_sft_paper(self):
+        """SFT riêng khi lr hoặc dữ liệu của tác giả khác bản dùng chung. dispat_paper và arot_w cùng xuất phát từ đây."""
+        p, out = self.plan(PLANNED[0]), self.start(PLANNED[0])
+        self.step("sft_paper", [SRC / "official.py", "sft", "--dataset", self.ds, *common(p["data"], p["sft_lr"]), "--exp_dir", self.run / "sft_paper",
+                                "--max_steps", self.steps, "--batch_size", self.bs], [out, Path(str(out) + "_data")])
+        self.score(out, "sft_paper", PERM, data=p["data"])
 
     def do_base(self):
         """SFT 2000 bước (Fakejob 20000) = AnoLLM, điểm xuất phát chung."""
@@ -237,22 +288,52 @@ class Job:
 
     def do_selfplay(self, m):
         """dispat: đúng script gốc. otsp: thêm bước OT đo lỗi của hàng giả, rồi train bằng loss dùng trọng số đó. otsp_flat: trọng số đều."""
-        prev, gen, ot = self.base, self.run / m / "data", m != "dispat"
-        for k in range(K):
+        p, gen, ot = self.plan(m), self.run / m / "data", m.startswith("otsp")
+        prev, com = self.start(m), common(p["data"], p["lr"])
+        for k in range(p["rounds"]):
             pkl, it = gen / f"iter{k}/spin_dataset_iter{k}.pkl", self.seed * 1000 + k
-            self.gen(f"{m}_gen{k}", [SRC / "official.py", "gen", "--dataset", self.ds, *COMMON, "--base_model_dir", prev, "--output_dir", gen,
-                                         "--iteration", k, "--n_target_features", 4, "--use_normal_generation", "--generation_temperature", "1.0",
+            self.gen(f"{m}_gen{k}", [SRC / "official.py", "gen", "--dataset", self.ds, *com, "--base_model_dir", prev, "--output_dir", gen,
+                                         "--iteration", k, "--n_target_features", p["ncol"], "--use_normal_generation", "--generation_temperature", "1.0",
                                          "--gpu_memory_utilization", env.get("VLLM_MEM", "0.25")], [pkl], it)
             w = self.run / m / f"ot_weights{k}.npy"
             if ot:
                 self.step(f"{m}_ot{k}", [SRC / "otsp_weights.py", "--opponent", prev, "--gen_dir", gen, "--iteration", k, "--out", w,
                                          "--diag", self.diag / f"{m}_ot{k}.json"] + (["--flat"] if m == "otsp_flat" else []), [w])
-            self.step(f"{m}_r{k}", [SRC / "official.py", "otsp" if ot else "dispat", "--dataset", self.ds, *COMMON, "--reference_model_dir", prev,
-                                       "--spin_data_dir", gen, "--exp_dir", self.run / m, "--beta", "0.1", "--epsilon", "0.02",
-                                       "--f_divergence_type", "kl", "--max_steps", self.steps, "--batch_size", self.bs, "--iteration", k],
+            self.step(f"{m}_r{k}", [SRC / "official.py", "otsp" if ot else "dispat", "--dataset", self.ds, *com, "--reference_model_dir", prev,
+                                       "--spin_data_dir", gen, "--exp_dir", self.run / m, "--beta", p["beta"], "--epsilon", p["eps"],
+                                       "--f_divergence_type", p["f"], "--max_steps", p["steps"], "--batch_size", p["bs"], "--iteration", k],
                       [self.iter_dir(m, k)], seed=it, extra=dict(OTSP_W=str(w), OTSP_M=MARGIN) if ot else None)
-            prev, last = self.iter_dir(m, k), k == K - 1
-            self.score(prev, f"{m}_r{k}", PERM if last else min(5, PERM), not last)
+            prev, last = self.iter_dir(m, k), k == p["rounds"] - 1
+            self.score(prev, f"{m}_r{k}", PERM if last or m == "dispat_paper" else min(5, PERM), not last, data=p["data"])
+
+    def keep_old_try(self, m):
+        """Đổi siêu tham số của AROT thì cất kết quả lần trước vào output/tried/<bộ>/seed<s>/<tham số>/ rồi train lại. SFT và DiSPaT giữ nguyên."""
+        f = self.run / m / "args.json"
+        if not f.exists():
+            return
+        old = json.loads(f.read_text())
+        name = "_".join(f"{q}{old.get(q)}" for q in ("push", "kappa", "k", "rho", "beta"))
+        if name == "_".join(f"{q}{t(v)}" for q, v, t in (("push", PUSH, float), ("kappa", KAPPA, float), ("k", NEAR, int), ("rho", RHO, float), ("beta", BETA, float))):
+            return
+        to, probe = OUT / "tried" / self.ds / f"seed{self.seed}" / name, OUT / "probe_paper" / self.ds / f"seed{self.seed}"
+        shutil.rmtree(to, ignore_errors=True)
+        to.mkdir(parents=True)
+        for x in [*self.sc.glob(f"{m}_r*.npz"), *self.diag.glob(f"{m}_r*.jsonl")]:
+            x.replace(to / x.name)
+        for x in (self.run / m, probe):
+            shutil.rmtree(x, ignore_errors=True)
+        for x in (m, "probe_paper"):
+            (self.state / f"{x}.done").unlink(missing_ok=True)
+        say(f"{self.ds}: đổi siêu tham số AROT, kết quả cũ cất ở {to.relative_to(ROOT)}")
+
+    def do_weighted(self, m):
+        """AROT có trọng số: mọi siêu tham số train lấy đúng của DiSPaT trên bộ này, chỉ loss khác."""
+        p = self.plan(m)
+        self.keep_old_try(m)
+        self.step(m, [SRC / "train_rounds.py", "--method", m, "--init", self.start(m), "--dataset", self.ds, "--data_dir", p["data"], "--out", self.run / m,
+                      "--score_dir", self.sc, "--diag_dir", self.diag, "--model", MODEL, "--rounds", p["rounds"], "--steps", p["steps"], "--batch_size", p["bs"],
+                      "--lr", p["lr"], "--beta", BETA, "--push", PUSH, "--kappa", KAPPA, "--k", NEAR, "--rho", RHO, "--fp32", env.get("FP32", "0"), "--seed", self.seed, "--n_perm", PERM, "--mid_perm", PERM],
+                  [self.sc / f"{m}_r{p['rounds']-1}.npz", self.run / m / f"round{p['rounds']-1}"], wipe=False)
 
     def do_rounds(self, m):
         self.step(m, [SRC / "train_rounds.py", "--method", m, "--init", self.base, "--dataset", self.ds, "--data_dir", DATA, "--out", self.run / m,
@@ -266,10 +347,18 @@ class Job:
             c = self.iter_dir(m, K - 1) if m in SELFPLAY else self.run / m / f"round{K-1}"
             if (c / ("config.json" if m in SELFPLAY else "DONE")).exists():
                 ck.append(f"{m}={c}")
-        fakes = next((self.run / m / "data" for m in SELFPLAY if (self.run / m / "data").exists()), "")
+        fakes = next((self.run / m / "data" for m in SELFPLAY if m not in PLANNED and (self.run / m / "data").exists()), "")
         self.step("probe", [SRC / "probe.py", "--dataset", self.ds, "--data_dir", DATA, "--base", self.base, "--out", self.probe, "--model", MODEL,
                             "--batch_size", self.bs * 2, "--trace", int(self.seed == SEED0), "--fakes", fakes,
                             "--ckpt", *ck], [self.probe / "DONE"])
+
+
+    def do_probe_paper(self):
+        """So DiSPaT với AROT có trọng số trên cùng hàng giả, cùng hàng test, cùng SFT xuất phát."""
+        ck = [f"{m}={self.iter_dir(m, r) if m in SELFPLAY else self.run / m / f'round{r}'}" for m in PLANNED for r in [self.plan(m)["rounds"] - 1]]
+        p, out = self.plan(PLANNED[0]), OUT / "probe_paper" / self.ds / f"seed{self.seed}"
+        self.step("probe_paper", [SRC / "probe.py", "--dataset", self.ds, "--data_dir", p["data"], "--base", self.start(PLANNED[0]), "--out", out, "--model", MODEL,
+                                  "--batch_size", self.bs * 2, "--trace", int(self.seed == SEED0), "--fakes", self.run / PLANNED[0] / "data", "--ckpt", *ck], [out / "DONE"])
 
 
 class Task:
@@ -289,6 +378,15 @@ def build():
             if MODE == "analyze":
                 if any(fin(t + m).exists() for m in METHODS):
                     add(t + "probe", None, [], (d, s), lambda j: j.do_probe())
+                continue
+            if set(ACTIVE) & set(PLANNED):  # chỉ các phương pháp theo cấu hình tác giả; phần phân tích riêng: probe_paper
+                own = Job(d, s, "").plan(PLANNED[0])["own_sft"]
+                base = t + ("sft_paper" if own else "sft")
+                add(base, None, [], (d, s), lambda j, own=own: j.do_sft_paper() if own else j.do_base())
+                for m in ACTIVE:
+                    add(t + m, m, [base], (d, s), lambda j, m=m: j.do_selfplay(m) if m in SELFPLAY else j.do_weighted(m))
+                if set(PLANNED) <= set(ACTIVE):
+                    add(t + "probe_paper", None, [t + m for m in PLANNED], (d, s), lambda j: j.do_probe_paper())
                 continue
             add(t + "sft", None, [], (d, s), lambda j: j.do_base())
             mine = [n for n in expected(d, s) if ABL.get(n.split("/")[-1], n.split("/")[-1]) in ACTIVE]
@@ -316,7 +414,7 @@ def close(t):
         return
     j, gone = Job(*t.job, ""), []
     if m in SELFPLAY:
-        gone = [j.iter_dir(m, k) for k in range(K - 1)]  # vòng cuối còn dùng cho phần phân tích
+        gone = [j.iter_dir(m, k) for k in range(j.plan(m)["rounds"] - 1)]  # vòng cuối còn dùng cho phần phân tích
     if probe and (KEEP == "none" or (KEEP == "first" and j.seed != SEED0)):
         gone = [j.run]
     for x in gone:
@@ -333,6 +431,12 @@ def main():
         link.symlink_to(ROOT / "models" / "SmolLM-360M")
     if MODE == "report":
         sys.exit(0 if report() else 1)
+    if set(ACTIVE) & set(PLANNED) and set(DATASETS) & set(NEWS):
+        if subprocess.run([sys.executable, str(SRC / "prepare_20news_author.py"), str(ROOT / "raw/dispat_author"), str(DATA_AUTHOR)]).returncode:
+            DATASETS[:] = [d for d in DATASETS if d not in NEWS]
+            say("CẢNH BÁO: chưa có dữ liệu 20news của tác giả nên BỎ QUA 20news lần này. Tải xong thì chạy lại đúng lệnh cũ.")
+            if not DATASETS:
+                sys.exit(1)
     held = [(m, try_lock("method_" + m)) for m in (ACTIVE or ["analyze"])]
     if any(f is None for _, f in held):
         print(f"Đang có lệnh khác chạy {[m for m, f in held if f is None]} trong thư mục này", flush=True)
@@ -387,7 +491,7 @@ def main():
                     continue
                 t.state = "chạy"
                 t.tries += 1
-            shared = t.name.endswith(("/sft", "/probe"))  # việc chung: chỉ một lệnh được làm
+            shared = t.name.endswith(("/sft", "/sft_paper", "/probe", "/probe_paper"))  # việc chung: chỉ một lệnh được làm
             guard = try_lock(t.name) if shared else None
             if shared and (guard is None or finished(t.name)):
                 with cv:

@@ -23,7 +23,7 @@ def rank(q):
     top, s = r.parts[0], str(r)
     if top in ("train", "env"):
         return 0, s
-    if top == "probe":
+    if top in ("probe", "probe_paper"):
         return (1 if "trace_" not in s else 2), s
     if top == "tables":
         return 1, s

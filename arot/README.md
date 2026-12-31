@@ -51,6 +51,19 @@ Hết giờ hoặc lỗi thì gửi lại đúng job đó (đổi `#v1` thành `
 
 File này có khi chạy xong (nếu chạy nhiều seed thì cập nhật sau mỗi seed). Cuối log có in sẵn các dòng cần dùng.
 
+## Chỉ chạy 2 phương pháp theo cấu hình của tác giả DiSPaT
+
+```bash
+cd ./arot
+bash ./project_commands_paper.sh
+```
+
+GPU 0 chạy `dispat_paper` (nguyên code DiSPaT), GPU 1 chạy `arot_w` (AROT, số hạng phủ định có trọng số từng token, xem `src/evidence.py`). Hai bên cùng checkpoint SFT, lr, batch, số bước, số vòng: bảng `PAPER` trong `src/run.py`.
+20news cần đúng file của tác giả vì code gốc lấy mẫu không đặt seed: gửi job tải với nội dung [`download_dispat_author.txt`](download_dispat_author.txt). Chưa có thì bỏ qua 20news.
+Kết quả: mục 3b (AUC từng vòng) và 3c (cơ chế) trong `REPORT.md`. Vì sao hai phương pháp hơn kém nhau: mục 3d.
+Tạm chỉ chạy 4 bộ: ecoli, vifd, seismic, lymphography. Khi cần thì thêm fakejob, 20news-0 … 20news-5 vào `DATASETS`.
+Tune: sửa `AROT_PUSH` (thử 0.3, 1, 2) hoặc `AROT_KAPPA` (thử 10, 20, 50) trong `project_commands_paper.sh` rồi chạy lại. Kết quả cũ được giữ, bảng so các lần thử ở mục 3e.
+
 ## Chọn GPU
 
 Sửa đầu file [`project_commands.sh`](project_commands.sh). Chỉ cần **một** lệnh, không cần thêm `&`: code tự mở các việc song song và dùng chung checkpoint SFT.
