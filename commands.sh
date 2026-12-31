@@ -1,5 +1,5 @@
-#2 -f-/mnt/local/aiskylimit_new_nothingnew_2/arot/output/analyze/progress.log,/mnt/local/aiskylimit_new_nothingnew_2/_run_log_/_run-2026-12-31_12-13-54-arot-paper-r1.log +a
-#arot-log
+#2 -f-/mnt/local/aiskylimit_new_nothingnew_2/na27/out/share/r45_main.log,/mnt/local/aiskylimit_new_nothingnew_2/na27/out/share/r45_k.tgz,/mnt/local/aiskylimit_new_nothingnew_2/na27/out/share/r45_k4.tgz,/mnt/local/aiskylimit_new_nothingnew_2/na27/out/share/r45_f_plain-25000-L2_101.log,/mnt/local/aiskylimit_new_nothingnew_2/na27/out/share/r45_f_drop-25000-L2_101.log,/mnt/local/aiskylimit_new_nothingnew_2/na27/out/share/r45_f_plain-25000-L3_101.log,/mnt/local/aiskylimit_new_nothingnew_2/na27/out/share/r45_f_ds-25000_101.log,/mnt/local/aiskylimit_new_nothingnew_2/na27/out/share/r45_f_bod-25000_101.log +a # 1798722905
+#na27-log
 #v1
 
 
