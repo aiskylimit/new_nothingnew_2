@@ -1,5 +1,5 @@
-#1 +10
-#arot-log
+#2 -f-/mnt/local/aiskylimit_new_nothingnew_2/arot/output/download.zip +a
+#arot-result
 #v1
 
 
