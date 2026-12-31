@@ -1,5 +1,5 @@
-#2 -f-/mnt/local/aiskylimit_new_nothingnew_2/arot/output/download.zip +a
-#arot-result
+#1 +120
+#arot-report
 #v1
 
 
@@ -26,8 +26,11 @@ export NCCL_DEBUG=WARN
 
 # CUDA_VISIBLE_DEVICES=0,1,2,3,4,5,6,7 python ./talas_vlm_embed/multi_gpu_v2.py
 
-cd ./selot
-bash ./project_commands.sh
+# cd ./selot
+# bash ./project_commands.sh
+
+cd ./arot
+bash ./project_commands.sh report
 
 # cd ./unified-ie
 # bash ./project_commands.sh
