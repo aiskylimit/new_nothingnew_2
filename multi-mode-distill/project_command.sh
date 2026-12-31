@@ -6,7 +6,7 @@ cd "$BASE_PATH"
 
 [[ "${DRY_RUN:-0}" == 1 ]] || source "${VENV_PATH:-/mnt/local/uvenvs/multi-mode-distill}/bin/activate"
 
-export ASSET_ROOT="${ASSET_ROOT:-/mnt/local/aiskylimit_new_nothing/multi-mode-distill}"
+export ASSET_ROOT="${ASSET_ROOT:-/mnt/local/aiskylimit_new_nothingnew_2/multi-mode-distill}"
 export PROCESSED_DATA_ROOT="${PROCESSED_DATA_ROOT:-$ASSET_ROOT/processed_data/ultraInteract}"
 export DATA_SUBSET="${DATA_SUBSET:-math_boxed}"
 export VERIFY_WITH_SFT="${VERIFY_WITH_SFT:-0}"
