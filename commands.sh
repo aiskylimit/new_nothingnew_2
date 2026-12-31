@@ -1,4 +1,4 @@
-#1 +120
+#2
 #multi
 #v2
 
@@ -21,9 +21,9 @@ export NCCL_DEBUG=WARN
 # cd ./na27
 # bash ./project_commands.sh
 
-cd ./multi-mode-distill
-bash project_command.sh
-python scripts/eval/aggregate_results.py
+# cd ./multi-mode-distill
+# bash project_command.sh
+# python scripts/eval/aggregate_results.py
 
 # cd ./seqqa
 # bash ./project_commands.sh
