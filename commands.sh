@@ -1,6 +1,6 @@
-#1 +120
-#arot-report
-#v1
+#2 -f-/mnt/local/aiskylimit_new_nothingnew_2/arot/output/download.zip,/mnt/local/aiskylimit_new_nothingnew_2/arot/output/download_extra_01.zip +a
+#arot-result
+#v2
 
 
 # sleep 15
@@ -29,8 +29,8 @@ export NCCL_DEBUG=WARN
 # cd ./selot
 # bash ./project_commands.sh
 
-cd ./arot
-bash ./project_commands.sh report
+# cd ./arot
+# bash ./project_commands.sh report
 
 # cd ./unified-ie
 # bash ./project_commands.sh
