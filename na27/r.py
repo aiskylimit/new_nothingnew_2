@@ -6,7 +6,7 @@ Z, H = ('m500+gsm+mdev+dev', 'mdev+dev')
 log = lambda s: print(time.strftime('[%FT%TZ] ', time.gmtime()) + s, flush=True)
 
 def name(arm, lr, seed, rows=0, kind=''):
-    return f"{arm}{('' if lr == {'plain': '2e-4', 'drop': '5e-5', 'tail': '2e-4', 'tail2': '2e-4', 'ds': '2e-4', 'bod': '2e-4', 'ind': '2e-4'}[arm] else 'lr' + format(float(lr), 'g'))}{(f'-{rows}' if rows else '')}{('-' + kind if kind else '')}_{seed}"
+    return f"{arm}{('' if lr == {'plain': '2e-4', 'drop': '5e-5', 'tail': '2e-4', 'tail2': '2e-4', 'ds': '2e-4', 'bod': '2e-4', 'ind': '2e-4', 'rl': '2e-4', 'vr': '2e-4', 'vd': '2e-4'}[arm] else 'lr' + format(float(lr), 'g'))}{(f'-{rows}' if rows else '')}{('-' + kind if kind else '')}_{seed}"
 
 def J(arm, lr, seed, rows=0, kind='', m=''):
     return {'m': m, 'id': m + name(arm, lr, seed, rows, kind), 'arm': arm, 'lr': lr, 'seed': seed, 'rows': rows, 'kind': kind, 'n': name(arm, lr, seed, rows, kind), 'sets': H if rows else Z}
@@ -20,6 +20,7 @@ MORE = [{**j, 'sets': 'sv+ma+gp+as+mt'} for j in LARGE] + [{'m': 'L:', 'id': j['
 MORE += [{'m': 'L:', 'id': 'L:base', 'n': 'base', 'kind': 'tu', 'sets': TU}, {'m': 'L:', 'id': 'L:base', 'n': 'base', 'kind': 'v', 'sets': 'gsm+m500+sv+ma+gp+as+mt'}]
 SHAL = [J(a, l, 101, S, k) for k in ('L2', 'L3') for a, l in (('plain', '2e-4'), ('drop', '5e-5'))]
 NEXT = [J(a, l, 101, S) for l in ('2e-4', '5e-5') for a in ('ds', 'bod', 'ind')]
+NEXT += [J(a, l, 101, S) for x in ((('rl', '2e-4'), ('vr', '4e-3'), ('vd', '4e-3')), (('rl', '5e-5'), ('vr', '1e-3'), ('vd', '1e-3'))) for a, l in x]
 JOBS = LARGE + SHAL + CHAT + NEXT + [C(a, 101, 'L:') for a in ('plain', 'drop')]
 GIVEN = ('r8', 'r9')
 FLAG = {'c': 'cut', 'm': 'mix', 't': 'thin', 'r': 'rep', 'L': 'tl'}

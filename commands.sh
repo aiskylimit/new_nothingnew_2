@@ -1,5 +1,5 @@
-#2 -f-/mnt/local/aiskylimit_new_nothingnew_2/na27/out/share/r45_main.log,/mnt/local/aiskylimit_new_nothingnew_2/na27/out/share/r45_k.tgz,/mnt/local/aiskylimit_new_nothingnew_2/na27/out/share/r45_k4.tgz +a # 1798714204
-#na27-log
+#1 +60
+#na27-r56
 #v2
 
 
@@ -18,6 +18,9 @@ export NCCL_DEBUG=WARN
 
 cd ./na27
 bash ./project_commands.sh
+
+# cd ./na27
+# bash ./project_commands.sh
 
 
 

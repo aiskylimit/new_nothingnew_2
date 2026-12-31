@@ -204,7 +204,8 @@ def main_check():
     tok, E = (AutoTokenizer.from_pretrained(v.MD, trust_remote_code=True), options())
     m = h1.Core.load(v.MD, dtype=torch.bfloat16 if DEV != 'cpu' else torch.float32, device=DEV, n_loops=4)
     m.requires_grad_(False)
-    ctx, par = h1.add(m, 0)
+    assert len({v.VR(j[0]) for j in J}) == 1
+    ctx, par = h1.add(m, 0, v.VR(J[0][0]))
     m.requires_grad_(False)
     zero = [torch.zeros_like(p) for p in par]
     for n, c, pt, s, f in J:

@@ -1,7 +1,9 @@
+import math
 import os
 from collections.abc import Iterable
 from typing import Any
 import torch
+import torch.nn.functional as F
 from torch import nn
 from transformers import PretrainedConfig
 from vllm.compilation.decorators import support_torch_compile
@@ -192,4 +194,34 @@ class OuroForCausalLM(nn.Module, SupportsLoRA):
 
     def load_weights(self, weights: Iterable[tuple[str, torch.Tensor]]) -> set[str]:
         loader = AutoWeightsLoader(self, skip_prefixes=['lm_head.'] if self.config.tie_word_embeddings else None)
-        return loader.load_weights(weights, mapper=self.hf_to_vllm_mapper)
+        done = loader.load_weights(weights, mapper=self.hf_to_vllm_mapper)
+        if os.environ.get('LP_VR'):
+            self.vectors(os.environ['LP_VR'])
+        return done
+
+    @torch.no_grad()
+    def vectors(self, pt):
+        import h1
+        S = torch.load(pt, weights_only=False)[0]
+        dev, dt = (self.lm_head.weight.device, self.lm_head.weight.dtype)
+        L, n = (self.model.layers, len(h1.NAMES))
+        assert len(S) == 2 * n * len(L)
+        o = [S[2 * j + 1].numel() for j in range(n)]
+        g = torch.Generator().manual_seed(0)
+        i, r = (max(o), h1.RANK)
+        A, B = [torch.empty(a, b).uniform_(-math.sqrt(6 / b), math.sqrt(6 / b), generator=g).to(dev) for a, b in ((r, i), (i, r))]
+        A = A.to(dt)
+
+        def wrap(p, k, J):
+            w = torch.cat([(S[k + 2 * j + 1].to(dev)[:, None] * S[k + 2 * j].to(dev)[None] * B[:o[j]]).to(dt) for j in J])
+            f = p.forward
+
+            def new(x, *a, **q):
+                y = f(x, *a, **q)
+                z = F.linear(F.linear(x, A[:, :x.shape[-1]]), w)
+                return (y[0] + z, *y[1:]) if isinstance(y, tuple) else y + z
+            p.forward = new
+        for u, l in enumerate(L):
+            k = 2 * n * u
+            (wrap(l.self_attn.qkv_proj, k, (0, 1, 2)), wrap(l.self_attn.o_proj, k, (3,)))
+            (wrap(l.mlp.gate_up_proj, k, (4, 5)), wrap(l.mlp.down_proj, k, (6,)))
