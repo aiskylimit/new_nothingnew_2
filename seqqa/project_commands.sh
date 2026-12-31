@@ -10,13 +10,9 @@ GPU_CO_DINH="2 3"   # de "" thi tu do GPU trong
 RUN_MOI_GPU=2       # so run chay cung luc tren mot GPU; moi run dung toi da khoang 65 GB
 CAN_CO="models/Qwen3-4B-Base/config.json data/wikitext/train-00000-of-00001.parquet data/gsm8k/train-00000-of-00001.parquet data/compose-cl"
 # Xep theo muc quan trong: bi cat giua chung thi phan da xong van dung duoc
-RUNS="base
-lq_real_50 rq_real_50 lq_real_v2_50 rq_real_v2_50 lq_full_50 rq_full_50
-lq_replay_20 rq_replay_20 lq_text_20 rq_text_20
-lq_replay_lr1e-4_20 rq_replay_lr1e-4_20 lq_replay_lr2e-4_20 rq_replay_lr2e-4_20
-lq_replay_ce_20 rq_replay_ce_20
-two_lq_plain two_lq_text two_lq_rand two_sq_plain two_sq_text two_sq_rand
-lq_none_20 rq_none_20 lq_none_lr1e-4_20 rq_none_lr1e-4_20"
+RUNS="rq_real_v2_lr1e-4_50 rq_replay_lr1e-4_50 lq_full_lr1e-4_50 rq_full_lr1e-4_50
+lq_replay_lr1e-4_50 lq_real_v2_lr1e-4_50
+lq_replay_lr5e-5_20 rq_replay_lr5e-5_20"
 RUNS="${CHI_CHAY:-$RUNS}"
 
 mot_run() {
