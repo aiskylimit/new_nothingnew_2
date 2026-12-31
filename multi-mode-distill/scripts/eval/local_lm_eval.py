@@ -4,7 +4,6 @@
 from __future__ import annotations
 
 import argparse
-import functools
 import os
 import re
 import sys
@@ -13,8 +12,6 @@ from typing import Any
 
 import datasets
 import evaluate
-
-from verify_mbpp import wrap_code_eval_metric
 
 
 DATASET_DIRECTORIES = {
@@ -26,6 +23,7 @@ DATASET_DIRECTORIES = {
     "cais/mmlu": "mmlu",
     "TIGER-Lab/MMLU-Pro": "mmlu_pro",
     "SaylorTwift/bbh": "bbh",
+    "Idavidrein/gpqa": "gpqa",
 }
 
 TASK_DATASETS = {
@@ -39,68 +37,15 @@ TASK_DATASETS = {
     "mmlu_stem": {"cais/mmlu"},
     "mmlu_pro_math": {"TIGER-Lab/MMLU-Pro"},
     "bbh_cot_fewshot": {"SaylorTwift/bbh"},
+    "gpqa_main_cot_zeroshot": {"Idavidrein/gpqa"},
+    "gpqa_diamond_cot_zeroshot": {"Idavidrein/gpqa"},
+    "gpqa_main_cot_n_shot": {"Idavidrein/gpqa"},
+    "gpqa_diamond_cot_n_shot": {"Idavidrein/gpqa"},
+    "gpqa_main_zeroshot": {"Idavidrein/gpqa"},
+    "gpqa_diamond_zeroshot": {"Idavidrein/gpqa"},
+    "gpqa_main_n_shot": {"Idavidrein/gpqa"},
+    "gpqa_diamond_n_shot": {"Idavidrein/gpqa"},
 }
-
-def merge_system_into_first_user(
-    chat_history: list[dict[str, str]],
-) -> list[dict[str, str]]:
-
-    system_parts: list[str] = []
-    normalized: list[dict[str, str]] = []
-    first_non_system_seen = False
-
-    for message in chat_history:
-        role = message["role"]
-        content = message["content"]
-        if role == "system":
-            if first_non_system_seen:
-                raise ValueError(
-                    "Gemma only supports system instructions before the first user turn"
-                )
-            if content:
-                system_parts.append(content)
-            continue
-        first_non_system_seen = True
-        normalized.append(dict(message))
-
-    if not system_parts:
-        return normalized
-
-    try:
-        first_user = next(
-            index for index, message in enumerate(normalized) if message["role"] == "user"
-        )
-    except StopIteration as error:
-        raise ValueError(
-            "Cannot merge a Gemma system instruction without a user turn"
-        ) from error
-
-    system_text = "\n\n".join(system_parts)
-    user_message = normalized[first_user]
-    user_message["content"] = f"{system_text}\n\n{user_message['content']}"
-    return normalized
-
-
-def install_gemma_vllm_chat_adapter() -> None:
-    """Make lm-eval preserve system instructions when evaluating Gemma 2."""
-    from lm_eval.models.vllm_causallms import VLLM
-
-    original = VLLM.apply_chat_template
-    if getattr(original, "_gemma_system_adapter", False):
-        return
-
-    @functools.wraps(original)
-    def apply_gemma_chat_template(self, chat_history, *args, **kwargs):
-        return original(
-            self,
-            merge_system_into_first_user(chat_history),
-            *args,
-            **kwargs,
-        )
-
-    apply_gemma_chat_template._gemma_system_adapter = True
-    VLLM.apply_chat_template = apply_gemma_chat_template
-
 
 DATA_FILE_PATTERN = re.compile(
     r"^(?P<split>.+?)(?:-\d+-of-\d+)?\.(?:arrow|csv|json|jsonl|parquet)$"
@@ -151,14 +96,33 @@ def install_offline_loaders() -> None:
         require_path(local_path, f"dataset mirror for {source}")
 
         name = args[1] if len(args) > 1 else kwargs.get("name")
+        target_source = str(local_path)
+        config_file = None
+        config_loader = None
+        if name:
+            for ext in ("csv", "parquet", "jsonl", "json"):
+                candidate = local_path / f"{name}.{ext}"
+                if candidate.is_file():
+                    config_file = candidate
+                    config_loader = "json" if ext == "jsonl" else ext
+                    break
         config_path = local_path / str(name) if name else None
         if name is None and (local_path / "data").is_dir():
             config_path = local_path / "data"
-        if config_path is not None and config_path.is_dir():
+        if config_file is not None:
+            target_source = config_loader
+            if len(args) > 1:
+                mutable_args = list(args)
+                mutable_args[1] = None
+                args = tuple(mutable_args)
+            elif name is not None:
+                kwargs["name"] = None
+            kwargs["data_files"] = {"train": str(config_file)}
+        elif config_path is not None and config_path.is_dir():
             # HF dataset snapshots store many named configs as subdirectories.
             # Loading that directory directly avoids resolving the repo config
             # through the Hub while preserving the task's requested split.
-            local_path = config_path
+            target_source = str(config_path)
             if len(args) > 1:
                 mutable_args = list(args)
                 mutable_args[1] = None
@@ -171,10 +135,10 @@ def install_offline_loaders() -> None:
 
         if args:
             mutable_args = list(args)
-            mutable_args[0] = str(local_path)
+            mutable_args[0] = target_source
             args = tuple(mutable_args)
         else:
-            kwargs["path"] = str(local_path)
+            kwargs["path"] = target_source
 
         # Hub-only options do not apply when the first argument is a local path.
         kwargs.pop("revision", None)
@@ -182,7 +146,7 @@ def install_offline_loaders() -> None:
         kwargs.pop("trust_remote_code", None)
         if os.environ.get("EVAL_DEBUG_LOCAL") == "1":
             print(
-                f"local dataset: {source} (config={name}) -> {local_path}",
+                f"local dataset: {source} (config={name}) -> {target_source}",
                 file=sys.stderr,
             )
         return original_load_dataset(*args, **kwargs)
@@ -194,10 +158,7 @@ def install_offline_loaders() -> None:
         metric_file = eval_data_root() / "code_eval" / "code_eval.py"
         require_path(metric_file, "local code_eval metric")
         require_path(metric_file.with_name("execute.py"), "local code_eval executor")
-        metric = original_evaluate_load(str(metric_file), *args, **kwargs)
-        if os.environ.get("MBPP_CLEAN_SENTENCEPIECE", "0") == "1":
-            metric = wrap_code_eval_metric(metric)
-        return metric
+        return original_evaluate_load(str(metric_file), *args, **kwargs)
 
     datasets.load_dataset = load_local_dataset
     evaluate.load = load_local_metric
@@ -241,9 +202,6 @@ def main() -> None:
     if len(sys.argv) > 1 and sys.argv[1] == "check":
         check_local_tasks(sys.argv[2:])
         return
-
-    if os.environ.get("EVAL_GEMMA_MERGE_SYSTEM") == "1":
-        install_gemma_vllm_chat_adapter()
 
     from lm_eval.__main__ import cli_evaluate
 

@@ -1,4 +1,4 @@
-#2 -0-10 +a
+#i multi-mode-distill.txt
 #na27-r54
 #v2
 
