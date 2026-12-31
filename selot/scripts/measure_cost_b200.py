@@ -401,6 +401,59 @@ def print_md_table(title: str, rows: List[Dict[str, Any]], show_mem: bool = True
             )
 
 
+def build_summary(rows_A, rows_B, rows_C, prefill_results, mem_info, bs_batched: int) -> List[Dict[str, Any]]:
+    """One row per method with the headline number of every phase (pooled overhead vs Base)."""
+    def by_method(rows):
+        return {r["method"]: r for r in rows}
+
+    A, B, C = by_method(rows_A), by_method(rows_B), by_method(rows_C)
+    D1 = by_method(prefill_results.get("prefill_bs1", []))
+    DN = by_method(prefill_results.get(f"prefill_bs{bs_batched}", []))
+    out = []
+    for r in rows_A:
+        k = r["method"]
+        out.append({
+            "method": k,
+            "alpha": r["alpha"],
+            "bsN_ms_per_prompt": A[k]["ms_per_prompt_pooled_mean"],
+            "bsN_overhead_pct": A[k]["overhead_pct_pooled"],
+            "bsN_tok_per_s": A[k]["tok_per_s"],
+            "bs1_ms_per_prompt": B[k]["ms_per_prompt_pooled_mean"] if k in B else None,
+            "bs1_overhead_pct": B[k]["overhead_pct_pooled"] if k in B else None,
+            "mixed_overhead_pct": C[k]["overhead_pct_pooled"] if k in C else None,
+            "ttft_bs1_overhead_pct": D1[k]["overhead_pct_pooled"] if k in D1 else None,
+            "ttft_bsN_overhead_pct": DN[k]["overhead_pct_pooled"] if k in DN else None,
+            "extra_peak_vram_bsN_mb": mem_info[k]["extra_peak_vram_batched_mb"],
+            "map_mb": mem_info[k]["map_mb"],
+        })
+    return out
+
+
+def print_summary_table(summary: List[Dict[str, Any]], bs_batched: int):
+    def pct(v):
+        return "n/a" if v is None else f"{v:+.2f}%"
+
+    def num(v, fmt):
+        return "n/a" if v is None else format(v, fmt)
+
+    n = bs_batched
+    print(f"\n### SUMMARY (one row per method; Ov% = pooled overhead vs Base, same inputs)", flush=True)
+    print(
+        f"| Method | alpha | bs{n} ms/p | bs{n} Ov% | bs{n} tok/s | bs1 ms/p | bs1 Ov% | Mixed bs{n} Ov% | "
+        f"TTFT bs1 Ov% | TTFT bs{n} Ov% | Extra peak VRAM bs{n} MiB | Map MiB |",
+        flush=True,
+    )
+    print("|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|", flush=True)
+    for r in summary:
+        print(
+            f"| {r['method']} | {r['alpha']} | {r['bsN_ms_per_prompt']:.2f} | {pct(r['bsN_overhead_pct'])} | "
+            f"{r['bsN_tok_per_s']:.1f} | {num(r['bs1_ms_per_prompt'], '.2f')} | {pct(r['bs1_overhead_pct'])} | "
+            f"{pct(r['mixed_overhead_pct'])} | {pct(r['ttft_bs1_overhead_pct'])} | {pct(r['ttft_bsN_overhead_pct'])} | "
+            f"{r['extra_peak_vram_bsN_mb']:.1f} | {r['map_mb']:.2f} |",
+            flush=True,
+        )
+
+
 def main():
     p = argparse.ArgumentParser()
     p.add_argument("--model", required=True)
@@ -821,6 +874,7 @@ def main():
         "batched_mixed_50_50": rows_C,
         "prefill_ttft": prefill_results,
     }
+    report["summary"] = build_summary(rows_A, rows_B, rows_C, prefill_results, mem_info, args.bs_batched)
 
     out_p = Path(args.out)
     out_p.parent.mkdir(parents=True, exist_ok=True)
@@ -844,6 +898,7 @@ def main():
         )
     for k, prows in prefill_results.items():
         print_md_table(f"D. Pure Prefill / TTFT ({k})", prows, show_mem=False)
+    print_summary_table(report["summary"], args.bs_batched)
 
     print("\n=== BEGIN_B200_COST_JSON ===", flush=True)
     print(json.dumps(report, indent=2), flush=True)
