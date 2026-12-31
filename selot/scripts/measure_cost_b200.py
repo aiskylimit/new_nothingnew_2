@@ -28,6 +28,7 @@ import argparse
 import gc
 import json
 import os
+import platform
 import statistics
 import subprocess
 import sys
@@ -305,6 +306,52 @@ def query_gpu_telemetry() -> str:
         return f"unavailable ({e})"
 
 
+def collect_hardware_spec() -> Dict[str, Any]:
+    """Collect exact machine specs (GPU, VRAM, driver, CPU, RAM, OS) for paper reporting."""
+    props = torch.cuda.get_device_properties(0)
+    driver = "unknown"
+    try:
+        driver = subprocess.check_output(
+            ["nvidia-smi", "--query-gpu=driver_version", "--format=csv,noheader"],
+            text=True,
+            timeout=5,
+        ).strip().splitlines()[0].strip()
+    except Exception:
+        pass
+    cpu_model = platform.processor() or "unknown"
+    try:
+        for line in Path("/proc/cpuinfo").read_text(encoding="utf-8", errors="ignore").splitlines():
+            if line.lower().startswith("model name"):
+                cpu_model = line.split(":", 1)[1].strip()
+                break
+    except Exception:
+        pass
+    ram_gb = None
+    try:
+        for line in Path("/proc/meminfo").read_text(encoding="utf-8", errors="ignore").splitlines():
+            if line.startswith("MemTotal:"):
+                kb = int(line.split()[1])
+                ram_gb = round(kb / (1024 ** 2), 1)
+                break
+    except Exception:
+        pass
+    return {
+        "gpu_count": torch.cuda.device_count(),
+        "gpu_name": props.name,
+        "gpu_vram_gb": round(props.total_memory / (1024 ** 3), 1),
+        "gpu_compute_capability": f"{props.major}.{props.minor}",
+        "nvidia_driver": driver,
+        "cuda_version": torch.version.cuda,
+        "cpu_model": cpu_model,
+        "cpu_logical_cores": os.cpu_count(),
+        "host_ram_gb": ram_gb,
+        "os": f"{platform.system()} {platform.release()}",
+        "python": platform.python_version(),
+        "pytorch": torch.__version__,
+        "transformers": transformers.__version__,
+    }
+
+
 def print_md_table(title: str, rows: List[Dict[str, Any]], show_mem: bool = True):
     print(f"\n### {title}", flush=True)
     if show_mem:
@@ -367,11 +414,18 @@ def main():
     torch.backends.cuda.matmul.allow_tf32 = True
     torch.backends.cudnn.allow_tf32 = True
 
+    hw = collect_hardware_spec()
     print("==========================================================================", flush=True)
     print("SELOT TABLE 6 PUBLICATION-GRADE B200 BENCHMARK (Llama-3.1-8B-Instruct)", flush=True)
     print(
-        f"PyTorch={torch.__version__} | Transformers={transformers.__version__} | "
-        f"CUDA={torch.version.cuda} | cpu_threads={args.cpu_threads}",
+        f"Hardware: {hw['gpu_count']}x {hw['gpu_name']} ({hw['gpu_vram_gb']} GB, CC {hw['gpu_compute_capability']}, "
+        f"Driver {hw['nvidia_driver']}) | CPU: {hw['cpu_model']} ({hw['cpu_logical_cores']} threads, "
+        f"RAM {hw['host_ram_gb']} GB)",
+        flush=True,
+    )
+    print(
+        f"Software: Python={hw['python']} | PyTorch={hw['pytorch']} | Transformers={hw['transformers']} | "
+        f"CUDA={hw['cuda_version']} | cpu_threads={args.cpu_threads}",
         flush=True,
     )
     try:
@@ -518,10 +572,13 @@ def main():
         f"{args.bs_batched * args.batched_rounds} prompts/method, {args.new_tokens} new tokens)...",
         flush=True,
     )
+    # Sort prompts by length before batching (exact match with scripts/generate.py: minimizes left-padding waste)
+    alp_pool_batched = sorted(alp_formatted[16 : 16 + args.bs_batched * args.batched_rounds], key=len)
     batched_inputs = [
-        tokenize(tok, alp_formatted[16 + i * args.bs_batched : 16 + (i + 1) * args.bs_batched], dev)
+        tokenize(tok, alp_pool_batched[i * args.bs_batched : (i + 1) * args.bs_batched], dev)
         for i in range(args.batched_rounds)
     ]
+    batched_seq_lens = [int(b["input_ids"].shape[1]) for b in batched_inputs]
     wall_A = {k: [] for k in method_list}
     cuda_A = {k: [] for k in method_list}
     cast_rates_A = []
@@ -570,6 +627,7 @@ def main():
         flush=True,
     )
     online_inputs = [tokenize(tok, [alp_formatted[16 + i]], dev) for i in range(args.online_prompts)]
+    online_seq_lens = [int(b["input_ids"].shape[1]) for b in online_inputs]
     wall_B = {k: [] for k in method_list}
     cuda_B = {k: [] for k in method_list}
     cast_rates_B = []
@@ -689,9 +747,43 @@ def main():
     report = {
         "meta": {
             "model": Path(args.model).name,
-            "gpu": gpu_name,
+            "hardware": hw,
+            "gpu": f"{hw['gpu_count']}x {hw['gpu_name']} ({hw['gpu_vram_gb']} GB)",
             "dtype": "bfloat16",
             "attn_implementation": attn_impl,
+            "decoding": f"greedy (do_sample=False, use_cache=True, exact {args.new_tokens} new tokens)",
+            "batching": {
+                "batched_alpaca": {
+                    "batch_size": args.bs_batched,
+                    "rounds": args.batched_rounds,
+                    "n_prompts": args.bs_batched * args.batched_rounds,
+                    "length_sorted": True,
+                    "seq_len_min_med_max": [
+                        min(batched_seq_lens),
+                        int(statistics.median(batched_seq_lens)),
+                        max(batched_seq_lens),
+                    ],
+                },
+                "online_bs1_alpaca": {
+                    "batch_size": 1,
+                    "n_prompts": args.online_prompts,
+                    "seq_len_min_med_max": [
+                        min(online_seq_lens),
+                        int(statistics.median(online_seq_lens)),
+                        max(online_seq_lens),
+                    ],
+                },
+                "batched_mixed_50_50": {
+                    "batch_size": args.bs_batched,
+                    "rounds": args.mixed_rounds,
+                    "n_prompts": args.bs_batched * args.mixed_rounds,
+                    "composition": "50% AlpacaEval + 50% PAIR",
+                },
+                "prefill_ttft": {
+                    "batch_sizes": [1, args.bs_batched],
+                    "repeats": args.prefill_repeats,
+                },
+            },
             "pytorch": torch.__version__,
             "transformers": transformers.__version__,
             "cuda": torch.version.cuda,
