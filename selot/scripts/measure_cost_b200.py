@@ -101,11 +101,21 @@ def summarize_paired(
     med_cuda_ms = statistics.median(per_prompt_cuda)
     med_cuda_ov = statistics.median(paired_cuda_ov)
 
-    # Throughput: total tokens/s across batch (for bs=1 this equals single-stream tok/s)
-    batch_med_s = (med_ms * batch_size) / 1000.0
-    tok_per_s = (batch_size * new_tokens) / batch_med_s if batch_med_s > 0 else 0.0
+    # Pooled mean over ALL prompts (= total time / total prompts). With length-sorted batches the per-round times
+    # differ systematically by prompt length, so median/IQR/std across rounds describe length spread, not noise:
+    # the headline ms/p is the pooled mean, and measurement noise is read from the paired overhead (same batch).
+    n_prompts_total = batch_size * len(method_ms)
+    pooled_ms = sum(method_ms) / n_prompts_total if n_prompts_total else 0.0
+    pooled_cuda_ms = sum(method_cuda_ms) / n_prompts_total if n_prompts_total else 0.0
+    pooled_ov = (sum(method_ms) - sum(base_ms)) / sum(base_ms) * 100.0 if sum(base_ms) > 0 else 0.0
+    # Throughput: total generated tokens / total time (for bs=1 this equals single-stream tok/s)
+    total_s = sum(method_ms) / 1000.0
+    tok_per_s = (n_prompts_total * new_tokens) / total_s if total_s > 0 else 0.0
 
     return {
+        "ms_per_prompt_pooled_mean": round(pooled_ms, 2),
+        "cuda_ms_per_prompt_pooled_mean": round(pooled_cuda_ms, 2),
+        "overhead_pct_pooled": round(pooled_ov, 2),
         "ms_per_prompt_median": round(med_ms, 2),
         "ms_per_prompt_iqr": round(iqr_ms, 2),
         "ms_per_prompt_trimmed_mean": round(mean_tr_ms, 2),
@@ -356,17 +366,17 @@ def print_md_table(title: str, rows: List[Dict[str, Any]], show_mem: bool = True
     print(f"\n### {title}", flush=True)
     if show_mem:
         print(
-            "| Method | alpha | Median ms/p (IQR) | Trimmed ms/p (+-std) | Paired Ov% (Med / Trim) | "
+            "| Method | alpha | Mean ms/p | Ov% (pooled) | Paired Ov% Med (IQR) | Paired Ov% Trim (+-std) | "
             "CUDA Ov% | tok/s | Map MiB | Res VRAM MiB | Peak VRAM GB |",
             flush=True,
         )
-        print("|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|", flush=True)
+        print("|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|", flush=True)
         for r in rows:
             print(
                 f"| {r['method']} | {r['alpha']} | "
-                f"{r['ms_per_prompt_median']:.2f} ({r['ms_per_prompt_iqr']:.2f}) | "
-                f"{r['ms_per_prompt_trimmed_mean']:.2f} (+-{r['ms_per_prompt_trimmed_std']:.2f}) | "
-                f"{r['overhead_pct_median']:+.2f}% / {r['overhead_pct_trimmed_mean']:+.2f}% | "
+                f"{r['ms_per_prompt_pooled_mean']:.2f} | {r['overhead_pct_pooled']:+.2f}% | "
+                f"{r['overhead_pct_median']:+.2f}% ({r['overhead_pct_iqr']:.2f}) | "
+                f"{r['overhead_pct_trimmed_mean']:+.2f}% (+-{r['overhead_pct_trimmed_std']:.2f}) | "
                 f"{r['cuda_overhead_pct_median']:+.2f}% | "
                 f"{r['tok_per_s']:.1f} | {r['map_mb']:.2f} | {r['resident_vram_mb']:.2f} | "
                 f"{r['peak_vram_gb']:.3f} |",
@@ -374,19 +384,19 @@ def print_md_table(title: str, rows: List[Dict[str, Any]], show_mem: bool = True
             )
     else:
         print(
-            "| Method | alpha | Median ms/p (IQR) | Trimmed ms/p (+-std) | Paired Ov% (Med / Trim) | "
-            "CUDA Ov% | tok/s | CV% |",
+            "| Method | alpha | Mean ms/p | Ov% (pooled) | Paired Ov% Med (IQR) | Paired Ov% Trim (+-std) | "
+            "CUDA Ov% | tok/s |",
             flush=True,
         )
         print("|---|---:|---:|---:|---:|---:|---:|---:|", flush=True)
         for r in rows:
             print(
                 f"| {r['method']} | {r['alpha']} | "
-                f"{r['ms_per_prompt_median']:.2f} ({r['ms_per_prompt_iqr']:.2f}) | "
-                f"{r['ms_per_prompt_trimmed_mean']:.2f} (+-{r['ms_per_prompt_trimmed_std']:.2f}) | "
-                f"{r['overhead_pct_median']:+.2f}% / {r['overhead_pct_trimmed_mean']:+.2f}% | "
+                f"{r['ms_per_prompt_pooled_mean']:.2f} | {r['overhead_pct_pooled']:+.2f}% | "
+                f"{r['overhead_pct_median']:+.2f}% ({r['overhead_pct_iqr']:.2f}) | "
+                f"{r['overhead_pct_trimmed_mean']:+.2f}% (+-{r['overhead_pct_trimmed_std']:.2f}) | "
                 f"{r['cuda_overhead_pct_median']:+.2f}% | "
-                f"{r['tok_per_s']:.1f} | {r['cv_trimmed_pct']:.2f}% |",
+                f"{r['tok_per_s']:.1f} |",
                 flush=True,
             )
 
@@ -409,10 +419,10 @@ def main():
     p.add_argument("--cpu-threads", type=int, default=4)
     args = p.parse_args()
 
-    # Stabilize CPU thread pool & TF32 for clean reproducible timing
+    # Stabilize CPU thread pool. TF32 matmul stays at the PyTorch default (off), as in the eval pipeline
+    # (scripts/generate.py never enables it): TF32 would speed up the steering maps' fp32 math and understate overhead.
     torch.set_num_threads(args.cpu_threads)
-    torch.backends.cuda.matmul.allow_tf32 = True
-    torch.backends.cudnn.allow_tf32 = True
+    torch.backends.cuda.matmul.allow_tf32 = False
 
     hw = collect_hardware_spec()
     print("==========================================================================", flush=True)
@@ -723,9 +733,15 @@ def main():
         flush=True,
     )
     prefill_results = {}
+    # batched_inputs is length-sorted: [0] would be the 32 SHORTEST prompts; use the median-length batch
+    prefill_bsN_idx = len(batched_inputs) // 2
+    prefill_seq_lens = {
+        "prefill_bs1": int(online_inputs[0]["input_ids"].shape[1]),
+        f"prefill_bs{args.bs_batched}": int(batched_inputs[prefill_bsN_idx]["input_ids"].shape[1]),
+    }
     for label, bs, sample_batch in [
         ("prefill_bs1", 1, online_inputs[0]),
-        (f"prefill_bs{args.bs_batched}", args.bs_batched, batched_inputs[0]),
+        (f"prefill_bs{args.bs_batched}", args.bs_batched, batched_inputs[prefill_bsN_idx]),
     ]:
         pw = {k: [] for k in method_list}
         pc = {k: [] for k in method_list}
@@ -751,6 +767,9 @@ def main():
             "gpu": f"{hw['gpu_count']}x {hw['gpu_name']} ({hw['gpu_vram_gb']} GB)",
             "dtype": "bfloat16",
             "attn_implementation": attn_impl,
+            "tf32_matmul": bool(torch.backends.cuda.matmul.allow_tf32),
+            "ms_per_prompt_definition": "pooled mean = total wall time / total prompts; overhead noise = paired "
+                                        "per-round overhead vs Base on the same batch",
             "decoding": f"greedy (do_sample=False, use_cache=True, exact {args.new_tokens} new tokens)",
             "batching": {
                 "batched_alpaca": {
@@ -782,6 +801,8 @@ def main():
                 "prefill_ttft": {
                     "batch_sizes": [1, args.bs_batched],
                     "repeats": args.prefill_repeats,
+                    "bs_batched_batch_index": prefill_bsN_idx,
+                    "seq_len": prefill_seq_lens,
                 },
             },
             "pytorch": torch.__version__,
