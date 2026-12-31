@@ -9,6 +9,7 @@ SRC, MD, K, RAW = (os.environ['LP_SRC'], os.path.join(h1.BASE, 'models', SIZE), 
 TAIL = lambda n: 2 if n.startswith('tail2') else int(n.startswith(('tail', 'tu-tail')))
 IND = lambda n: n.startswith('ind')
 VR = lambda n: bool(re.match('v[rd](lr|[-_])', n))
+RD = lambda n: n.startswith('rd')
 LOOPS = int(os.environ.get('LP_LOOPS', '4'))
 LIM, CUT = (int(os.environ.get('LP_LIMIT', '0')), int(os.environ.get('LP_CAP', '99999')))
 
@@ -59,14 +60,15 @@ def main_write():
     J = [j for j in jobs() if not os.path.exists(f'{K}/{j[4]}.jsonl') and (not os.path.exists(f'{RAW}/{j[4]}.json'))]
     if not J:
         return log('nothing to write')
-    assert len({(TAIL(j[0]), IND(j[0]), VR(j[0]) and j[0]) for j in J}) == 1 and (not (VR(J[0][0]) and any((j[1] != 1 for j in J)))), 'one kind per engine'
+    assert len({(TAIL(j[0]), IND(j[0]), (VR(j[0]) or RD(j[0])) and j[0]) for j in J}) == 1 and (not ((VR(J[0][0]) or RD(J[0][0])) and any((j[1] != 1 for j in J)))), 'one kind per engine'
     os.environ['LP_VR'] = J[0][2] if VR(J[0][0]) else ''
+    os.environ['LP_RD'] = J[0][2] if RD(J[0][0]) else ''
     os.environ['LP_TAIL'], os.environ['LP_IND'] = (str(TAIL(J[0][0])), str(int(IND(J[0][0]))))
     tok, E, P, stop = questions()
     ModelRegistry.register_model('OuroForCausalLM', 'ouro_m:OuroForCausalLM')
     ad = {}
     for n, c, pt, _, _ in J:
-        if n != 'base' and (not VR(n)) and ((n, c) not in ad):
+        if n != 'base' and (not VR(n)) and (not RD(n)) and ((n, c) not in ad):
             ad[n, c] = LoRARequest(f'{n}_x{c:g}', len(ad) + 1, export(pt, n, c))
     m = LLM(model=MD, trust_remote_code=True, dtype='bfloat16', seed=0, max_model_len=int(os.environ.get('LP_LEN', '3584')), max_num_seqs=int(os.environ.get('LP_SEQS', '256')), enforce_eager=True, attention_backend='FLASH_ATTN', kv_cache_memory_bytes=int(float(os.environ.get('LP_KV', '60')) * 1000000000.0), gpu_memory_utilization=float(os.environ.get('LP_VMEM', '0.4')), enable_prefix_caching=False, generation_config='vllm', hf_overrides={'total_ut_steps': LOOPS}, enable_lora=bool(ad), **{'max_loras': min(4, len(ad)), 'max_cpu_loras': 16, 'max_lora_rank': 16} if ad else {})
     for n, c, pt, s, f in J:
@@ -87,8 +89,8 @@ def main_check():
     tok, E, P, stop = questions()
     m = h1.Core.load(MD, dtype=torch.bfloat16, device=h1.DEV, n_loops=LOOPS)
     m.requires_grad_(False)
-    assert len({VR(j[0]) for j in J}) == 1
-    ctx, par = h1.add(m, 0, VR(J[0][0]))
+    assert len({(VR(j[0]), RD(j[0])) for j in J}) == 1
+    ctx, par = h1.add(m, 0, VR(J[0][0]), RD(J[0][0]))
     m.requires_grad_(False)
     zero, bad = ([torch.zeros_like(p) for p in par], [])
     for n, c, pt, s, f in J:

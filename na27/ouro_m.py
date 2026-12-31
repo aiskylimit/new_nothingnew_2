@@ -154,13 +154,16 @@ class OuroModel(nn.Module):
             hidden_states = inputs_embeds
         else:
             hidden_states = self.embed_input_ids(input_ids)
+        mod, S = (getattr(self, 'mod', [None])[0], None)
         for current_ut in range(self.total_ut_steps):
-            residual = None
+            residual, x0 = (None, hidden_states.clone() if mod is not None else None)
             SKIP[1] = current_ut
             SKIP[0] = current_ut < self.total_ut_steps - TAIL if TAIL else False
             for layer in self.layers[self.start_layer:self.end_layer]:
                 hidden_states, residual = layer(positions, hidden_states, current_ut, residual)
             hidden_states, _ = self.norm(hidden_states, residual)
+            if mod is not None:
+                hidden_states, S = mod(x0, hidden_states, S)
         return hidden_states
 
 class OuroForCausalLM(nn.Module, SupportsLoRA):
@@ -197,6 +200,12 @@ class OuroForCausalLM(nn.Module, SupportsLoRA):
         done = loader.load_weights(weights, mapper=self.hf_to_vllm_mapper)
         if os.environ.get('LP_VR'):
             self.vectors(os.environ['LP_VR'])
+        if os.environ.get('LP_RD'):
+            import h1
+            M = h1.Mod(self.config.hidden_size, h1.CLIP[self.config.num_hidden_layers]).to(self.lm_head.weight.device).float()
+            with torch.no_grad():
+                [p.copy_(s) for p, s in zip(M.parameters(), torch.load(os.environ['LP_RD'], weights_only=False)[0], strict=True)]
+            self.model.mod = [M.requires_grad_(False)]
         return done
 
     @torch.no_grad()

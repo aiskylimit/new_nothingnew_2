@@ -67,10 +67,35 @@ class Vec(nn.Module):
             c['vx'], c['va'] = (x, F.linear(x, self.fix[0]))
         d, g = (F.linear(c['va'], w), c.get('g'))
         return self.base(x) + (d if g is None else d * g.to(d.dtype)[:, None, None])
+CLIP = {24: 20.0, 48: 24.0}
 
-def add(m, seed, vec=False):
+class Mod(nn.Module):
+
+    def __init__(self, d, clip, s=256):
+        super().__init__()
+        mlp = lambda a, b: nn.Sequential(nn.Linear(a, a // 4), nn.SiLU(), nn.Linear(a // 4, a // 4), nn.SiLU(), nn.Linear(a // 4, b))
+        self.clip, self.s = (clip, s)
+        self.nz, self.ns, self.enc, self.dec, self.fix = (nn.LayerNorm(d), nn.LayerNorm(s), mlp(d + s, s), nn.Linear(s, 1, bias=False), mlp(d, d))
+        for l in (self.enc[-1], self.fix[-1]):
+            nn.init.zeros_(l.weight)
+            nn.init.zeros_(l.bias)
+
+    def forward(self, x, z, S):
+        a, z = (x.float(), z.float())
+        if S is None:
+            S = z.new_zeros(*z.shape[:-1], self.s)
+        d = z - a
+        S = self.enc(torch.cat([self.nz(z), self.ns(S)], -1)) + S
+        d = d + self.fix(d)
+        d = d * (self.clip / (d.norm(dim=-1, keepdim=True) + 1e-06)).clamp(max=1.0)
+        return ((a + 2 * torch.sigmoid(self.dec(S)) * d).to(x.dtype), S)
+
+def add(m, seed, vec=False, mod=False):
     torch.manual_seed(seed)
     ctx, par = ({}, [])
+    if mod:
+        ctx['mod'] = Mod(m.c['hidden_size'], CLIP[m.n_layers]).to(m.norm.weight.device).float()
+        return (ctx, list(ctx['mod'].parameters()))
     if vec:
         A, B = fixed(m)
         A = A.to(m.layers[0].q_proj.weight.dtype)
@@ -92,12 +117,13 @@ def fwd(m, ids, ctx, gates=None):
     x = m.embed_tokens(ids)
     cos, sin = m._cos_sin(torch.arange(T, device=ids.device)[None], x.dtype)
     out, train = ([], torch.is_grad_enabled())
-    ctx['W'] = {}
+    ctx['W'], S = ({}, None)
     for u in range(m.n_loops):
         ctx['g'] = None if gates is None else gates[u]
         ctx['skip'] = bool(ctx.get('tail')) and u < m.n_loops - ctx['tail']
         ctx['part'] = u if ctx.get('ind') else None
         torch.set_grad_enabled(train and (not ctx['skip']))
+        x0 = x
         for l in m.layers:
             r = x
             y = l.input_layernorm(x)
@@ -108,11 +134,35 @@ def fwd(m, ids, ctx, gates=None):
             y = l.post_attention_layernorm(x)
             x = r + l.post_attention_layernorm_2(l.down_proj(F.silu(l.gate_proj(y)) * l.up_proj(y)))
         x = m.norm(x)
+        if ctx.get('mod'):
+            x, S = ctx['mod'](x0, x, S)
         out.append(x)
     ctx['g'], ctx['skip'], ctx['part'] = (None, False, None)
     ctx['W'] = ctx['vx'] = ctx['va'] = None
     torch.set_grad_enabled(train)
     return out
+
+def once(m, x, cos, sin):
+    B, T, _ = x.shape
+    off_ = torch.ones(T, T, dtype=torch.bool, device=x.device).triu(1)
+    for l in m.layers:
+        r = x
+        y = l.input_layernorm(x)
+        q, k, v = (p(y).view(B, T, -1, l.hd).transpose(1, 2) for p in (l.q_proj, l.k_proj, l.v_proj))
+        a = (rope(q, cos, sin) @ rope(k, cos, sin).transpose(2, 3) / math.sqrt(l.hd)).float().masked_fill(off_, float('-inf')).softmax(-1).to(v.dtype) @ v
+        x = r + l.input_layernorm_2(l.o_proj(a.transpose(1, 2).reshape(B, T, -1)))
+        r = x
+        y = l.post_attention_layernorm(x)
+        x = r + l.post_attention_layernorm_2(l.down_proj(F.silu(l.gate_proj(y)) * l.up_proj(y)))
+    return m.norm(x)
+
+def slope(m, x, ok, gen):
+    v = torch.randn(x.shape, generator=gen, dtype=torch.float32).to(x.device) * ok[:, :, None]
+    v = v / v.flatten(1).norm(dim=1).clamp(min=1e-12)[:, None, None]
+    s = v.abs().amax((1, 2), keepdim=True)
+    cos, sin = m._cos_sin(torch.arange(x.shape[1], device=x.device)[None], x.dtype)
+    j = torch.func.jvp(lambda z: once(m, z, cos, sin), (x,), ((v / s).to(x.dtype),))[1]
+    return ((j.float() * s * ok[:, :, None]) ** 2).sum()
 
 def encode(tok, q, a, cap=1024):
     p = HEAD.format(q=q)
@@ -211,8 +261,8 @@ def deep(m, X, ids, w, arm, n=None):
         n.index_add_(0, b, torch.ones_like(b, dtype=n.dtype))
     return (e.gather(0, b[row][None])[0] * v).sum()
 
-def draw(g):
-    return max(1, min(16, round(math.exp(1.7 + 0.4 * float(torch.randn((), generator=g))))))
+def draw(g, low=1):
+    return max(low, min(16, round(math.exp(1.7 + 0.4 * float(torch.randn((), generator=g))))))
 PARTS = (((0, 1), (2, 3)), ((0, 2), (1, 3)), ((0, 3), (1, 2)))
 
 def views(ids, w, rows, gen):
@@ -261,15 +311,16 @@ def train(m, ctx, par, ex, arm, lr, seed, steps, half=None, lam=1.0, micro=8, ac
     mg, warm, t0, tot, L = (torch.Generator().manual_seed(seed + 1), max(1, int(0.03 * steps)), time.time(), 0.0, [])
     eg, pen = (torch.Generator().manual_seed(seed + 2), 0.0)
     ctx['n'], lg, n0, seen = (torch.zeros(m.n_loops, device=DEV), torch.Generator().manual_seed(seed + 3), m.n_loops, 0)
+    pg = torch.Generator().manual_seed(seed + 4)
     for s in range(steps):
         f = (s + 1) / warm if s < warm else 0.1 + 0.45 * (1 + math.cos(math.pi * min(1.0, (s - warm) / max(1, steps - warm))))
         for q in opt.param_groups:
             q['lr'] = lr * f
         G = [[ex[order[(s * micro * acc + a * micro + j) % len(order)]] for j in range(micro)] for a in range(acc)]
-        M = [(torch.rand(m.n_loops, micro, generator=mg) >= p).float() / (1 - p) for _ in G] if arm not in ('plain', 'tail', 'tail2', 'ds', 'bod', 'ind', 'rl', 'vr') else None
+        M = [(torch.rand(m.n_loops, micro, generator=mg) >= p).float() / (1 - p) for _ in G] if arm not in ('plain', 'tail', 'tail2', 'ds', 'bod', 'ind', 'rl', 'vr', 'st', 'rd') else None
         opt.zero_grad(set_to_none=True)
-        if arm == 'rl':
-            m.n_loops = draw(lg)
+        if arm in ('rl', 'st', 'rd'):
+            m.n_loops = draw(lg, 2 if arm == 'rd' else 1)
         seen += m.n_loops
         for c in range(0, acc, FUSE):
             ids, w = pack(G[c:c + FUSE])
@@ -284,11 +335,18 @@ def train(m, ctx, par, ex, arm, lr, seed, steps, half=None, lam=1.0, micro=8, ac
                 (l + lam * e).backward()
                 tot = tot + l.detach()
                 continue
-            if arm == 'rl':
-                k = max(1, 4 * len(ids) // m.n_loops)
-                for a, b in zip(ids.split(k), w.split(k)):
-                    l = ce(m, fwd(m, a, ctx)[-1], a, b) / acc
-                    l.backward()
+            if arm in ('rl', 'st', 'rd'):
+                k = max(1, 4 * len(ids) // (m.n_loops + 3 * (arm == 'st')))
+                n = torch.tensor([len(e[0]) for z in G[c:c + FUSE] for e in z], device=DEV)
+                for a, b, o in zip(ids.split(k), w.split(k), n.split(k)):
+                    x = fwd(m, a, ctx)[-1]
+                    l = ce(m, x, a, b) / acc
+                    if arm == 'st':
+                        e = slope(m, x, torch.arange(a.shape[1], device=DEV)[None] < o[:, None], pg) / (micro * acc)
+                        pen = pen + e.detach()
+                        (0.9 * l + 0.1 * e).backward()
+                    else:
+                        l.backward()
                     tot = tot + l.detach()
                 continue
             X = fwd(m, ids, ctx, g)
@@ -306,7 +364,7 @@ def train(m, ctx, par, ex, arm, lr, seed, steps, half=None, lam=1.0, micro=8, ac
             if not math.isfinite(v + float(n)):
                 raise SystemExit('loss or gradient is not finite')
             u = float(pen) / k
-            L.append([round(v, 4), round(u, 5), *(ctx['n'].tolist() if arm == 'bod' else [seen / k] if arm == 'rl' else [])])
+            L.append([round(v, 4), round(u, 5), *(ctx['n'].tolist() if arm == 'bod' else [seen / k] if arm in ('rl', 'st', 'rd') else [])])
             seen = 0
             if arm == 'bod':
                 log(f"  rows per loop so far {ctx['n'].tolist()}")
@@ -461,7 +519,7 @@ def main():
         log(f'left out of the loss: {sum((len(k) for _, _, k in ex))} of {sum((len(i) - b for i, b, _ in ex))} targets, {sum((not k for _, _, k in ex))} examples without any')
     ctx, name, info = ({}, 'base' if a.arm == 'base' else f"{a.arm}{('' if a.lam == 1 else format(a.lam, 'g'))}{('' if a.lr == (5e-05 if a.arm == 'drop' else 0.0002) else 'lr' + format(a.lr, 'g'))}{('-' + str(a.rows) if a.rows else '')}{('' if a.tl == 4 else f'-L{a.tl}')}{(f'-t{a.thin}' if a.thin else '')}{(f'-c{a.cut}' if a.cut else '')}{(f'-m{a.mix}' if a.mix else '')}{(f'-r{a.rep}' if a.rep else '')}_{a.seed}", {'arm': a.arm, 'lr': a.lr, 'seed': a.seed, 'lam': a.lam, 'rows': a.rows})
     if a.arm != 'base':
-        ctx, par = add(m, a.seed, a.arm in ('vr', 'vd'))
+        ctx, par = add(m, a.seed, a.arm in ('vr', 'vd'), a.arm == 'rd')
         ctx['tail'] = {'tail': 1, 'tail2': 2}.get(a.arm, 0)
         ctx['ind'] = a.arm == 'ind'
         W = os.path.join(OUT, 'big', a.model, name + '.pt')

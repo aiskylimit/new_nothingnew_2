@@ -6,7 +6,7 @@ Z, H = ('m500+gsm+mdev+dev', 'mdev+dev')
 log = lambda s: print(time.strftime('[%FT%TZ] ', time.gmtime()) + s, flush=True)
 
 def name(arm, lr, seed, rows=0, kind=''):
-    return f"{arm}{('' if lr == {'plain': '2e-4', 'drop': '5e-5', 'tail': '2e-4', 'tail2': '2e-4', 'ds': '2e-4', 'bod': '2e-4', 'ind': '2e-4', 'rl': '2e-4', 'vr': '2e-4', 'vd': '2e-4'}[arm] else 'lr' + format(float(lr), 'g'))}{(f'-{rows}' if rows else '')}{('-' + kind if kind else '')}_{seed}"
+    return f"{arm}{('' if lr == {'plain': '2e-4', 'drop': '5e-5', 'tail': '2e-4', 'tail2': '2e-4', 'ds': '2e-4', 'bod': '2e-4', 'ind': '2e-4', 'rl': '2e-4', 'vr': '2e-4', 'vd': '2e-4', 'st': '2e-4', 'rd': '2e-4'}[arm] else 'lr' + format(float(lr), 'g'))}{(f'-{rows}' if rows else '')}{('-' + kind if kind else '')}_{seed}"
 
 def J(arm, lr, seed, rows=0, kind='', m=''):
     return {'m': m, 'id': m + name(arm, lr, seed, rows, kind), 'arm': arm, 'lr': lr, 'seed': seed, 'rows': rows, 'kind': kind, 'n': name(arm, lr, seed, rows, kind), 'sets': H if rows else Z}
@@ -21,7 +21,12 @@ MORE += [{'m': 'L:', 'id': 'L:base', 'n': 'base', 'kind': 'tu', 'sets': TU}, {'m
 SHAL = [J(a, l, 101, S, k) for k in ('L2', 'L3') for a, l in (('plain', '2e-4'), ('drop', '5e-5'))]
 NEXT = [J(a, l, 101, S) for l in ('2e-4', '5e-5') for a in ('ds', 'bod', 'ind')]
 NEXT += [J(a, l, 101, S) for x in ((('rl', '2e-4'), ('vr', '4e-3'), ('vd', '4e-3')), (('rl', '5e-5'), ('vr', '1e-3'), ('vd', '1e-3'))) for a, l in x]
+NEXT += [J('rd', l, 101, S) for l in ('1e-4', '4e-4')] + [J('st', l, 101, S) for l in ('2e-4', '5e-5')]
+NEXT += [J(a, l, 101, S) for a, l in (('plain', '2e-4'), ('drop', '5e-5'))]
+AT = lambda j, d: {**j, 'd': d}
+DEEP = [AT(j, d) for j in NEXT if j['arm'] == 'bod' for d in (2, 3)] + [AT(j, 8) for j in NEXT if j['arm'] in ('plain', 'drop')] + [AT({'m': '', 'id': 'base', 'n': 'base', 'kind': 'v', 'sets': H}, 8)]
 JOBS = LARGE + SHAL + CHAT + NEXT + [C(a, 101, 'L:') for a in ('plain', 'drop')]
+MORE = DEEP + MORE
 GIVEN = ('r8', 'r9')
 FLAG = {'c': 'cut', 'm': 'mix', 't': 'thin', 'r': 'rep', 'L': 'tl'}
 
@@ -74,10 +79,10 @@ def pick(todo, R):
             return j
 
 def key(j):
-    return 'w' + j['id'] + j['sets']
+    return 'w' + j['id'] + j['sets'] + str(j.get('d', 4))
 
 def written(j):
-    return all((os.path.exists(f"{O}/k/{SIZE[j['m']]}/{j['n']}_{s}_4.jsonl") for s in j['sets'].split('+')))
+    return all((os.path.exists(f"{O}/k/{SIZE[j['m']]}/{j['n']}_{s}_{j.get('d', 4)}.jsonl") for s in j['sets'].split('+')))
 
 def main():
     T, tries, w, step, last, said = ({}, {}, None, None, 0.0, 0.0)
@@ -102,7 +107,7 @@ def main():
         if w and w.poll() is not None:
             log(f'{step[0]} rc={w.returncode}')
             if step[1] == 'write':
-                step, w = ((step[2] and 'c_' + step[2]['id'], 'check', step[2]), start('c_' + step[2]['id'].replace(':', '-'), [code(step[2]), 'check'], LP_MODEL=SIZE[step[2]['m']], LP_JOBS=f"{step[2]['n']}:{step[2]['sets']}"))
+                step, w = ((step[2] and 'c_' + step[2]['id'], 'check', step[2]), start('c_' + step[2]['id'].replace(':', '-'), [code(step[2]), 'check'], LP_MODEL=SIZE[step[2]['m']], LP_JOBS=f"{step[2]['n']}:{step[2]['sets']}", LP_LOOPS=str(step[2].get('d', 4))))
             else:
                 if step[1] == 'swap' and w.returncode == 0:
                     sdone.add(step[0])
@@ -118,7 +123,7 @@ def main():
                 j, e = (ready[0], {'LP_KV': '24', 'LP_VMEM': '0.16'} if f > 45000 and places(on) >= LIMIT else {'LP_KV': '14', 'LP_VMEM': '0.14' if ready[0]['m'] else '0.1'})
                 q = key(j)
                 tries[q] = tries.get(q, 0) + 1
-                step, w = (('w_' + j['id'], 'write', j), start('w_' + j['id'].replace(':', '-'), [code(j), 'write'], LP_MODEL=SIZE[j['m']], LP_JOBS=f"{j['n']}:{j['sets']}", **e))
+                step, w = (('w_' + j['id'], 'write', j), start('w_' + j['id'].replace(':', '-'), [code(j), 'write'], LP_MODEL=SIZE[j['m']], LP_JOBS=f"{j['n']}:{j['sets']}", LP_LOOPS=str(j.get('d', 4)), **e))
             elif f > 24000:
                 for s, x in W:
                     if s not in sdone and tries.get(s, 0) < 4 and have(x):
