@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # SELOT Table 6 Publication-Grade B200 Latency & Memory Benchmark (1 GPU B200, 100% offline, ~6-7 min).
-# Auto-detects GPU_IDS from cluster launcher (defaults to GPU 6).
+# Auto-detects GPU_IDS from cluster launcher (defaults to GPU 5).
 # Reuses cached Llama SELOT split + AlphaSteer 10-layer maps on /mnt/local if present (fits them otherwise).
 # Runs 4 rigorous regimes on all 7 methods (Base, CAST, JA, Surgical, AdaSteer, AlphaSteer, SElOT split):
 #   [A] Batched GPU-bound serving (bs=32, 128 new tokens, 10 Latin-square paired rounds = 320 prompts/method)
@@ -43,7 +43,7 @@ export WORK RESULTS_ROOT MODELS_DIR
 export ALLOW_VERSION_MISMATCH=1 MIN_FREE_MB=40000
 export PYTORCH_CUDA_ALLOC_CONF="expandable_segments:True"
 
-GPU_ONE="${GPU_IDS:-6}"
+GPU_ONE="${GPU_IDS:-5}"
 GPU_ONE="${GPU_ONE%%,*}"
 export GPU_IDS="${GPU_ONE}"
 
