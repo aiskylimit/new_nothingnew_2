@@ -1,3 +1,5 @@
+#2 -f-/mnt/local/aiskylimit_new_nothingnew_2/na27/out/share/r45_main.log,/mnt/local/aiskylimit_new_nothingnew_2/na27/out/share/r45_k.tgz +a # 1798755040
+#na27-log
 #d
 #models
 --hf meta-llama/Llama-3.1-8B-Instruct /mnt/local/@PROJECT@/selot/models/Llama-3.1-8B-Instruct
