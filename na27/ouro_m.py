@@ -19,11 +19,23 @@ from vllm.sequence import IntermediateTensors
 from vllm.v1.attention.backend import AttentionType
 from vllm.model_executor.models.interfaces import SupportsLoRA
 from vllm.model_executor.models.utils import AutoWeightsLoader, WeightsMapper, extract_layer_index, make_empty_intermediate_tensors_factory, make_layers, maybe_prefix
-TAIL, SKIP = (int(os.environ.get('LP_TAIL', '0')), [False])
+TAIL, SKIP = (int(os.environ.get('LP_TAIL', '0')), [False, 0])
 if TAIL:
     from vllm.lora.layers.base_linear import BaseLinearLayerWithLoRA as _L
     _add = _L._apply_lora_to_output
     _L._apply_lora_to_output = lambda self, x, output: output if SKIP[0] else _add(self, x, output)
+IND = int(os.environ.get('LP_IND', '0'))
+if IND:
+    from vllm.lora.punica_wrapper.punica_gpu import PunicaWrapperGPU as _P
+    _shrink = _P.add_shrink
+
+    def _part(self, y, *a, **k):
+        r = _shrink(self, y, *a, **k)
+        n = y.shape[-1] // 4
+        y[..., :SKIP[1] * n] = 0
+        y[..., (SKIP[1] + 1) * n:] = 0
+        return r
+    _P.add_shrink = _part
 
 class OuroMLP(nn.Module):
 
@@ -142,6 +154,7 @@ class OuroModel(nn.Module):
             hidden_states = self.embed_input_ids(input_ids)
         for current_ut in range(self.total_ut_steps):
             residual = None
+            SKIP[1] = current_ut
             SKIP[0] = current_ut < self.total_ut_steps - TAIL if TAIL else False
             for layer in self.layers[self.start_layer:self.end_layer]:
                 hidden_states, residual = layer(positions, hidden_states, current_ut, residual)

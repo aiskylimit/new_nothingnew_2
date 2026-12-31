@@ -30,7 +30,11 @@ class Lora(nn.Module):
     def forward(self, x):
         if self.ctx.get('skip'):
             return self.base(x)
-        d = F.linear(F.linear(x, self.A.to(x.dtype)), self.B.to(x.dtype)) * self.scale
+        A, B, u = (self.A, self.B, self.ctx.get('part'))
+        if u is not None:
+            k = A.shape[0] // 4
+            A, B = (A[u * k:(u + 1) * k], B[:, u * k:(u + 1) * k])
+        d = F.linear(F.linear(x, A.to(x.dtype)), B.to(x.dtype)) * self.scale
         g = self.ctx.get('g')
         return self.base(x) + (d if g is None else d * g.to(d.dtype)[:, None, None])
 
@@ -52,6 +56,7 @@ def fwd(m, ids, ctx, gates=None):
     for u in range(m.n_loops):
         ctx['g'] = None if gates is None else gates[u]
         ctx['skip'] = bool(ctx.get('tail')) and u < m.n_loops - ctx['tail']
+        ctx['part'] = u if ctx.get('ind') else None
         torch.set_grad_enabled(train and (not ctx['skip']))
         for l in m.layers:
             r = x
@@ -64,7 +69,7 @@ def fwd(m, ids, ctx, gates=None):
             x = r + l.post_attention_layernorm_2(l.down_proj(F.silu(l.gate_proj(y)) * l.up_proj(y)))
         x = m.norm(x)
         out.append(x)
-    ctx['g'], ctx['skip'] = (None, False)
+    ctx['g'], ctx['skip'], ctx['part'] = (None, False, None)
     torch.set_grad_enabled(train)
     return out
 
@@ -152,6 +157,18 @@ def pack(ex):
 def ce(m, x, ids, w):
     k = w > 0
     return (F.cross_entropy(m.lm_head(x[k]).float(), ids.roll(-1, 1)[k], reduction='none') * w[k]).sum()
+
+def deep(m, X, ids, w, arm, n=None):
+    k = w > 0
+    y, v, row = (ids.roll(-1, 1)[k], w[k], k.nonzero()[:, 0])
+    e = torch.stack([F.cross_entropy(m.lm_head(x[k]).float(), y, reduction='none') for x in X])
+    if arm == 'ds':
+        return (e.mean(0) * v).sum()
+    q = torch.zeros(len(X), len(ids), device=e.device).index_add_(1, row, e.detach()) / k.sum(1).clamp(min=1)
+    b = q.argmin(0)
+    if n is not None:
+        n.index_add_(0, b, torch.ones_like(b, dtype=n.dtype))
+    return (e.gather(0, b[row][None])[0] * v).sum()
 PARTS = (((0, 1), (2, 3)), ((0, 2), (1, 3)), ((0, 3), (1, 2)))
 
 def views(ids, w, rows, gen):
@@ -199,12 +216,13 @@ def train(m, ctx, par, ex, arm, lr, seed, steps, half=None, lam=1.0, micro=8, ac
     order = torch.randperm(len(ex), generator=torch.Generator().manual_seed(seed)).tolist()
     mg, warm, t0, tot, L = (torch.Generator().manual_seed(seed + 1), max(1, int(0.03 * steps)), time.time(), 0.0, [])
     eg, pen = (torch.Generator().manual_seed(seed + 2), 0.0)
+    ctx['n'] = torch.zeros(m.n_loops, device=DEV)
     for s in range(steps):
         f = (s + 1) / warm if s < warm else 0.1 + 0.45 * (1 + math.cos(math.pi * min(1.0, (s - warm) / max(1, steps - warm))))
         for q in opt.param_groups:
             q['lr'] = lr * f
         G = [[ex[order[(s * micro * acc + a * micro + j) % len(order)]] for j in range(micro)] for a in range(acc)]
-        M = [(torch.rand(m.n_loops, micro, generator=mg) >= p).float() / (1 - p) for _ in G] if arm not in ('plain', 'tail', 'tail2') else None
+        M = [(torch.rand(m.n_loops, micro, generator=mg) >= p).float() / (1 - p) for _ in G] if arm not in ('plain', 'tail', 'tail2', 'ds', 'bod', 'ind') else None
         opt.zero_grad(set_to_none=True)
         for c in range(0, acc, FUSE):
             ids, w = pack(G[c:c + FUSE])
@@ -219,7 +237,8 @@ def train(m, ctx, par, ex, arm, lr, seed, steps, half=None, lam=1.0, micro=8, ac
                 (l + lam * e).backward()
                 tot = tot + l.detach()
                 continue
-            l = ce(m, fwd(m, ids, ctx, g)[-1], ids, w) / acc
+            X = fwd(m, ids, ctx, g)
+            l = (deep(m, X, ids, w, arm, ctx['n']) if arm in ('ds', 'bod') else ce(m, X[-1], ids, w)) / acc
             l.backward()
             tot = tot + l.detach()
         n = torch.nn.utils.clip_grad_norm_(par, 1.0)
@@ -233,7 +252,9 @@ def train(m, ctx, par, ex, arm, lr, seed, steps, half=None, lam=1.0, micro=8, ac
             if not math.isfinite(v + float(n)):
                 raise SystemExit('loss or gradient is not finite')
             u = float(pen) / k
-            L.append([round(v, 4), round(u, 5)])
+            L.append([round(v, 4), round(u, 5), *(ctx['n'].tolist() if arm == 'bod' else [])])
+            if arm == 'bod':
+                log(f"  rows per loop so far {ctx['n'].tolist()}")
             tot = pen = 0.0
             log(f'  step {s + 1}/{steps} loss {v:.4f} extra {u:.5f} {time.time() - t0:.0f}s left {(time.time() - t0) / (s + 1) * (steps - s - 1) / 60:.0f} min')
     return (L, round(time.time() - t0))
@@ -386,6 +407,7 @@ def main():
     if a.arm != 'base':
         ctx, par = add(m, a.seed)
         ctx['tail'] = {'tail': 1, 'tail2': 2}.get(a.arm, 0)
+        ctx['ind'] = a.arm == 'ind'
         W = os.path.join(OUT, 'big', a.model, name + '.pt')
         if os.path.exists(W):
             S, info = torch.load(W, weights_only=False)
@@ -393,7 +415,7 @@ def main():
                 [p.copy_(s) for p, s in zip(par, S)]
         else:
             L, sec = train(m, ctx, par, ex, a.arm, a.lr, a.seed, math.ceil(len(ex) / 32), W[:-3] + '_half.pt', a.lam)
-            info = {**info, 'loss': L, 'sec': sec, 'peak_gb': round(torch.cuda.max_memory_allocated() / 1000000000.0, 1) if DEV != 'cpu' else 0, 'loops': a.tl, 'probe': probe(m, ctx, hold) if a.tl == 4 and a.arm[:4] != 'tail' else None}
+            info = {**info, 'loss': L, 'sec': sec, 'peak_gb': round(torch.cuda.max_memory_allocated() / 1000000000.0, 1) if DEV != 'cpu' else 0, 'loops': a.tl, 'probe': probe(m, ctx, hold) if a.tl == 4 and a.arm[:4] != 'tail' and (a.arm != 'ind') else None}
             log(f"{name} {info['probe']} peak {info['peak_gb']} GB, {sec}s")
             torch.save(([p.detach().cpu() for p in par], info), W + '.tmp')
             os.replace(W + '.tmp', W)
@@ -403,7 +425,7 @@ def main():
         name += '_half'
     m.requires_grad_(False)
     stop = {tok.eos_token_id} | {i for t, i in tok.get_vocab().items() if any((s in tok.decode([i]) for s in STOPS))}
-    assert a.arm[:4] != 'tail' or not a.sets
+    assert a.arm[:4] != 'tail' and a.arm != 'ind' or not a.sets
     for c, d in ((c, int(d)) for c in a.scales.split(',') for d in a.loops.split(',')):
         for x in m.modules():
             if isinstance(x, Lora):
