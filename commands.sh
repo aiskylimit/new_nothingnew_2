@@ -1,15 +1,9 @@
-<<<<<<< HEAD
-#2 -f-/mnt/local/aiskylimit_new_nothingnew_2/na27/out/share/r45_main.log,/mnt/local/aiskylimit_new_nothingnew_2/na27/out/share/r45_k.tgz +a # 1798818628
-#na27-log
-#v1
-=======
 #d
 #datasets
 --url https://huggingface.co/datasets/TIGER-Lab/MMLU-Pro/resolve/475d58ba0cc18a15fd5d4221f41919199e692331/data/validation-00000-of-00001.parquet /mnt/local/@PROJECT@/sbr-po/data/mmlu_pro
 
 #sbr-po-data
-#v2
->>>>>>> c82b2edd (download missing mmlu-pro file)
+#v3
 
 
 nvidia-smi
