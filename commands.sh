@@ -1,5 +1,5 @@
-#i na27.txt
-#na27-env
+#1 +60
+#na27-r58
 #v3
 
 
@@ -102,6 +102,9 @@ export TRANSFORMERS_OFFLINE=1
 export HF_DATASETS_OFFLINE=1
 export NCCL_DEBUG=WARN
 
+cd ./na27
+bash ./project_commands.sh
+
 # cd ./na27
 # bash ./project_commands.sh
 
@@ -115,8 +118,8 @@ export NCCL_DEBUG=WARN
 # cd ./seqqa
 # bash ./project_commands.sh
 
-cd ./selot
-bash ./project_commands.sh
+# cd ./selot
+# bash ./project_commands.sh
 
 # cd ./unified-ie
 # bash ./project_commands.sh

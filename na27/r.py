@@ -24,9 +24,13 @@ NEXT += [J(a, l, 101, S) for x in ((('rl', '2e-4'), ('vr', '4e-3'), ('vd', '4e-3
 NEXT += [J('rd', l, 101, S) for l in ('1e-4', '4e-4')] + [J('st', l, 101, S) for l in ('2e-4', '5e-5')]
 NEXT += [J(a, l, 101, S) for a, l in (('plain', '2e-4'), ('drop', '5e-5'))]
 AT = lambda j, d: {**j, 'd': d}
-DEEP = [AT(j, d) for j in NEXT if j['arm'] == 'bod' for d in (2, 3)] + [AT(j, 8) for j in NEXT if j['arm'] in ('plain', 'drop')] + [AT({'m': '', 'id': 'base', 'n': 'base', 'kind': 'v', 'sets': H}, 8)]
-JOBS = LARGE + SHAL + CHAT + NEXT + [C(a, 101, 'L:') for a in ('plain', 'drop')]
-MORE = DEEP + MORE
+X = lambda a, l: J(a, l, 101, S)
+BOD = [X('bod', '5e-5'), X('bod', '2e-4')]
+PD = [X('plain', '2e-4'), X('drop', '5e-5')]
+FIRST = [X('rd', '1e-4'), X('st', '2e-4'), AT(BOD[0], 2), X('vd', '4e-3'), X('vr', '4e-3'), X('rl', '2e-4'), AT(BOD[1], 2), AT(PD[0], 2)]
+THEN = [X('rd', '4e-4'), X('st', '5e-5'), X('vd', '1e-3'), X('vr', '1e-3'), X('rl', '5e-5'), AT(PD[1], 2)]
+JOBS = FIRST + THEN + [C(a, 101, 'L:') for a in ('plain', 'drop')] + LARGE
+MORE = [AT(j, 3) for j in BOD] + [j for j in PD] + [AT(j, 8) for j in PD] + [AT({'m': '', 'id': 'base', 'n': 'base', 'kind': 'v', 'sets': H}, 8)] + MORE
 GIVEN = ('r8', 'r9')
 FLAG = {'c': 'cut', 'm': 'mix', 't': 'thin', 'r': 'rep', 'L': 'tl'}
 
@@ -72,7 +76,7 @@ def code(j):
     return 'tu.py' if j.get('kind') == 'tu' else 'v.py'
 
 def pick(todo, R):
-    wait = any((j['m'] for j in todo)) and (not any((n.startswith('L:') for n in R)))
+    wait = bool(todo and todo[0]['m']) and (not any((n.startswith('L:') for n in R)))
     for j in todo:
         c = places([j['id']])
         if places(R) + c <= LIMIT and (j['m'] or j['kind'] == 'tu' or j['kind'][:1] == 'L' or (not wait) or (places(R) + c + 2 <= LIMIT)):
@@ -115,7 +119,7 @@ def main():
                 time.sleep(30)
         ready = [j for j in JOBS if j not in need and (not written(j)) and (tries.get(key(j), 0) < 12)]
         if len(glob.glob(ROOT + '/x/[tuw]_*/*')) >= 29:
-            x = [j for j in MORE if (j['n'] != 'base' or all((written(i) for i in JOBS[:2]))) and saved(j) and (not written(j)) and (tries.get(key(j), 0) < 6)]
+            x = [j for j in MORE if (j['n'] != 'base' or (not j['m'] or all((written(i) for i in LARGE)))) and saved(j) and (not written(j)) and (tries.get(key(j), 0) < 6)]
             ready = sorted(ready, key=lambda j: bool(j.get('rows')) and j['kind'][:1] != 'L') + [j for j in x if j['n'].endswith('_101')] + [j for j in x if not j['n'].endswith('_101')]
         if not w and time.time() - last > 100 and (not other()):
             f, turn = (free(), turn + 1)
