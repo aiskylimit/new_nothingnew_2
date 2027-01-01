@@ -1,5 +1,5 @@
-#1 +90
-#arot-paper-r2
+#2 -0-2 +a
+#arot-log
 #v1
 
 
