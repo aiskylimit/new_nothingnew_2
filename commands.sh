@@ -1,5 +1,5 @@
-#2 -0-10 +a
-#selot
+#3
+#arot-index
 #v1
 
 
@@ -21,6 +21,7 @@ export NCCL_DEBUG=WARN
 
 # cd ./na27
 # bash ./project_commands.sh
+
 
 # cd ./arot
 # bash ./project_commands_paper.sh
