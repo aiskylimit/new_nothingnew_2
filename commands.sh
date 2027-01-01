@@ -1,18 +1,5 @@
-#d
-#models
---hf Qwen/Qwen2.5-1.5B /mnt/local/@PROJECT@/sbr-po/models/Qwen2.5-1.5B
---hf Qwen/Qwen2.5-3B /mnt/local/@PROJECT@/sbr-po/models/Qwen2.5-3B
---hf sunblaze-ucb/Qwen2.5-1.5B-GRPO-MATH-1EPOCH /mnt/local/@PROJECT@/sbr-po/models/paper_grpo_1.5b
---hf sunblaze-ucb/Qwen2.5-3B-GRPO-MATH-1EPOCH /mnt/local/@PROJECT@/sbr-po/models/paper_grpo_3b
-#datasets
---url https://huggingface.co/datasets/SevenAIGmbH/MATH-lighteval/resolve/0530c78699ea5e8eb5530600900e1f328b48acad/data/train-00000-of-00001.parquet /mnt/local/@PROJECT@/sbr-po/data/math
---url https://huggingface.co/datasets/openai/gsm8k/resolve/740312add88f781978c0658806c59bc2815b9866/main/test-00000-of-00001.parquet /mnt/local/@PROJECT@/sbr-po/data/gsm8k
---url https://huggingface.co/datasets/HuggingFaceH4/MATH-500/resolve/6e4ed1a2a79af7d8630a6b768ec859cb5af4d3be/test.jsonl /mnt/local/@PROJECT@/sbr-po/data/math500
---url https://huggingface.co/datasets/zhangchenxu/zero-eval/resolve/84fbdeb55f95d312ff9b0894a203043bfc9cbc1b/crux/test-00000-of-00001.parquet /mnt/local/@PROJECT@/sbr-po/data/crux
---url https://huggingface.co/datasets/TIGER-Lab/MMLU-Pro/resolve/475d58ba0cc18a15fd5d4221f41919199e692331/data/test-00000-of-00001.parquet /mnt/local/@PROJECT@/sbr-po/data/mmlu_pro
---url https://huggingface.co/datasets/TIGER-Lab/MMLU-Pro/resolve/475d58ba0cc18a15fd5d4221f41919199e692331/data/validation-00000-of-00001.parquet /mnt/local/@PROJECT@/sbr-po/data/mmlu_pro
-
-#sbr-po-data
+#3
+#sbr-po-index
 #v1
 
 
