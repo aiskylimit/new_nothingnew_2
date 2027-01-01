@@ -29,8 +29,10 @@ BOD = [X('bod', '5e-5'), X('bod', '2e-4')]
 PD = [X('plain', '2e-4'), X('drop', '5e-5')]
 FIRST = [X('rd', '1e-4'), X('st', '2e-4'), AT(BOD[0], 2), X('vd', '4e-3'), X('vr', '4e-3'), X('rl', '2e-4'), AT(BOD[1], 2), AT(PD[0], 2)]
 THEN = [X('rd', '4e-4'), X('st', '5e-5'), X('vd', '1e-3'), X('vr', '1e-3'), X('rl', '5e-5'), AT(PD[1], 2)]
-JOBS = FIRST + THEN + [C(a, 101, 'L:') for a in ('plain', 'drop')] + LARGE
-MORE = [AT(j, 3) for j in BOD] + [j for j in PD] + [AT(j, 8) for j in PD] + [AT({'m': '', 'id': 'base', 'n': 'base', 'kind': 'v', 'sets': H}, 8)] + MORE
+ST = lambda j, c: {**j, 'c': c}
+Y = [J(a, l, s, S) for s in (102, 103) for a, l in (('plain', '2e-4'), ('drop', '5e-5'))]
+JOBS = FIRST + [ST(Y[0], '0.125'), ST(Y[1], '0.5')] + THEN + [ST(Y[2], '0.125'), ST(Y[3], '0.5')] + [C(a, 101, 'L:') for a in ('plain', 'drop')] + LARGE
+MORE = [ST(PD[0], '0.125'), ST(PD[1], '0.5')] + [ST(j, c) for c in ('0.25', '0.5', '0.125') for j in PD + Y if (j['n'][:5], c) not in (('plain', '0.125'), ('drop-', '0.5'))] + [AT(j, 3) for j in BOD] + [j for j in PD] + [AT(j, 8) for j in PD] + [AT({'m': '', 'id': 'base', 'n': 'base', 'kind': 'v', 'sets': H}, 8)] + MORE
 GIVEN = ('r8', 'r9')
 FLAG = {'c': 'cut', 'm': 'mix', 't': 'thin', 'r': 'rep', 'L': 'tl'}
 
@@ -83,10 +85,10 @@ def pick(todo, R):
             return j
 
 def key(j):
-    return 'w' + j['id'] + j['sets'] + str(j.get('d', 4))
+    return 'w' + j['id'] + j.get('c', '') + j['sets'] + str(j.get('d', 4))
 
 def written(j):
-    return all((os.path.exists(f"{O}/k/{SIZE[j['m']]}/{j['n']}_{s}_{j.get('d', 4)}.jsonl") for s in j['sets'].split('+')))
+    return all((os.path.exists(f"{O}/k/{SIZE[j['m']]}/{j['n']}{('_x' + j['c'] if 'c' in j else '')}_{s}_{j.get('d', 4)}.jsonl") for s in j['sets'].split('+')))
 
 def main():
     T, tries, w, step, last, said = ({}, {}, None, None, 0.0, 0.0)
@@ -111,7 +113,7 @@ def main():
         if w and w.poll() is not None:
             log(f'{step[0]} rc={w.returncode}')
             if step[1] == 'write':
-                step, w = ((step[2] and 'c_' + step[2]['id'], 'check', step[2]), start('c_' + step[2]['id'].replace(':', '-'), [code(step[2]), 'check'], LP_MODEL=SIZE[step[2]['m']], LP_JOBS=f"{step[2]['n']}:{step[2]['sets']}", LP_LOOPS=str(step[2].get('d', 4))))
+                step, w = ((step[2] and 'c_' + step[2]['id'], 'check', step[2]), start('c_' + step[2]['id'].replace(':', '-'), [code(step[2]), 'check'], LP_MODEL=SIZE[step[2]['m']], LP_JOBS=f"{step[2]['n']}{('@' + step[2]['c'] if 'c' in step[2] else '')}:{step[2]['sets']}", LP_LOOPS=str(step[2].get('d', 4))))
             else:
                 if step[1] == 'swap' and w.returncode == 0:
                     sdone.add(step[0])
@@ -127,7 +129,7 @@ def main():
                 j, e = (ready[0], {'LP_KV': '24', 'LP_VMEM': '0.16'} if f > 45000 and places(on) >= LIMIT else {'LP_KV': '14', 'LP_VMEM': '0.14' if ready[0]['m'] else '0.1'})
                 q = key(j)
                 tries[q] = tries.get(q, 0) + 1
-                step, w = (('w_' + j['id'], 'write', j), start('w_' + j['id'].replace(':', '-'), [code(j), 'write'], LP_MODEL=SIZE[j['m']], LP_JOBS=f"{j['n']}:{j['sets']}", LP_LOOPS=str(j.get('d', 4)), **e))
+                step, w = (('w_' + j['id'], 'write', j), start('w_' + j['id'].replace(':', '-'), [code(j), 'write'], LP_MODEL=SIZE[j['m']], LP_JOBS=f"{j['n']}{('@' + j['c'] if 'c' in j else '')}:{j['sets']}", LP_LOOPS=str(j.get('d', 4)), **e))
             elif f > 24000:
                 for s, x in W:
                     if s not in sdone and tries.get(s, 0) < 4 and have(x):

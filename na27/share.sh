@@ -12,6 +12,9 @@ one() {
     fi
     [ -d "$R/out/$r/k" ] && (cd "$R/out/$r" && tar --exclude="*.tmp" --exclude="*.pt" -czf "$S/.t$r.$$" k 2>/dev/null; mv "$S/.t$r.$$" "$S/${r}_k.tgz")
   done
+  for f in "$R"/out/r32/big/ouro14/{plain,drop}-25000_10[123].pt; do
+    [ -s "$f" ] && [ ! -e "$S/p_$(basename "$f" .pt).00" ] && /mnt/local/uvenvs/na27/bin/python -c 'import sys, torch; s = torch.load(sys.argv[1], weights_only=False)[0]; torch.save([x.to(torch.bfloat16) for x in s], sys.argv[2])' "$f" "$S/.p.$$" && split -b 20000000 -d "$S/.p.$$" "$S/p_$(basename "$f" .pt)."; rm -f "$S/.p.$$"
+  done
 }
 while :; do
   one
