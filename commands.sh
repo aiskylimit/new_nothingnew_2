@@ -1,5 +1,5 @@
-#3
-#arot-index
+#1 +90
+#arot-paper-r3
 #v1
 
 
@@ -24,8 +24,8 @@ export NCCL_DEBUG=WARN
 
 
 
-# cd ./arot
-# bash ./project_commands_paper.sh
+cd ./arot
+bash ./project_commands_paper.sh
 
 # cd ./multi-mode-distill
 # bash project_command.sh
