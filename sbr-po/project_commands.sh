@@ -28,15 +28,8 @@ OUT="$BASE/output"                                   # chi co 2 file: sbr-po.log
 RUNS="$BASE/runs"
 mkdir -p "$OUT" "$RUNS" "$BASE/.cache"
 
-if [ -z "${SBR_LOCKED:-}" ]; then
-  exec 9> "$BASE/.lock"
-  flock -n 9 || { echo "Job sbr-po truoc van dang chay. Xem log: #2 -f-$OUT/sbr-po.log +a"; exit 0; }
-  # Chay tu mot ban sao, de git pull trong luc chay khong doi code giua chung
-  rm -rf "$BASE/code" && cp -r . "$BASE/code" || exit 1
-  export SBR_LOCKED=1 GPU_15B GPU_3B
-  exec bash "$BASE/code/project_commands.sh"
-fi
-
+exec 9> "$BASE/.lock"
+flock -n 9 || { echo "Job sbr-po truoc van dang chay. Xem log: #2 -f-$OUT/sbr-po.log +a"; exit 0; }
 exec > >(trap '' TERM INT; exec tee -a "$OUT/sbr-po.log" 9>&-) 2>&1
 say() { echo "[$(date '+%m-%d %H:%M:%S')] $*"; }
 say "===== SBR-PO | 1.5B: GPU ${GPU_15B:-khong} | 3B: GPU ${GPU_3B:-khong} | $METHODS | NUM_ITERATIONS=$NUM_ITERATIONS $GENERATOR gamma=$GAMMA tau=$TAU ====="
@@ -194,7 +187,7 @@ SIZES=""
 [ -n "$GPU_15B" ] && { run_size 1.5b "$GPU_15B" 18000 > >(trap '' TERM INT; exec sed -u 's/^/[1.5B] /' 9>&-) 2>&1 & SIZES="$SIZES $!"; }
 [ -n "$GPU_3B" ] && { run_size 3b "$GPU_3B" 18100 > >(trap '' TERM INT; exec sed -u 's/^/[3B] /' 9>&-) 2>&1 & SIZES="$SIZES $!"; }
 PIDS="$SIZES"
-( while sleep "${REPORT_SEC:-1800}"; do report > /dev/null; done ) 9>&- & PIDS="$PIDS $!"   # cap nhat download.zip trong luc chay
+( while sleep "${REPORT_SEC:-1800}"; do report; done ) > /dev/null 2>&1 9>&- & PIDS="$PIDS $!"   # cap nhat download.zip trong luc chay
 rc=0
 for p in $SIZES; do wait "$p" || rc=1; done
 exit "$rc"

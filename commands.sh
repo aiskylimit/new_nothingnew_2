@@ -1,6 +1,6 @@
-#1 +600
+#1 +120
 #sbr-po
-#v1
+#v2
 
 
 nvidia-smi
