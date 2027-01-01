@@ -1,4 +1,4 @@
-#2
+#2 -0-10 +a
 #selot
 #v1
 
@@ -19,6 +19,9 @@ export NCCL_DEBUG=WARN
 # cd ./na27
 # bash ./project_commands.sh
 
+# cd ./na27
+# bash ./project_commands.sh
+
 # cd ./arot
 # bash ./project_commands_paper.sh
 
@@ -29,8 +32,8 @@ export NCCL_DEBUG=WARN
 # cd ./seqqa
 # bash ./project_commands.sh
 
-cd ./selot
-bash ./project_commands.sh
+# cd ./selot
+# bash ./project_commands.sh
 
 # cd ./unified-ie
 # bash ./project_commands.sh
