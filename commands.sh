@@ -1,4 +1,4 @@
-#i selot.txt
+#1 +120
 #selot
 #v1
 
@@ -16,12 +16,6 @@ export TRANSFORMERS_OFFLINE=1
 export HF_DATASETS_OFFLINE=1
 export NCCL_DEBUG=WARN
 
-cd ./na27
-bash ./project_commands.sh
-
-# cd ./na27
-# bash ./project_commands.sh
-
 # cd ./na27
 # bash ./project_commands.sh
 
@@ -35,8 +29,8 @@ bash ./project_commands.sh
 # cd ./seqqa
 # bash ./project_commands.sh
 
-# cd ./selot
-# bash ./project_commands.sh
+cd ./selot
+bash ./project_commands.sh
 
 # cd ./unified-ie
 # bash ./project_commands.sh
