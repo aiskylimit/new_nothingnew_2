@@ -1,6 +1,6 @@
-#2 -f-/mnt/local/aiskylimit_new_nothingnew_2/na27/out/share/r45_main.log,/mnt/local/aiskylimit_new_nothingnew_2/na27/out/share/r45_k.tgz +a # 1798823224
-#na27-log
-#v2
+#2 -f-/mnt/local/aiskylimit_new_nothingnew_2/sbr-po/output/sbr-po.log +a
+#sbr-po-log
+#v1
 
 
 nvidia-smi
