@@ -540,9 +540,14 @@ def main():
     for x in th:
         x.start()
         time.sleep(1)
-    reported = set()
+    reported, packed, t_pack = set(), 0, time.time()
     while any(x.is_alive() for x in th):
         time.sleep(5)
+        if set(ACTIVE) & set(PLANNED) and not SMOKE:  # ổ đĩa server có thể bị xoá giữa chừng: gói kết quả sau mỗi việc và mỗi giờ để kéo về dần
+            n = sum(t.state == "xong" and not t.name.endswith(("/sft", "/sft_paper")) for t in ts.values())
+            if n > packed or time.time() - t_pack > 3600:
+                report()
+                packed, t_pack = n, time.time()
         for s in SEEDS[:-1]:  # xong một seed thì làm báo cáo tạm để kéo về xem trước
             if s not in reported and all(t.state in ("xong", "lỗi", "để sau") for n, t in ts.items() if f"/seed{s}/" in n):
                 reported.add(s)
