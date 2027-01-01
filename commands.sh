@@ -1,6 +1,6 @@
-#1 +60
-#na27-r61
-#v1
+#2 -1 +a
+#arot-log
+#v2
 
 
 nvidia-smi
@@ -16,8 +16,8 @@ export TRANSFORMERS_OFFLINE=1
 export HF_DATASETS_OFFLINE=1
 export NCCL_DEBUG=WARN
 
-cd ./na27
-bash ./project_commands.sh
+# cd ./na27
+# bash ./project_commands.sh
 
 # cd ./na27
 # bash ./project_commands.sh
