@@ -1,6 +1,6 @@
-#2 -1 +a
-#arot-log
-#v2
+#2 -f-/mnt/local/aiskylimit_new_nothingnew_2/arot/output/download.zip +a
+#arot-result
+#v1
 
 
 nvidia-smi
