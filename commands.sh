@@ -1,9 +1,6 @@
-#d
-#datasets
---url https://huggingface.co/datasets/TIGER-Lab/MMLU-Pro/resolve/475d58ba0cc18a15fd5d4221f41919199e692331/data/validation-00000-of-00001.parquet /mnt/local/@PROJECT@/sbr-po/data/mmlu_pro
-
-#sbr-po-data
-#v3
+#3
+#sbr-po-index
+#v2
 
 
 nvidia-smi
