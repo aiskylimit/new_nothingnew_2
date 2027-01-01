@@ -33,8 +33,10 @@ THEN = VE + [X('rd', '4e-4'), X('rl', '5e-5'), X('st', '5e-5'), AT(PD[1], 2)]
 ST = lambda j, c: {**j, 'c': c}
 Y = [J(a, l, s, S) for s in (102, 103) for a, l in (('plain', '2e-4'), ('drop', '5e-5'))]
 LO = [X('vd', '5e-4'), X('vr', '5e-4'), ST(Y[2], '0.125'), ST(Y[3], '0.5'), X('plain', '2e-5'), X('drop', '2e-5'), J('vr', '1e-3', 102, S), J('vd', '1e-3', 102, S)]
-JOBS = FIRST + [ST(Y[0], '0.125'), ST(Y[1], '0.5')] + LO + THEN + [C(a, 101, 'L:') for a in ('plain', 'drop')] + LARGE
-MORE = [ST(PD[0], '0.125'), ST(PD[1], '0.5')] + [ST(j, c) for c in ('0.25', '0.5', '0.125') for j in PD + Y if (j['n'][:5], c) not in (('plain', '0.125'), ('drop-', '0.5'))] + [AT(j, 3) for j in BOD] + [j for j in PD] + [AT(j, 8) for j in PD] + [AT({'m': '', 'id': 'base', 'n': 'base', 'kind': 'v', 'sets': H}, 8)] + MORE
+FULL = [J(a, '1e-3', 101) for a in ('vd', 'vr')]
+SEED = [J(a, '1e-3', s) for s in (102, 103) for a in ('vd', 'vr')] + [J('plain', '2e-4', 103)]
+JOBS = FIRST + [ST(Y[0], '0.125'), ST(Y[1], '0.5')] + LO + [X('drop', '1e-4')] + FULL + THEN + SEED + [C(a, 101, 'L:') for a in ('plain', 'drop')] + LARGE
+MORE = [{**j, 'sets': 'sv+ma+gp+as+mt'} for j in FULL] + [ST(PD[0], '0.125'), PD[0], ST(PD[1], '0.5')] + [AT(X(a, l), 8) for a, l in (('vd', '1e-3'), ('vr', '1e-3'), ('rd', '4e-4'), ('rl', '5e-5'))] + [ST(j, c) for c in ('0.25', '0.5', '0.125') for j in PD + Y if (j['n'][:5], c) not in (('plain', '0.125'), ('drop-', '0.5'))] + [AT(j, 3) for j in BOD] + [j for j in PD] + [AT(j, 8) for j in PD] + [AT({'m': '', 'id': 'base', 'n': 'base', 'kind': 'v', 'sets': H}, 8)] + MORE
 GIVEN = ('r8', 'r9')
 FLAG = {'c': 'cut', 'm': 'mix', 't': 'thin', 'r': 'rep', 'L': 'tl'}
 

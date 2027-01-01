@@ -1,5 +1,5 @@
-#1 +120
-#sbr-po
+#1 +60
+#na27-r62
 #v2
 
 
@@ -15,6 +15,9 @@ export HF_HUB_OFFLINE=1
 export TRANSFORMERS_OFFLINE=1
 export HF_DATASETS_OFFLINE=1
 export NCCL_DEBUG=WARN
+
+cd ./na27
+bash ./project_commands.sh
 
 # cd ./na27
 # bash ./project_commands.sh
@@ -54,5 +57,5 @@ export NCCL_DEBUG=WARN
 # bash ./project_commands.sh
 
 
-cd ./sbr-po
-bash ./project_commands.sh
+# cd ./sbr-po
+# bash ./project_commands.sh
