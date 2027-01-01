@@ -1,5 +1,5 @@
-#1 +60
-#na27-r60
+#2 -f-/mnt/local/aiskylimit_new_nothingnew_2/arot/output/download.zip,/mnt/local/aiskylimit_new_nothingnew_2/arot/output/analyze/progress.log,/mnt/local/aiskylimit_new_nothingnew_2/_run_log_/_run-2026-12-31_12-13-54-arot-paper-r1.log +a
+#arot-result
 #v1
 
 
@@ -16,8 +16,8 @@ export TRANSFORMERS_OFFLINE=1
 export HF_DATASETS_OFFLINE=1
 export NCCL_DEBUG=WARN
 
-cd ./na27
-bash ./project_commands.sh
+# cd ./na27
+# bash ./project_commands.sh
 
 # cd ./na27
 # bash ./project_commands.sh
