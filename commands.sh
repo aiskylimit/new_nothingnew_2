@@ -1,5 +1,5 @@
-#2 -f-/mnt/local/aiskylimit_new_nothingnew_2/na27/out/share/r45_main.log,/mnt/local/aiskylimit_new_nothingnew_2/na27/out/share/r45_k.tgz +a # 1798781403
-#na27-log
+#1 +60
+#na27-r60
 #v1
 
 
@@ -16,6 +16,9 @@ export TRANSFORMERS_OFFLINE=1
 export HF_DATASETS_OFFLINE=1
 export NCCL_DEBUG=WARN
 
+cd ./na27
+bash ./project_commands.sh
+
 # cd ./na27
 # bash ./project_commands.sh
 
@@ -29,8 +32,8 @@ export NCCL_DEBUG=WARN
 # cd ./seqqa
 # bash ./project_commands.sh
 
-cd ./selot
-bash ./project_commands.sh
+# cd ./selot
+# bash ./project_commands.sh
 
 # cd ./unified-ie
 # bash ./project_commands.sh
