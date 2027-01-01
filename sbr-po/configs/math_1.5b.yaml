@@ -1,0 +1,35 @@
+# Qwen2.5-1.5B on MATH, Table 1 of "Learning to Reason without External Rewards". The official repo only has the 3B file; same values here, other system prompt.
+# Model and data paths, seed, learning rate, beta, tau, gamma and NUM_ITERATIONS are set in project_commands.sh.
+system_prompt: "You are a helpful AI Assistant, designed to provided well-reasoned and detailed responses. You FIRST think about the reasoning process step by step and then provide the user with the answer. Please enclose your final answer in the box: \\boxed{Your Answer}."
+
+torch_dtype: bfloat16
+attn_implementation: sdpa        # the paper uses flash_attention_2, same result
+bf16: true
+gradient_checkpointing: true
+gradient_checkpointing_kwargs:
+  use_reentrant: false
+
+num_generations: 7
+per_device_train_batch_size: 4   # x gradient_accumulation_steps = 896 responses = 128 problems x 7
+num_train_epochs: 1              # 58 rollouts
+max_prompt_length: 512
+max_completion_length: 3072
+lr_scheduler_type: cosine
+warmup_ratio: 0.1
+reward_weights: [0.0]            # the reward goes through the SBR-PO advantage only
+
+# Defaults of the paper's TRL version. TRL 0.18.0 changed them, so they are written out.
+temperature: 0.9
+top_k: 50
+optim: adamw_torch
+
+use_vllm: true
+vllm_server_timeout: 900
+log_level: warning
+logging_steps: 1
+logging_first_step: true
+log_completions: false
+save_strategy: steps
+save_total_limit: 1
+report_to: []
+disable_tqdm: true
