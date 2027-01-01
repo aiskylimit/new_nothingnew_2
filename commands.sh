@@ -1,9 +1,6 @@
-#d
-#datasets
---hf-dataset TIGER-Lab/MMLU-Pro /mnt/local/@PROJECT@/sbr-po/data/mmlu_pro_hf
-
-#sbr-po-data
-#v4
+#1 +600
+#sbr-po
+#v1
 
 
 nvidia-smi
@@ -56,3 +53,6 @@ export NCCL_DEBUG=WARN
 # cd ./adfp
 # bash ./project_commands.sh
 
+
+cd ./sbr-po
+bash ./project_commands.sh
