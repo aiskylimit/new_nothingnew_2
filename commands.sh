@@ -1,5 +1,5 @@
-#2 -f-/mnt/local/aiskylimit_new_nothingnew_2/arot/output/analyze/logs/console_paper.log,/mnt/local/aiskylimit_new_nothingnew_2/arot/output/analyze/progress.log,/mnt/local/aiskylimit_new_nothingnew_2/arot/output/smoke/progress.log +a
-#arot-log
+#2 -f-/mnt/local/aiskylimit_new_nothingnew_2/arot/output/download.zip,/mnt/local/aiskylimit_new_nothingnew_2/arot/output/analyze/progress.log,/mnt/local/aiskylimit_new_nothingnew_2/arot/output/analyze/logs/console_paper.log +a
+#arot-result
 #v1
 
 
