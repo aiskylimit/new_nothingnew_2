@@ -131,7 +131,7 @@ run_size() {  # size, "gpu vLLM,gpu train...", cong
   local size=$1 vgpu=${2%%,*} tgpu=${2#*,} port=$3 model="$BASE/models/Qwen2.5-$(tr b B <<< "$1")" g free method run settings try ok=0
   trap 'trap "" TERM INT; stop_all; exit 143' TERM INT
   [ "$vgpu" != "$tgpu" ] && [ -n "$tgpu" ] || { say "ERROR: can it nhat 2 GPU cho $size (mot cho vLLM, mot de train)"; return 1; }
-  for g in "$model/config.json" "$BASE/models/paper_grpo_$size/config.json" "$BASE"/data/{math/train,gsm8k/test,crux/test,mmlu_pro/test,mmlu_pro/validation}-00000-of-00001.parquet "$BASE/data/math500/test.jsonl"; do
+  for g in "$model/config.json" "$BASE/models/paper_grpo_$size/config.json" "$BASE"/data/{math/train,gsm8k/test,crux/test,mmlu_pro/test}-00000-of-00001.parquet "$BASE/data/math500/test.jsonl"; do
     [ -s "$g" ] || { say "ERROR: thieu $g. Chay job '#d' voi sbr-po/download.txt truoc."; return 1; }
   done
   for g in ${2//,/ }; do
@@ -184,6 +184,11 @@ trap 'exit 143' TERM INT
 nvidia-smi --query-gpu=index,name,memory.used,memory.free,utilization.gpu --format=csv
 free_gb=$(df -Pk "$BASE" | awk 'NR==2{print int($4/1048576)}')
 [ "$free_gb" -ge 170 ] || say "CANH BAO: o dia con $free_gb GB, can khoang 170 GB"
+
+if [[ " $BENCHMARKS " == *" mmlu_pro "* ]] && ! find "$BASE/data/mmlu_pro_hf" -name 'validation*.parquet' 2>/dev/null | grep -q .; then
+  say "CANH BAO: thieu $BASE/data/mmlu_pro_hf, tam bo qua MMLU-Pro. Tai xong (#d) thi gui lai job nay de cham bu."
+  BENCHMARKS="${BENCHMARKS//mmlu_pro/}"
+fi
 
 SIZES=""
 [ -n "$GPU_15B" ] && { run_size 1.5b "$GPU_15B" 18000 > >(trap '' TERM INT; exec sed -u 's/^/[1.5B] /' 9>&-) 2>&1 & SIZES="$SIZES $!"; }

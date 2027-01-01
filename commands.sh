@@ -1,6 +1,9 @@
-#3
-#sbr-po-index
-#v2
+#d
+#datasets
+--hf-dataset TIGER-Lab/MMLU-Pro /mnt/local/@PROJECT@/sbr-po/data/mmlu_pro_hf
+
+#sbr-po-data
+#v4
 
 
 nvidia-smi

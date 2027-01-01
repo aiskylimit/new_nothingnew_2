@@ -182,6 +182,24 @@ def load_mmlu(path):
     return rows
 
 
+def load_mmlu_examples(data):
+    """The 70 worked examples as of 2024-2025 (revision 475d58ba).
+
+    The server can only fetch the current version, in which one answer (question 9) was corrected. It is set back, so
+    the prompts are the ones used at the time of the paper.
+    """
+    rows = load_mmlu(next((data / "mmlu_pro_hf").rglob("validation*.parquet")))
+    for r in rows:
+        if r["question_id"] == 9:
+            r.update(
+                answer="B",
+                answer_index=1,
+                cot_content="A: Let's think step by step. We refer to Wikipedia articles on virology for help. Paroviruses "
+                "are highly impactful because they do not have nucleic acid. The answer is (B).",
+            )
+    return rows
+
+
 # ---------------------------------------------------------------- all benchmarks
 
 ROWS = {"gsm8k": 1319, "math500": 500, "crux": 800, "mmlu_pro": 12032}
@@ -208,7 +226,7 @@ def build(name, data, tokenizer, system_prompt):
     elif name == "mmlu_pro":
         rows = load_mmlu(data / "mmlu_pro/test-00000-of-00001.parquet")
         shots = {}
-        for r in load_mmlu(data / "mmlu_pro/validation-00000-of-00001.parquet"):
+        for r in load_mmlu_examples(data):
             shots.setdefault(r["category"], []).append(r)
         prompts = [mmlu_prompt(r, shots, lambda text: len(tokenizer(text)["input_ids"])) for r in rows]
         score = lambda out: score_mmlu(rows, out)
