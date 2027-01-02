@@ -104,7 +104,7 @@ train() {  # size, phuong phap, model, gpu vLLM, gpu train, cong
     say "LOI: vLLM khong len:"; tail -n 40 "$run/vllm.log"; stop "$server"; return 1
   fi
   say "Train $size $method (GPU $tgpu, vLLM GPU $vgpu)"
-  CUDA_VISIBLE_DEVICES="$tgpu" start "$PY" -m accelerate.commands.launch --config_file configs/zero2.yaml --num_processes "$n" \
+  CUDA_VISIBLE_DEVICES="$tgpu" start "$PY" -m accelerate.commands.launch --config_file configs/zero1.yaml --num_processes "$n" \
     --main_process_port $((port + 1)) --module sbrpo.train --config "configs/math_$size.yaml" \
     --model_name_or_path "$model" --train_file "$BASE/data/math/train-00000-of-00001.parquet" --output_dir "$run" \
     --gradient_accumulation_steps $((224 / n)) --vllm_server_port "$port" --save_steps "$SAVE_STEPS" \
@@ -138,7 +138,7 @@ run_size() {  # size, "gpu vLLM,gpu train...", cong
   for try in 1 2; do evaluate "${size}_paper_grpo" "$BASE/models/paper_grpo_$size" "$size" "$vgpu" gsm8k math500 && break; done
 
   # 2. Train va cham tung phuong phap
-  settings="iter=$NUM_ITERATIONS h=$GENERATOR gamma=$GAMMA tau=$TAU seed=$SEED lr=$LR beta=$BETA"
+  settings="iter=$NUM_ITERATIONS h=$GENERATOR gamma=$GAMMA tau=$TAU seed=$SEED lr=$LR beta=$BETA zero1"
   for method in $METHODS; do
     run="$RUNS/${size}_$method"
     if [ -f "$run/settings.txt" ] && [ "$(cat "$run/settings.txt")" != "$settings" ]; then

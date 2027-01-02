@@ -4,7 +4,7 @@ deepspeed_config:
   offload_optimizer_device: none
   offload_param_device: none
   zero3_init_flag: false
-  zero_stage: 2
+  zero_stage: 1   # khong dung 2: DeepSpeed 0.18.2 chi giu gradient cua nhom cuoi khi cong don
 distributed_type: DEEPSPEED
 downcast_bf16: 'no'
 machine_rank: 0

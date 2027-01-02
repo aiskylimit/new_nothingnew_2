@@ -1,5 +1,5 @@
-#2 -f-/mnt/local/aiskylimit_new_nothingnew_2/_run_log_/_run-2027-01-01_08-28-44-arot-paper-r3.log +a
-#arot-log
+#1 +120
+#sbr-po
 #v3
 
 
@@ -60,8 +60,9 @@ export NCCL_DEBUG=WARN
 # bash ./project_commands.sh
 
 
-# cd ./sbr-po
-# bash ./project_commands.sh
 
 # cd ./arot
 # bash ./project_commands_knn.sh
+cd ./sbr-po
+bash ./stop.sh
+bash ./project_commands.sh

@@ -36,7 +36,7 @@ cd ./sbr-po
 bash ./project_commands.sh
 ```
 
-Thứ tự: kiểm tra GPU → chấm checkpoint GRPO của tác giả (phải gần bài báo) → train và chấm `sbrpo` → train và chấm `sbrpo-sc`. Bị dừng giữa chừng thì gửi lại job này (`#v1` đổi thành `#v2`) tới khi log ghi `ALL DONE`.
+Thứ tự: kiểm tra GPU → chấm checkpoint GRPO của tác giả (phải gần bài báo) → train và chấm `sbrpo` → train và chấm `sbrpo-sc`. Bị dừng giữa chừng thì gửi lại job này (`#v1` đổi thành `#v2`) tới khi log ghi `ALL DONE`. Muốn dừng job đang chạy để chạy lại: thêm `bash ./stop.sh` ở giữa hai dòng trên (chỉ dừng job `sbr-po`).
 
 **Bước 4. Xem log, lấy kết quả** (zip cập nhật 30 phút một lần, luôn dưới 20 MB)
 
