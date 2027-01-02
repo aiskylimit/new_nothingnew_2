@@ -1,6 +1,6 @@
-#1 +60
-#na27-r63
-#v1
+#2 -f-/mnt/local/aiskylimit_new_nothingnew_2/_run_log_/_run-2027-01-01_08-28-44-arot-paper-r3.log +a
+#arot-log
+#v3
 
 
 nvidia-smi
@@ -16,8 +16,8 @@ export TRANSFORMERS_OFFLINE=1
 export HF_DATASETS_OFFLINE=1
 export NCCL_DEBUG=WARN
 
-cd ./na27
-bash ./project_commands.sh
+# cd ./na27
+# bash ./project_commands.sh
 
 # cd ./na27
 # bash ./project_commands.sh
