@@ -19,7 +19,7 @@ Chỉ train phương pháp của mình; số của GRPO, INTUITOR lấy từ [b�
 #v1
 ```
 
-**Bước 2. Tải model và dữ liệu** (một lần, khoảng 20 GB): thay phần đầu bằng toàn bộ nội dung [`download.txt`](download.txt), rồi tới hai dòng `#sbr-po-data` và `#v1`.
+**Bước 2. Tải model và dữ liệu** (một lần, khoảng 10 GB): thay phần đầu bằng toàn bộ nội dung [`download.txt`](download.txt), rồi tới hai dòng `#sbr-po-data` và `#v1`.
 
 **Bước 3. Chạy**
 
@@ -36,7 +36,7 @@ cd ./sbr-po
 bash ./project_commands.sh
 ```
 
-Thứ tự: kiểm tra GPU → chấm checkpoint GRPO của tác giả (phải gần bài báo) → train và chấm `sbrpo` → train và chấm `sbrpo-sc`. Bị dừng giữa chừng thì gửi lại job này (`#v1` đổi thành `#v2`) tới khi log ghi `ALL DONE`. Muốn dừng job đang chạy để chạy lại: thêm `bash ./stop.sh` ở giữa hai dòng trên (chỉ dừng job `sbr-po`).
+Thứ tự: kiểm tra GPU → train → chấm điểm. Mặc định chỉ chạy `sbrpo`; khi cần `sbrpo-sc` thì thêm vào `METHODS`. Bị dừng giữa chừng thì gửi lại job này (`#v1` đổi thành `#v2`) tới khi log ghi `ALL DONE`. Muốn dừng job đang chạy để chạy lại: thêm `bash ./stop.sh` ở giữa hai dòng trên (chỉ dừng job `sbr-po`).
 
 **Bước 4. Xem log, lấy kết quả** (zip cập nhật 30 phút một lần, luôn dưới 20 MB)
 
@@ -51,7 +51,6 @@ Thứ tự: kiểm tra GPU → chấm checkpoint GRPO của tác giả (phải g
 | Thấy trong log | Làm gì |
 |---|---|
 | `ERROR: GPU ... chi con ... MiB trong` | GPU có người dùng: chờ, hoặc đổi `GPU_15B` / `GPU_3B` |
-| `CANH BAO: ... cua checkpoint tac gia` | Cách chấm đang lệch bài báo, chưa so sánh được |
 | `max delta_std` quanh hoặc trên 10 | Model đi quá xa mỗi lượt: đặt `NUM_ITERATIONS=1` |
 | `Collapse at step` | Model bị sập, script tự dừng phương pháp đó và chạy tiếp cái sau |
 

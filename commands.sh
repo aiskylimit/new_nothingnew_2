@@ -1,6 +1,6 @@
-#1 +10
-#log
-#v3
+#1 +120
+#sbr-po
+#v4
 
 
 nvidia-smi
@@ -48,6 +48,6 @@ export NCCL_DEBUG=WARN
 # cd ./arot
 # bash ./project_commands_knn.sh
 
-# cd ./sbr-po
-# bash ./stop.sh
-# bash ./project_commands.sh
+cd ./sbr-po
+bash ./stop.sh
+bash ./project_commands.sh

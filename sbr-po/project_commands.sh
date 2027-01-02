@@ -7,7 +7,7 @@ cd "$(dirname "${BASH_SOURCE[0]}")"
 # ===================== CAI DAT (sua o day) =====================
 : "${GPU_15B=2,3}"            # 1.5B: GPU dau cho vLLM (sinh cau tra loi, cham diem), GPU sau de train. De trong "" = khong chay
 : "${GPU_3B=4,5}"             # 3B: nhu tren. Hai model chay song song
-: "${METHODS:=sbrpo sbrpo-sc}" # sbrpo: thuong = dap an dung (so voi GRPO) | sbrpo-sc: thuong = self-certainty (so voi INTUITOR)
+: "${METHODS:=sbrpo}"         # sbrpo: thuong = dap an dung. Khi can moi them sbrpo-sc (SBR-PO voi thuong self-certainty)
 : "${NUM_ITERATIONS:=2}"      # so lan cap nhat moi luot sinh. Bai bao: 1. De 1 thi ham h cua SBR-PO khong co tac dung
 : "${GENERATOR:=lr}"          # ham h: lr | sba | kliep
 : "${GAMMA:=2.0}"
@@ -124,7 +124,7 @@ run_size() {  # size, "gpu vLLM,gpu train...", cong
   local size=$1 vgpu=${2%%,*} tgpu=${2#*,} port=$3 model="$BASE/models/Qwen2.5-$(tr b B <<< "$1")" g free method run settings try ok=0
   trap 'trap "" TERM INT; stop_all; exit 143' TERM INT
   [ "$vgpu" != "$tgpu" ] && [ -n "$tgpu" ] || { say "ERROR: can it nhat 2 GPU cho $size (mot cho vLLM, mot de train)"; return 1; }
-  for g in "$model/config.json" "$BASE/models/paper_grpo_$size/config.json" "$BASE"/data/{math/train,gsm8k/test,crux/test,mmlu_pro/test}-00000-of-00001.parquet "$BASE/data/math500/test.jsonl"; do
+  for g in "$model/config.json" "$BASE"/data/{math/train,gsm8k/test,crux/test,mmlu_pro/test}-00000-of-00001.parquet "$BASE/data/math500/test.jsonl"; do
     [ -s "$g" ] || { say "ERROR: thieu $g. Chay job '#d' voi sbr-po/download.txt truoc."; return 1; }
   done
   for g in ${2//,/ }; do
@@ -134,10 +134,7 @@ run_size() {  # size, "gpu vLLM,gpu train...", cong
 
   CUDA_VISIBLE_DEVICES="$2" "$PY" -m sbrpo.check || { say "ERROR: kiem tra GPU/thu vien khong dat"; return 1; }
 
-  # 1. Checkpoint GRPO cua tac gia: diem phai gan Bang 1 thi moi duoc lay so cua bai lam baseline
-  for try in 1 2; do evaluate "${size}_paper_grpo" "$BASE/models/paper_grpo_$size" "$size" "$vgpu" gsm8k math500 && break; done
-
-  # 2. Train va cham tung phuong phap
+  # Train va cham tung phuong phap
   settings="iter=$NUM_ITERATIONS h=$GENERATOR gamma=$GAMMA tau=$TAU seed=$SEED lr=$LR beta=$BETA zero1"
   for method in $METHODS; do
     run="$RUNS/${size}_$method"
