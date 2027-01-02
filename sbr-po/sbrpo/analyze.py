@@ -147,7 +147,7 @@ def job(log):
         out = table(["GPU", "W trung binh", "W thap nhat - cao nhat (15 phut)", "bo nho cao nhat", "so lan do"], [
             [g, f"{mean([x[0] for x in v]):.0f}/{v[0][1]}", f"{min(x[0] for x in v)} - {max(x[0] for x in v)}", f"{max(x[2] for x in v)}/{v[0][3]} GB", len(v)]
             for g, v in sorted(gpu.items())])
-    event = re.compile(r"Memory test|Thieu bo nho|ERROR|LOI|DUNG|CANH BAO|CHUA XONG|ALL DONE|Cai dat da doi| Train | Cham diem |=====")
+    event = re.compile(r"Memory test|Thieu bo nho|ERROR|LOI|DUNG|CANH BAO|CHUA XONG|CHO GPU|ALL DONE|Cai dat da doi| Train | Cham diem |=====")
     events = [x[:200] for x in lines if event.search(x)]
     return out + ["Cac moc va loi:", "", "```", *events[-60:], "```", ""]
 

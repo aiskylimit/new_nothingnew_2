@@ -61,7 +61,7 @@ Trong `download.zip` (danh sách đầy đủ ở `DOC_TRUOC.md`): `results.md` 
 
 | Thấy trong log | Làm gì |
 |---|---|
-| `ERROR: GPU ... chi con ... MiB trong` | GPU có người dùng: chờ, hoặc đổi `GPU_15B` / `GPU_3B` |
+| `CHO GPU: can ... MiB moi GPU` | Không cần làm gì: model đó tự chạy khi GPU của nó đủ bộ nhớ (không cần trống hẳn), model kia vẫn chạy |
 | `max delta_std` quanh hoặc trên 10 | Model đi quá xa mỗi lượt: giảm số lần cập nhật trong `CONFIGS` |
 | `Collapse at step` | Model bị sập, script tự dừng bộ tham số đó và chạy tiếp bộ sau |
 

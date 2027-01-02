@@ -18,7 +18,7 @@ cd "$(dirname "${BASH_SOURCE[0]}")"
 : "${SAVE_STEPS:=40}"         # phai chia het cho so lan cap nhat; ca lan train co 58 x so lan cap nhat buoc
 : "${VLLM_MEM:=0.3}"          # phan bo nho moi GPU cho vLLM, phan con lai de train
 : "${ROWS:=32}"               # so cau moi GPU tinh cung luc khi train (4, 8, 16, 32): chi doi toc do, khong doi ket qua. Thieu bo nho thi tu giam mot nua
-: "${MIN_FREE_MB:=110000}"    # GPU con trong it hon muc nay thi khong chay (tranh dung cho nguoi khac)
+: "${MIN_FREE_MB:=110000}"    # moi GPU con trong tung nay la chay luon, du co nguoi khac hay job burning; chua du thi tu cho (1 phut xem lai mot lan)
 # ===============================================================
 
 PROJECT_NAME="${PROJECT_NAME:-aiskylimit_new_nothingnew_2}"
@@ -137,17 +137,27 @@ train() {  # size, ten run, model, "gpu,gpu...", cong, so cau tinh cung luc; dun
   touch "$run/done"
 }
 
+wait_gpus() {  # "gpu,gpu...": cho toi khi du bo nho de chay, khong can GPU trong
+  local g free short k=0
+  while :; do
+    short=""
+    for g in ${1//,/ }; do
+      free=$(nvidia-smi -i "$g" --query-gpu=memory.free --format=csv,noheader,nounits 2>/dev/null | tr -d ' ')
+      [ "${free:-0}" -ge "$MIN_FREE_MB" ] 2>/dev/null || short="$short GPU $g con ${free:-0} MiB."
+    done
+    [ -z "$short" ] && { [ "$k" -eq 0 ] || say "Du bo nho, bat dau chay"; return 0; }
+    [ $((k % 30)) -eq 0 ] && say "CHO GPU: can $MIN_FREE_MB MiB moi GPU.$short Du la tu chay."
+    k=$((k + 1)); sleep "${WAIT_SEC:-60}" & wait $!
+  done
+}
+
 run_size() {  # size, "gpu,gpu...", cong
   local size=$1 port=$3 config ITER TAU GAMMA model="$BASE/models/Qwen2.5-$(tr b B <<< "$1")" g free method run settings try ok=0 rows=$ROWS from
   trap 'trap "" TERM INT; stop_all; exit 143' TERM INT
   for g in "$model/config.json" "$BASE"/data/{math/train,gsm8k/test,crux/test,mmlu_pro/test}-00000-of-00001.parquet "$BASE/data/math500/test.jsonl"; do
     [ -s "$g" ] || { say "ERROR: thieu $g. Chay job '#d' voi sbr-po/download.txt truoc."; return 1; }
   done
-  for g in ${2//,/ }; do
-    free=$(nvidia-smi -i "$g" --query-gpu=memory.free --format=csv,noheader,nounits 2>/dev/null | tr -d ' ')
-    [ "${free:-0}" -ge "$MIN_FREE_MB" ] || { say "ERROR: GPU $g chi con ${free:-0} MiB trong (can $MIN_FREE_MB). Cho GPU trong hoac doi GPU o dau project_commands.sh."; return 1; }
-  done
-
+  wait_gpus "$2"
   CUDA_VISIBLE_DEVICES="$2" "$PY" -m sbrpo.check || { say "ERROR: kiem tra GPU/thu vien khong dat"; return 1; }
 
   # Model da train lan dau (cap nhat 2, tau 0.1, gamma 2): chi cham them bo con thieu, khong train lai
@@ -172,6 +182,7 @@ run_size() {  # size, "gpu,gpu...", cong
     mkdir -p "$run"; echo "$settings" > "$run/settings.txt"
     try=1
     while [ "$try" -le 2 ]; do
+      [ -f "$run/done" ] || wait_gpus "$2"   # job khac co the vua chiem them bo nho
       from=$(cat "$run/train.log" 2>/dev/null | wc -l)
       train "$size" "$method" "$model" "$2" "$port" "$rows" && break
       if [ "$rows" -gt 4 ] && tail -n +$((from + 1)) "$run/train.log" 2>/dev/null | grep -qi "out of memory"; then

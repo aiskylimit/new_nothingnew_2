@@ -1,6 +1,6 @@
-#1 +900
-#arot-referee
-#v1
+#1 +600
+#sbr-po
+#v6
 
 
 nvidia-smi
@@ -48,10 +48,10 @@ export NCCL_DEBUG=WARN
 # cd ./arot
 # bash ./project_commands_knn.sh
 
-# cd ./sbr-po
-# bash ./stop.sh
-# bash ./project_commands.sh
-
-cd ./arot
+cd ./sbr-po
 bash ./stop.sh
-bash ./project_commands_referee.sh
+bash ./project_commands.sh
+
+# cd ./arot
+# bash ./stop.sh
+# bash ./project_commands_referee.sh
