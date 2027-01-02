@@ -1,6 +1,6 @@
-#2 -f-/mnt/local/aiskylimit_new_nothingnew_2/na27/out/share/r45_main.log,/mnt/local/aiskylimit_new_nothingnew_2/na27/out/share/r45_k.tgz,/mnt/local/aiskylimit_new_nothingnew_2/na27/out/share/r45_f_vrlr0.001_101.log +a # 1798877707
-#na27-log
-#v1
+#1 +10
+#log
+#v3
 
 
 nvidia-smi
@@ -15,9 +15,6 @@ export HF_HUB_OFFLINE=1
 export TRANSFORMERS_OFFLINE=1
 export HF_DATASETS_OFFLINE=1
 export NCCL_DEBUG=WARN
-
-# cd ./na27
-# bash ./project_commands.sh
 
 # cd ./na27
 # bash ./project_commands.sh
@@ -54,7 +51,3 @@ export NCCL_DEBUG=WARN
 # cd ./sbr-po
 # bash ./stop.sh
 # bash ./project_commands.sh
-
-cd ./arot
-bash ./stop.sh
-bash ./project_commands_open.sh
