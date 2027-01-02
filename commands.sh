@@ -1,6 +1,6 @@
-#1 +10
-#VLM_Embed_Gvendi
-#v5
+#1 +900
+#arot-referee
+#v1
 
 
 nvidia-smi
@@ -35,8 +35,8 @@ export NCCL_DEBUG=WARN
 # cd ./unified-ie
 # bash ./project_commands.sh
 
-cd ./VLM_Embed_Gvendi
-bash ./project_commands.sh
+# cd ./VLM_Embed_Gvendi
+# bash ./project_commands.sh
 # python json_filter.py ./MMEB-eval_outputs ./MMEB-evaloutputs-json --overwrite
 
 # cd ./MRL-text
@@ -51,3 +51,7 @@ bash ./project_commands.sh
 # cd ./sbr-po
 # bash ./stop.sh
 # bash ./project_commands.sh
+
+cd ./arot
+bash ./stop.sh
+bash ./project_commands_referee.sh

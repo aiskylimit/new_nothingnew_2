@@ -95,7 +95,7 @@ def groups(R, idx, cells, near, total=TOKENS, scored=TOKENS * 4 // 25):
 
 
 @torch.no_grad()
-def score(net, R, cells, near, text, perms, dev):
+def score(net, R, cells, near, text, perms, dev, by_col=None):
     """Điểm NLL mỗi hàng, cùng quy ước với code gốc: cộng mọi token; bộ có cột chữ thì cột chữ lấy trung bình và bỏ khung câu."""
     net.eval()
     out = np.zeros(len(cells))
@@ -108,6 +108,8 @@ def score(net, R, cells, near, text, perms, dev):
                 s[:, text] /= n[:, text].clamp(min=1)
                 s = s[:, :R.C]
             out[i] += s.sum(1).double().cpu().numpy() / len(perms)
+            if by_col is not None:  # [số hàng, số cột + khung câu]
+                by_col[i, :s.shape[1]] += s.float().cpu().numpy() / len(perms)
     return out
 
 

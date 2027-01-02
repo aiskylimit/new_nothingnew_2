@@ -52,9 +52,9 @@ class Neighbours:
     def distance(self, df, skip=None, chunk=128):
         return self.nearest(df, skip, chunk)[0]
 
-    def nearest(self, df, skip=None, chunk=128, use=None):
+    def nearest(self, df, skip=None, chunk=128, use=None, each=False):
         """(khoảng cách trung bình tới k hàng train gần nhất, chỉ số k hàng đó, gần nhất đứng đầu).
-        use[i, j] = False: bỏ cột j khi so hàng i.
+        use[i, j] = False: bỏ cột j khi so hàng i. each: trả về khoảng cách tới từng hàng xóm [số hàng, k] thay cho trung bình.
         skip[i]: hàng train không được tính là hàng xóm của hàng i (chính nó, hoặc hàng gốc của hàng giả)."""
         (x, c), (X, Y), out, who = self.encode(df), self.train, [], []
         words = {q: v.transform(map(text, df[q])) for q, (v, _) in self.tfidf.items()}
@@ -74,7 +74,7 @@ class Neighbours:
             if skip is not None:
                 d[torch.arange(n, device=self.dev), torch.as_tensor(np.asarray(skip[a:a + chunk]), device=self.dev)] = float("inf")
             v, i = d.topk(self.k, largest=False)
-            out.append(v.mean(1).cpu() / len(self.cols))
+            out.append((v if each else v.mean(1)).cpu() / len(self.cols))
             who.append(i.cpu())
         return torch.cat(out).double().numpy(), torch.cat(who).numpy()
 
