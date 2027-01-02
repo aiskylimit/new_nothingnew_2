@@ -6,6 +6,8 @@ Prompts and scoring follow the tools named in the paper:
     gsm8k, math500   lighteval d3da6b9b (tasks lighteval|gsm8k|0 and math_500, one greedy sample), training system prompt
     crux             ZeroEval 8c1485ed
     mmlu_pro         MMLU-Pro f418b116, evaluate_from_local.py (5-shot chain of thought, no chat template)
+    math_val         to choose the settings, not in Table 1: the 4500 problems of the MATH test set that are not in MATH500,
+                     prompted and scored like math500
 Not here: LiveCodeBench (runs generated code) and AlpacaEval (needs the OpenAI API).
 """
 
@@ -203,39 +205,49 @@ def load_mmlu_examples(data):
 
 # ---------------------------------------------------------------- all benchmarks
 
-ROWS = {"gsm8k": 1319, "math500": 500, "crux": 800, "mmlu_pro": 12032}
+ROWS = {"gsm8k": 1319, "math500": 500, "crux": 800, "mmlu_pro": 12032, "math_val": 4500}
+
+
+def load_rows(name, data):
+    """The questions of a benchmark, in the order of the saved responses."""
+    if name == "math500":
+        return [json.loads(line) for line in open(data / "math500/test.jsonl")]
+    if name == "math_val":
+        test = {r["problem"] for r in load_rows("math500", data)}
+        rows = pd.read_parquet(data / "math_val/test-00000-of-00001.parquet").to_dict("records")
+        return [r for r in rows if r["problem"] not in test]
+    if name == "mmlu_pro":
+        return load_mmlu(data / "mmlu_pro/test-00000-of-00001.parquet")
+    return pd.read_parquet(data / name / "test-00000-of-00001.parquet").to_dict("records")
 
 
 def build(name, data, tokenizer, system_prompt):
     """Returns prompts, a function responses -> scores, and the sampling limits."""
+    if name not in ROWS:
+        raise ValueError(f"unknown benchmark {name!r}")
+    rows = load_rows(name, data)
+    if len(rows) != ROWS[name]:
+        raise ValueError(f"{name}: {len(rows)} rows instead of {ROWS[name]}")
     if name == "gsm8k":
-        rows = pd.read_parquet(data / "gsm8k/test-00000-of-00001.parquet").to_dict("records")
         prompts = math_prompts(tokenizer, system_prompt, [f"Question: {r['question']}\nAnswer:" for r in rows])
         score = lambda out: [score_gsm8k(o, r["answer"]) for o, r in zip(out, rows)]
         sampling = dict(max_tokens=3072)
-    elif name == "math500":
-        rows = [json.loads(line) for line in open(data / "math500/test.jsonl")]
+    elif name in ("math500", "math_val"):
         prompts = math_prompts(tokenizer, system_prompt, [MATH_QUERY.format(problem=r["problem"]) for r in rows])
         score = lambda out: [score_math500(o, r["solution"]) for o, r in zip(out, rows)]
         sampling = dict(max_tokens=3072)
     elif name == "crux":
-        rows = pd.read_parquet(data / "crux/test-00000-of-00001.parquet").to_dict("records")
         chats = [[{"role": "user", "content": OEQA.replace("{question}", r["question"])}] for r in rows]
         prompts = [tokenizer.apply_chat_template(c, tokenize=False, add_generation_prompt=True) for c in chats]
         score = lambda out: [score_crux(o, r["answer"]) for o, r in zip(out, rows)]
         sampling = dict(max_tokens=4096, stop_token_ids=[tokenizer.convert_tokens_to_ids("<|im_end|>")])
-    elif name == "mmlu_pro":
-        rows = load_mmlu(data / "mmlu_pro/test-00000-of-00001.parquet")
+    else:  # mmlu_pro
         shots = {}
         for r in load_mmlu_examples(data):
             shots.setdefault(r["category"], []).append(r)
         prompts = [mmlu_prompt(r, shots, lambda text: len(tokenizer(text)["input_ids"])) for r in rows]
         score = lambda out: score_mmlu(rows, out)
         sampling = dict(max_tokens=2048, stop=["Question:"])
-    else:
-        raise ValueError(f"unknown benchmark {name!r}")
-    if len(rows) != ROWS[name]:
-        raise ValueError(f"{name}: {len(rows)} rows instead of {ROWS[name]}")
     return prompts, score, sampling
 
 

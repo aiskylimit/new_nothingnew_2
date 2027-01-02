@@ -1,5 +1,5 @@
 # Qwen2.5-1.5B on MATH, Table 1 of "Learning to Reason without External Rewards". The official repo only has the 3B file; same values here, other system prompt.
-# Model and data paths, seed, learning rate, beta, tau, gamma and NUM_ITERATIONS are set in project_commands.sh.
+# Model and data paths, seed, learning rate, beta, tau, gamma and the updates per rollout are set in project_commands.sh.
 system_prompt: "You are a helpful AI Assistant, designed to provided well-reasoned and detailed responses. You FIRST think about the reasoning process step by step and then provide the user with the answer. Please enclose your final answer in the box: \\boxed{Your Answer}."
 
 torch_dtype: bfloat16

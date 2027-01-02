@@ -2,7 +2,7 @@
 
 Sampling, KL penalty to the initial model, log-probs and data flow are inherited unchanged. The
 official GRPO and INTUITOR trainers share that code too, so the rows of Table 1 differ only in the
-reward and in the advantage.
+reward and in the advantage. One addition: sbr_kl_cap.
 """
 
 import json
@@ -14,6 +14,7 @@ from functools import wraps
 import torch
 import torch.nn.functional as F
 from accelerate.utils import gather
+from torch.func import functional_call
 from torch.utils.checkpoint import checkpoint
 from transformers import TrainerCallback
 from trl import GRPOConfig
@@ -46,6 +47,11 @@ class SBRPOConfig(GRPOConfig):
         default=4,
         metadata={"help": "The loss is averaged over the tokens of this many responses, then over these groups. 4 as in "
                   "the paper. per_device_train_batch_size only sets how much the GPU computes at once."},
+    )
+    sbr_kl_cap: float = field(
+        default=5.0,
+        metadata={"help": "The KL penalty to the initial model contains exp(log pi_0 - log pi). Above this log-ratio it goes "
+                  "on as a straight line: one unlikely token gave grad_norm 3571 instead of 0.07. 0 = off, as in the paper"},
     )
     sbr_free_gb: float = field(default=15.0, metadata={"help": "GPU memory that must stay free in the largest batch"})
 
@@ -93,7 +99,7 @@ class StopOnCollapse(TrainerCallback):
         if means[-1] < 0.5 * max(means):
             raise RuntimeError(
                 f"Collapse at step {state.global_step}: accuracy of the last {n} rollouts is {means[-1]:.3f}, "
-                f"it was {max(means):.3f}. Use NUM_ITERATIONS=1 or a larger TAU."
+                f"it was {max(means):.3f}. Use fewer updates per rollout or a larger tau."
             )
 
 
@@ -116,6 +122,7 @@ class SBRPOTrainer(INTUITORTrainer):
             raise ValueError("sbr_reward=accuracy needs reward_funcs: [accuracy].")
         if self.args.sbr_zero_truncated and self.args.sbr_reward != "accuracy":
             raise ValueError("sbr_zero_truncated is only implemented for sbr_reward=accuracy.")
+        self._in_rollout, self._tokens = False, None
         self.add_callback(MetricsFile())
         self.add_callback(StopOnCollapse())
 
@@ -174,22 +181,98 @@ class SBRPOTrainer(INTUITORTrainer):
             adv = sbr_advantage(
                 r, delta, args.sbr_gamma, args.sbr_tau, args.sbr_generator, args.sbr_prompt_weight
             )
-        log = self._metrics["train" if self.model.training else "eval"]
-        log["sbr/reward"].append(r.mean().item())
-        log["sbr/delta_std"].append(delta.std(dim=1).mean().item())
-        log["sbr/adv_absmax"].append(adv.abs().max().item())
-        log["sbr/equal_reward_groups"].append((r.max(dim=1).values == r.min(dim=1).values).float().mean().item())
+        self._log_advantages(r, delta, adv)
         n = adv.numel() // self.accelerator.num_processes
         return adv.flatten()[self.accelerator.process_index * n :][:n]
 
+    def _log_advantages(self, r, delta, adv):
+        """How far the policy moved on these rollouts, and how much that changes the advantages."""
+        args = self.args
+        log = self._metrics["train" if self.model.training else "eval"]
+        mixed = r.max(dim=1).values > r.min(dim=1).values  # the other prompts have no gradient
+        log["sbr/reward"].append(r.mean().item())
+        log["sbr/adv_absmax"].append(adv.abs().max().item())
+        log["sbr/equal_reward_groups"].append((~mixed).float().mean().item())
+        std = gap = change = cosine = 0.0
+        if mixed.any():
+            r, delta, adv = r[mixed], delta[mixed], adv[mixed]
+            std = delta.std(dim=1).mean().item()
+            high = (r > r.mean(dim=1, keepdim=True)).to(delta)
+            # > 0: the good responses became more likely than the bad ones since the rollout. Target: about 1 / tau.
+            gap = ((delta * high).sum(1) / high.sum(1) - (delta * (1 - high)).sum(1) / (1 - high).sum(1)).mean().item()
+            if args.sbr_advantage == "sbr":
+                start = sbr_advantage(r, delta * 0, args.sbr_gamma, args.sbr_tau, args.sbr_generator, args.sbr_prompt_weight)
+                change = ((adv - start).norm() / start.norm()).item()
+            cosine = F.cosine_similarity(adv.flatten().float(), grpo_advantage(r).flatten().float(), dim=0).item()
+        log["sbr/delta_std"].append(std)
+        log["sbr/delta_gap"].append(gap)
+        log["sbr/adv_change"].append(change)  # 0 = the trust region does nothing
+        log["sbr/cos_grpo"].append(cosine)  # 1 = same direction as GRPO's advantages
+
     def _generate_and_score_completions(self, inputs):
-        batch = super()._generate_and_score_completions(inputs)
+        self._in_rollout = True
+        try:
+            batch = super()._generate_and_score_completions(inputs)
+        finally:
+            self._in_rollout = False
+        device = self.accelerator.device
         self._rewards = self._group_rewards(batch)
         # The model has not moved since the rollouts, so delta = 0.
-        batch["advantages"] = self._local_advantages(torch.zeros(len(inputs), device=self.accelerator.device))
+        batch["advantages"] = self._local_advantages(torch.zeros(len(inputs), device=device))
+        self._deltas = []
+        if self.args.sbr_advantage == "sbr" and self.num_iterations > 1 and self.model.training:
+            r, n = self._rewards, len(inputs)
+            mixed = (r.max(dim=1).values > r.min(dim=1).values).repeat_interleave(r.size(1))
+            self._signal = mixed[self.accelerator.process_index * n :][:n].nonzero().flatten()  # local rows with a gradient
+            self._rollout = {k: batch[k] for k in ("prompt_ids", "prompt_mask", "completion_ids", "completion_mask")}
+            self._old_logps = self._response_logps()
+            # Every 10th rollout also in bf16, to see how much of delta would be rounding noise.
+            check = self.state.global_step // self.num_iterations % 10 == 0
+            self._old_logps_bf16 = self._response_logps(exact=False) if check else None
+        self._about = self._describe(batch, inputs) if self.model.training else None
+        if self.num_iterations == 1:
+            self._save_rollout()
         if self.accelerator.is_main_process:
             self._save_samples(batch)
         return batch
+
+    # ---- delta ----
+
+    @torch.no_grad()
+    def _response_logps(self, exact=True):
+        """Summed log-prob of every local response at the current theta, 0 for prompts without a gradient.
+
+        exact: in fp32. In bf16 the rounding errors alone give sums that differ by 0.3-0.4 after any change of the weights,
+        as much as the policy moves in one step.
+        """
+        b, rows = self._rollout, self._signal
+        out = torch.zeros(len(b["prompt_ids"]), dtype=torch.float64, device=rows.device)
+        if len(rows) == 0:
+            return out
+        ids = torch.cat([b["prompt_ids"][rows], b["completion_ids"][rows]], dim=1)
+        mask = torch.cat([b["prompt_mask"][rows], b["completion_mask"][rows]], dim=1)
+        logps = self._packed_logps(
+            self.model, ids, mask, b["completion_ids"].size(1), self.args.per_device_train_batch_size, fp32=exact
+        )
+        out[rows] = (logps.double() * b["completion_mask"][rows]).sum(dim=1)
+        return out
+
+    def _describe(self, batch, inputs):
+        """What rollouts.jsonl keeps of each prompt: its row in the training file, and lengths of its responses."""
+        K = self.num_generations
+        finished = (batch["completion_ids"] == self.processing_class.eos_token_id).any(dim=1)
+        row = torch.tensor([x.get("row", -1) for x in inputs], device=finished.device)
+        columns = gather(torch.stack([row, batch["completion_mask"].sum(1), (~finished).long()], dim=1)).view(-1, K, 3)
+        return {
+            "step": self.state.global_step, "row": columns[:, 0, 0].tolist(), "reward": self._rewards.tolist(),
+            "tokens": columns[:, :, 1].tolist(), "cut": columns[:, :, 2].tolist(),
+        }
+
+    def _save_rollout(self):
+        """One line per rollout: every reward, length and delta. sbrpo/analyze.py reads it."""
+        if self.accelerator.is_main_process and self._about:
+            with open(os.path.join(self.args.output_dir, "rollouts.jsonl"), "a") as f:
+                f.write(json.dumps({**self._about, "delta": self._deltas}, separators=(",", ":")) + "\n")
 
     def _save_samples(self, batch, n=2):
         """The first two responses of every rollout, to read what the model writes."""
@@ -208,22 +291,33 @@ class SBRPOTrainer(INTUITORTrainer):
         """Same values as the parent, 0 at padding. Only real tokens reach the vocabulary layer, a few at a time."""
         if self.args.sbr_advantage != "sbr":
             return super()._get_per_token_logps(model, input_ids, attention_mask, logits_to_keep, batch_size)
+        if self._in_rollout and model is self.model:
+            return None  # the parent's log-probs of the rollout policy in bf16: _response_logps replaces them
+        return self._packed_logps(model, input_ids, attention_mask, logits_to_keep, batch_size)
+
+    def _packed_logps(self, model, input_ids, attention_mask, logits_to_keep, batch_size=None, fp32=False):
         C, n = logits_to_keep, input_ids.size(0)
         P = input_ids.size(1) - C
         prompt_len = attention_mask[:, :P].sum(1).tolist()
         completion_len = attention_mask[:, P:].sum(1).tolist()
         batches = pack(prompt_len, completion_len, -(-n // batch_size)) if batch_size and batch_size < n else [list(range(n))]
         out = None
-        head = self.accelerator.unwrap_model(model).get_output_embeddings()
+        module = self.accelerator.unwrap_model(model)
+        head, call = module.get_output_embeddings(), model
+        if fp32:
+            weights = {k: p.detach().float() for k, p in module.named_parameters()}
+            call = lambda **kw: functional_call(module, weights, kwargs=kw)
         for rows in batches:
             p, c = max(prompt_len[i] for i in rows), max(1, max(completion_len[i] for i in rows))
             window = slice(P - p, P + c)
             ids, mask = input_ids[rows, window], attention_mask[rows, window]
             head.forward = lambda hidden: hidden  # the model then returns hidden states instead of logits
             try:
-                hidden = model(input_ids=ids, attention_mask=mask, logits_to_keep=c + 1).logits[:, :-1]
+                hidden = call(input_ids=ids, attention_mask=mask, logits_to_keep=c + 1).logits[:, :-1]
             finally:
                 del head.forward
+            if fp32 and hidden.dtype != torch.float32:
+                raise RuntimeError(f"delta must be computed in fp32, the model returned {hidden.dtype}")
             real = mask[:, p:].bool()
             hidden, targets = hidden[real], ids[:, p:][real]
             parts = [
@@ -292,6 +386,8 @@ class SBRPOTrainer(INTUITORTrainer):
             return
         torch.backends.cuda.matmul.allow_tf32 = True
         try:
+            if args.num_iterations > 1:
+                self._largest_fp32_batch()
             grads = self._largest_batch()
             free = torch.cuda.mem_get_info()[0] / 1e9
             del grads
@@ -319,15 +415,25 @@ class SBRPOTrainer(INTUITORTrainer):
         return torch.autograd.grad(self._compute_loss(self.model_wrapped, batch, log=False), params)
 
     @torch.no_grad()
+    def _largest_fp32_batch(self):
+        n, P, C = self.args.per_device_train_batch_size, self.max_prompt_length or 512, self.max_completion_length
+        ones = torch.ones(n, P + C, dtype=torch.long, device=self.accelerator.device)
+        self._packed_logps(self.model, ones * 100, ones, C, fp32=True)
+
     def _refresh_advantages(self):
         """Algorithm 1, line 3-4: recompute delta and the advantages at the current theta."""
-        deltas = torch.zeros(sum(map(len, self._rows)), device=self.accelerator.device)
-        for rows, b in zip(self._rows, self._buffered_inputs):
-            input_ids = torch.cat([b["prompt_ids"], b["completion_ids"]], dim=1)
-            attention_mask = torch.cat([b["prompt_mask"], b["completion_mask"]], dim=1)
-            logps = self._get_per_token_logps(self.model, input_ids, attention_mask, b["completion_ids"].size(1))
-            deltas[rows] = ((logps - b["old_per_token_logps"].float()) * b["completion_mask"]).sum(dim=1).float()
-        advantages = self._local_advantages(deltas)
+        delta = self._response_logps() - self._old_logps
+        advantages = self._local_advantages(delta)
+        everyone = gather(delta).view_as(self._rewards)
+        self._deltas.append([[round(x, 3) for x in group] for group in everyone.tolist()])
+        if self._old_logps_bf16 is not None:
+            noisy = gather(self._response_logps(exact=False) - self._old_logps_bf16).view_as(everyone)
+            mixed = self._rewards.max(dim=1).values > self._rewards.min(dim=1).values
+            if mixed.any():
+                self._metrics["train"]["sbr/delta_std_bf16"].append(noisy[mixed].std(dim=1).mean().item())
+                self._metrics["train"]["sbr/delta_bf16_error"].append((noisy - everyone)[mixed].std(dim=1).mean().item())
+        if len(self._deltas) == self.num_iterations - 1:
+            self._save_rollout()
         for rows, b in zip(self._rows, self._buffered_inputs):
             b["advantages"] = advantages[rows]
 
@@ -349,10 +455,30 @@ class SBRPOTrainer(INTUITORTrainer):
         loss = mean(-inputs["advantages"].unsqueeze(1) * logps)
         if self.beta != 0.0:  # KL penalty to the initial model, shared by every row of Table 1
             log_ratio = inputs["ref_per_token_logps"] - logps
-            kl = mean(torch.exp(log_ratio) - log_ratio - 1)
+            cap = self.args.sbr_kl_cap or float("inf")
+            low = log_ratio.clamp(max=cap)
+            kl = mean(torch.exp(low) * (1 + log_ratio - low) - log_ratio - 1)
             loss = loss + self.beta * kl
             if log:
                 self._metrics["train"]["kl"].append(self.accelerator.gather_for_metrics(kl.detach()).nanmean().item())
+                self._log_tokens(log_ratio.detach(), logps.detach(), mask)
         if not loss.isfinite():  # the Trainer would hide it from the logs and go on
             raise RuntimeError("The loss is nan or inf, stopping.")
         return loss
+
+    def _log_tokens(self, log_ratio, logps, mask):
+        """Over all tokens of one optimizer step: the largest log pi_0 - log pi, tokens above the cap, mean -log pi."""
+        cap = self.args.sbr_kl_cap or float("inf")
+        values = torch.stack([(logps * mask).sum(), mask.sum().to(logps), ((log_ratio > cap) * mask).sum().to(logps)]).double()
+        top = (log_ratio * mask).max().double()
+        if self._tokens is None:
+            self._tokens = [values, top]
+        else:
+            self._tokens = [self._tokens[0] + values, torch.maximum(self._tokens[1], top)]
+        if self._step % self.args.gradient_accumulation_steps == 0:  # the last batch of the step
+            total, top = gather(self._tokens[0][None]).sum(0), gather(self._tokens[1][None]).max()
+            self._tokens = None
+            log = self._metrics["train"]
+            log["kl_max_log_ratio"].append(top.item())
+            log["kl_capped_tokens"].append(total[2].item())
+            log["policy/nll"].append(-(total[0] / total[1]).item())  # falls towards 0 when the model loses its diversity

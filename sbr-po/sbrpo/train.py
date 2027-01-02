@@ -44,15 +44,16 @@ def main(script_args, training_args, model_args):
     logging.basicConfig(format="%(asctime)s %(levelname)s %(message)s", datefmt="%H:%M:%S", stream=sys.stdout)
     transformers.utils.logging.set_verbosity(training_args.get_process_log_level())
 
-    def make_conversation(example):
+    def make_conversation(example, row):
         return {
+            "row": row,  # for rollouts.jsonl
             "prompt": [
                 {"role": "system", "content": script_args.system_prompt},
                 {"role": "user", "content": example["problem"]},
             ]
         }
 
-    data = load_math(script_args.train_file).map(make_conversation)
+    data = load_math(script_args.train_file).map(make_conversation, with_indices=True)
     tokenizer = AutoTokenizer.from_pretrained(model_args.model_name_or_path)
     model = AutoModelForCausalLM.from_pretrained(
         model_args.model_name_or_path,

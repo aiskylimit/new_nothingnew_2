@@ -7,16 +7,15 @@ cd "$(dirname "${BASH_SOURCE[0]}")"
 # ===================== CAI DAT (sua o day) =====================
 : "${GPU_15B=2,3}"            # 1.5B: moi GPU deu co vLLM va train: cung sinh cau tra loi, cung train, cung cham diem. De trong "" = khong chay
 : "${GPU_3B=4,5}"             # 3B: nhu tren. Hai model chay song song
-: "${METHODS:=sbrpo}"         # sbrpo: thuong = dap an dung. Khi can moi them sbrpo-sc (SBR-PO voi thuong self-certainty)
-: "${NUM_ITERATIONS:=2}"      # so lan cap nhat moi luot sinh. Bai bao: 1. De 1 thi ham h cua SBR-PO khong co tac dung
+: "${CONFIGS=4:0.1:2 4:0.3:2 4:0.1:1}"   # SBR-PO voi tung bo "so lan cap nhat moi luot sinh : tau : gamma", chay lan luot, xong bo nao cham diem bo do
 : "${GENERATOR:=lr}"          # ham h: lr | sba | kliep
-: "${GAMMA:=2.0}"
-: "${TAU:=0.1}"
+: "${REWARD:=accuracy}"       # accuracy = dap an dung | self_certainty
+: "${KL_CAP:=5}"              # chan phat KL khi log(pi0/pi) cua mot token vuot muc nay (lan dau gradient vot len 3571). 0 = khong chan, nhu bai bao
 : "${SEED:=7}"                # tu day xuong: dung nhu bai bao
 : "${LR:=3e-6}"
 : "${BETA:=0.005}"            # phat KL so voi model goc
-: "${BENCHMARKS:=gsm8k math500 crux mmlu_pro}"
-: "${SAVE_STEPS:=20}"         # so chan; ca lan train co 116 buoc
+: "${BENCHMARKS:=math_val gsm8k math500 crux mmlu_pro}"   # math_val: 4500 cau de chon tham so, khong thuoc Bang 1
+: "${SAVE_STEPS:=40}"         # phai chia het cho so lan cap nhat; ca lan train co 58 x so lan cap nhat buoc
 : "${VLLM_MEM:=0.3}"          # phan bo nho moi GPU cho vLLM, phan con lai de train
 : "${ROWS:=32}"               # so cau moi GPU tinh cung luc khi train (4, 8, 16, 32): chi doi toc do, khong doi ket qua. Thieu bo nho thi tu giam mot nua
 : "${MIN_FREE_MB:=110000}"    # GPU con trong it hon muc nay thi khong chay (tranh dung cho nguoi khac)
@@ -25,15 +24,16 @@ cd "$(dirname "${BASH_SOURCE[0]}")"
 PROJECT_NAME="${PROJECT_NAME:-aiskylimit_new_nothingnew_2}"
 VENV="${SBR_VENV:-/mnt/local/uvenvs/sbr-po}"
 BASE="${SBR_BASE:-/mnt/local/$PROJECT_NAME/sbr-po}"   # phai trung voi download.txt
-OUT="$BASE/output"                                   # chi co 2 file: sbr-po.log va download.zip
+OUT="$BASE/output"                                   # sbr-po.log, download.zip (va download_extra_01.zip, ... neu nhieu): moi file duoi 20 MB
 RUNS="$BASE/runs"
 mkdir -p "$OUT" "$RUNS" "$BASE/.cache"
 
 exec 9> "$BASE/.lock"
 flock -n 9 || { echo "Job sbr-po truoc van dang chay. Xem log: #2 -f-$OUT/sbr-po.log +a"; exit 0; }
+if [ "$(stat -c %s "$OUT/sbr-po.log" 2>/dev/null || echo 0)" -gt 5000000 ]; then mv "$OUT/sbr-po.log" "$BASE/sbr-po_$(date +%m%d%H%M).log"; fi   # log cu qua dai
 exec > >(trap '' TERM INT; exec tee -a "$OUT/sbr-po.log" 9>&-) 2>&1
 say() { echo "[$(date '+%m-%d %H:%M:%S')] $*"; }
-say "===== SBR-PO | 1.5B: GPU ${GPU_15B:-khong} | 3B: GPU ${GPU_3B:-khong} | $METHODS | NUM_ITERATIONS=$NUM_ITERATIONS $GENERATOR gamma=$GAMMA tau=$TAU ====="
+say "===== SBR-PO | 1.5B: GPU ${GPU_15B:-khong} | 3B: GPU ${GPU_3B:-khong} | cap nhat:tau:gamma = $CONFIGS | h=$GENERATOR ====="
 
 PY="$VENV/bin/python"
 [ -x "$PY" ] || { say "ERROR: chua co moi truong $VENV. Chay job '#i sbr-po.txt' truoc."; exit 1; }
@@ -47,7 +47,7 @@ export WANDB_MODE=disabled HF_DATASETS_DISABLE_PROGRESS_BARS=1 VLLM_HOST_IP=127.
 export TOKENIZERS_PARALLELISM=false OMP_NUM_THREADS=8 PYTORCH_CUDA_ALLOC_CONF=expandable_segments:True
 export no_proxy="127.0.0.1,localhost${no_proxy:+,$no_proxy}"
 
-report() { "$PY" -m sbrpo.report --base "$BASE" "$@"; }   # bang ket qua + download.zip (luon duoi 20 MB)
+report() { "$PY" -m sbrpo.report --base "$BASE" "$@"; }   # bang ket qua, phan tich, cac file zip (moi file duoi 20 MB)
 
 # ---------- Cac tien trinh con: moi cai mot nhom rieng, de khi dung thi khong sot tien trinh nao giu GPU
 CHILDREN=""
@@ -96,11 +96,10 @@ evaluate() {  # ten, model, size, "gpu,gpu...", benchmark... : moi GPU cham mot 
   return "$rc"
 }
 
-train() {  # size, phuong phap, model, "gpu,gpu...", cong, so cau tinh cung luc
-  local size=$1 method=$2 model=$3 gpus=(${4//,/ }) port=$5 run="$RUNS/$1_$2" reward n servers="" rc i k p
+train() {  # size, ten run, model, "gpu,gpu...", cong, so cau tinh cung luc; dung ITER, TAU, GAMMA
+  local size=$1 method=$2 model=$3 gpus=(${4//,/ }) port=$5 run="$RUNS/$1_$2" n servers="" rc i k p
   [ -f "$run/done" ] && return 0
   mkdir -p "$run"
-  case "$method" in sbrpo) reward=accuracy ;; sbrpo-sc) reward=self_certainty ;; *) say "ERROR: khong co phuong phap $method"; return 1 ;; esac
   n=${#gpus[@]}
   [ $((896 % (n * $6))) -eq 0 ] || { say "ERROR: 896 cau khong chia het cho $n GPU x $6 cau"; return 1; }
 
@@ -126,8 +125,8 @@ train() {  # size, phuong phap, model, "gpu,gpu...", cong, so cau tinh cung luc
     --main_process_port $((port + n)) --module sbrpo.train --config "configs/math_$size.yaml" \
     --model_name_or_path "$model" --train_file "$BASE/data/math/train-00000-of-00001.parquet" --output_dir "$run" \
     --per_device_train_batch_size "$6" --gradient_accumulation_steps $((896 / n / $6)) --vllm_server_port "$port" --save_steps "$SAVE_STEPS" \
-    --seed "$SEED" --learning_rate "$LR" --beta "$BETA" --num_iterations "$NUM_ITERATIONS" \
-    --sbr_reward "$reward" --sbr_generator "$GENERATOR" --sbr_gamma "$GAMMA" --sbr_tau "$TAU" ${EXTRA_TRAIN:-} \
+    --seed "$SEED" --learning_rate "$LR" --beta "$BETA" --num_iterations "$ITER" \
+    --sbr_kl_cap "$KL_CAP" --sbr_reward "$REWARD" --sbr_generator "$GENERATOR" --sbr_gamma "$GAMMA" --sbr_tau "$TAU" ${EXTRA_TRAIN:-} \
     > >(tee -a "$run/train.log") 2>&1
   wait "$LAST"; rc=$?
   stop "$LAST"; for i in $servers; do stop "$i"; done
@@ -139,7 +138,7 @@ train() {  # size, phuong phap, model, "gpu,gpu...", cong, so cau tinh cung luc
 }
 
 run_size() {  # size, "gpu,gpu...", cong
-  local size=$1 port=$3 model="$BASE/models/Qwen2.5-$(tr b B <<< "$1")" g free method run settings try ok=0 rows=$ROWS from
+  local size=$1 port=$3 config ITER TAU GAMMA model="$BASE/models/Qwen2.5-$(tr b B <<< "$1")" g free method run settings try ok=0 rows=$ROWS from
   trap 'trap "" TERM INT; stop_all; exit 143' TERM INT
   for g in "$model/config.json" "$BASE"/data/{math/train,gsm8k/test,crux/test,mmlu_pro/test}-00000-of-00001.parquet "$BASE/data/math500/test.jsonl"; do
     [ -s "$g" ] || { say "ERROR: thieu $g. Chay job '#d' voi sbr-po/download.txt truoc."; return 1; }
@@ -151,9 +150,18 @@ run_size() {  # size, "gpu,gpu...", cong
 
   CUDA_VISIBLE_DEVICES="$2" "$PY" -m sbrpo.check || { say "ERROR: kiem tra GPU/thu vien khong dat"; return 1; }
 
-  # Train va cham tung phuong phap
-  settings="iter=$NUM_ITERATIONS h=$GENERATOR gamma=$GAMMA tau=$TAU seed=$SEED lr=$LR beta=$BETA zero1 gpus=$(wc -w <<< "${2//,/ }")"
-  for method in $METHODS; do
+  # Model da train lan dau (cap nhat 2, tau 0.1, gamma 2): chi cham them bo con thieu, khong train lai
+  if [ -f "$RUNS/${size}_sbrpo/done" ]; then
+    evaluate "${size}_sbrpo" "$RUNS/${size}_sbrpo" "$size" "$2" $BENCHMARKS || ok=1
+    report > /dev/null
+  fi
+
+  # Train va cham tung bo tham so
+  for config in $CONFIGS; do
+    IFS=: read -r ITER TAU GAMMA <<< "$config"
+    { [ -n "$GAMMA" ] && [ $((SAVE_STEPS % ITER)) -eq 0 ]; } || { say "ERROR: bo tham so $config sai, hoac SAVE_STEPS=$SAVE_STEPS khong chia het cho $ITER"; ok=1; continue; }
+    method="u${ITER}_tau${TAU}_g${GAMMA}"; [ "$GENERATOR" = lr ] || method="${method}_$GENERATOR"; [ "$REWARD" = accuracy ] || method="${method}_sc"
+    settings="iter=$ITER h=$GENERATOR gamma=$GAMMA tau=$TAU seed=$SEED lr=$LR beta=$BETA klcap=$KL_CAP reward=$REWARD zero1 fp32delta gpus=$(wc -w <<< "${2//,/ }")"
     run="$RUNS/${size}_$method"
     if [ -f "$run/settings.txt" ] && [ "$(cat "$run/settings.txt")" != "$settings" ]; then
       g="${size}_${method}_old$(date +%m%d%H%M)"
@@ -188,7 +196,6 @@ on_exit() {
   [ -n "$PIDS" ] && { kill -TERM $PIDS 2>/dev/null; wait $PIDS 2>/dev/null; }
   if [ "$rc" -eq 0 ]; then say "ALL DONE"; else say "CHUA XONG (ma $rc). Gui lai dung lenh cu de tiep tuc."; fi
   report
-  echo "Tai ve: #2 -f-$OUT/sbr-po.log,$OUT/download.zip +a"
   sleep 1
 }
 trap on_exit EXIT
@@ -201,6 +208,11 @@ free_gb=$(df -Pk "$BASE" | awk 'NR==2{print int($4/1048576)}')
 if [[ " $BENCHMARKS " == *" mmlu_pro "* ]] && ! find "$BASE/data/mmlu_pro_hf" -name 'validation*.parquet' 2>/dev/null | grep -q .; then
   say "CANH BAO: thieu $BASE/data/mmlu_pro_hf, tam bo qua MMLU-Pro. Tai xong (#d) thi gui lai job nay de cham bu."
   BENCHMARKS="${BENCHMARKS//mmlu_pro/}"
+fi
+
+if [[ " $BENCHMARKS " == *" math_val "* ]] && [ ! -s "$BASE/data/math_val/test-00000-of-00001.parquet" ]; then
+  say "CANH BAO: thieu $BASE/data/math_val (tap de chon tham so), tam bo qua. Tai xong (#d) thi gui lai job nay de cham bu."
+  BENCHMARKS="${BENCHMARKS//math_val/}"
 fi
 
 SIZES=""

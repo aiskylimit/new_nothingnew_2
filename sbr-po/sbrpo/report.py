@@ -1,4 +1,5 @@
-"""Prints the results in the layout of Table 1 and packs output/download.zip (always below 20 MB).
+"""Prints the results in the layout of Table 1 and packs output/download.zip. What does not fit goes to
+download_extra_01.zip, 02, ...; every file is below 20 MB.
 
     python -m sbrpo.report --base /mnt/local/<project>/sbr-po
 """
@@ -9,8 +10,11 @@ import os
 import zipfile
 from pathlib import Path
 
+from sbrpo import analyze
+
 LIMIT = 19_000_000
 COLUMNS = {"gsm8k": "GSM8K", "math500": "MATH500", "crux": "CRUX", "mmlu_pro": "MMLU-Pro"}
+VAL = "math_val"  # to choose the settings, not in Table 1
 PAPER = {  # Table 1. LiveCodeBench and AlpacaEval are not evaluated here.
     "1.5b": {
         "Qwen2.5-1.5B (bai bao)": [0.002, 0.090, 0.000, 0.297],
@@ -63,16 +67,16 @@ def table(header, rows):
 
 def build(runs):
     lines, data = ["# SBR-PO, Bang 1 (giai ma greedy)", ""], {}
-    names = [n for n in sorted(p.name for p in runs.iterdir() if p.is_dir())]
+    names = [n for n in sorted(p.name for p in runs.iterdir() if p.is_dir() and "_old" not in p.name)]  # _old: replaced runs
     for size in PAPER:
-        rows = [[name] + [num(v) for v in values] for name, values in PAPER[size].items()]
+        rows = [[name] + [num(v) for v in values] + ["-"] for name, values in PAPER[size].items()]
         for name in [f"{size}_paper_grpo"] + [n for n in names if n.startswith(size + "_")]:
             scores = read_json(runs / f"eval_{name}.json")
             if scores:
                 data.setdefault(name, {})["eval"] = scores
                 label = "GRPO cua tac gia, minh cham" if name.endswith("_paper_grpo") else name
-                rows.append([label] + [num(scores.get(c, {}).get("score")) for c in COLUMNS])
-        lines += table([size.upper(), *COLUMNS.values()], rows) + [""]
+                rows.append([label] + [num(scores.get(c, {}).get("score")) for c in (*COLUMNS, VAL)])
+        lines += table([size.upper(), *COLUMNS.values(), "MATH-val"], rows) + [""]
         own = read_json(runs / f"eval_{size}_paper_grpo.json")
         for c, paper in zip(COLUMNS, PAPER[size]["+ GRPO (bai bao)"]):
             if c in own and abs(own[c]["score"] - paper) > 0.03:
@@ -102,8 +106,9 @@ def build(runs):
         rows.append([name, state, str(row["steps"]), num(row["accuracy_first"]), num(row["accuracy_last"]), num(row["max_delta_std"], 2), num(row["truncated_last"]), num(row["mean_length_last"], 0)])
     if rows:
         lines += table(["Train", "trang thai", "buoc", "dung (dau)", "dung (cuoi)", "max delta_std", "bi cat", "do dai"], rows)
-        lines += ["", "max delta_std: nho hon 10 ro ret la on; quanh hoac tren 10 keo dai thi giam NUM_ITERATIONS."]
-        lines += ["SBR-PO cap nhat NUM_ITERATIONS lan moi luot sinh, cac dong cua bai bao cap nhat 1 lan."]
+        lines += ["", "max delta_std: nho hon 10 ro ret la on; quanh hoac tren 10 keo dai thi giam so lan cap nhat."]
+        lines += ["Ten run: u = so lan cap nhat moi luot sinh, tau, g = gamma. Chon run theo MATH-val, khong theo Bang 1."]
+        lines += ["SBR-PO cap nhat u lan moi luot sinh (1.5b_sbrpo, 3b_sbrpo: 2 lan), cac dong cua bai bao cap nhat 1 lan."]
     return "\n".join(lines) + "\n", data
 
 
@@ -113,28 +118,43 @@ def tail(path, size):
         return f.read()
 
 
-def pack(base, text, data):
-    """Most useful files first; a file that would pass the limit is left on the server and listed."""
+def pack(base, texts, data):
+    """Most useful files first. Returns the zip files."""
     runs, out = base / "runs", base / "output"
-    tmp = out / f".download.{os.getpid()}.tmp"
+    files = [(name, text.encode()) for name, text in texts.items()] + [("results.json", json.dumps(data, indent=1).encode())]
     wanted = [(p, 4_000_000) for p in (out / "sbr-po.log",) if p.exists()]
-    for pattern in ("*/settings.txt", "*/metrics.jsonl", "*/samples.jsonl", "eval_*.json", "eval_*.log", "*/vllm*.log", "*/train.log"):
-        wanted += [(p, 2_000_000) for p in sorted(runs.glob(pattern))]
-    for name in COLUMNS:
+    for pattern in ("*/settings.txt", "*/metrics.jsonl", "eval_*.json", "*/rollouts.jsonl", "*/samples.jsonl", "*/train.log", "eval_*.log", "*/vllm*.log"):
+        wanted += [(p, 4_000_000) for p in sorted(runs.glob(pattern))]
+    for name in (VAL, *COLUMNS):
         wanted += [(p, None) for p in sorted(runs.glob(f"eval_*.{name}.jsonl.gz"))]
-    left = []
-    with zipfile.ZipFile(tmp, "w", zipfile.ZIP_DEFLATED) as z:
-        z.writestr("results.md", text)
-        z.writestr("results.json", json.dumps(data, indent=1))
-        for path, keep in wanted:
-            content = tail(path, keep) if keep else path.read_bytes()
-            if z.fp.tell() + len(content) + 100_000 > LIMIT:  # size before compression, so never too low
-                left.append(str(path))
-                continue
-            z.writestr(str(path.relative_to(base)), content)
-        if left:
-            z.writestr("con_tren_server.txt", "\n".join(left) + "\n")
-    os.replace(tmp, out / "download.zip")
+    wanted = [(p, keep) for p, keep in wanted if "_old" not in str(p.relative_to(base))]
+    done, z, left = [], None, []
+
+    def close():
+        z.close()
+        name = "download.zip" if not done else f"download_extra_{len(done):02d}.zip"
+        os.replace(z.filename, out / name)
+        done.append(out / name)
+
+    for path, keep in [*files, *wanted]:
+        name = path if isinstance(path, str) else str(path.relative_to(base))
+        content = keep if isinstance(path, str) else tail(path, keep) if keep else path.read_bytes()
+        if len(content) + 200_000 > LIMIT:
+            left.append(name)
+            continue
+        if z and z.fp.tell() + len(content) + 200_000 > LIMIT:  # size before compression, so never too low
+            close()
+            z = None
+        if z is None:
+            z = zipfile.ZipFile(out / f".download.{os.getpid()}.{len(done)}.tmp", "w", zipfile.ZIP_DEFLATED)
+        z.writestr(name, content)
+    if left:
+        z.writestr("con_tren_server.txt", "\n".join(left) + "\n")
+    close()
+    for path in out.glob("download_extra_*.zip"):
+        if path not in done:
+            path.unlink()
+    return done
 
 
 if __name__ == "__main__":
@@ -142,5 +162,8 @@ if __name__ == "__main__":
     parser.add_argument("--base", type=Path, required=True)
     args = parser.parse_args()
     text, data = build(args.base / "runs")
+    analysis = analyze.build(args.base / "runs", args.base / "data", log=args.base / "output/sbr-po.log")
     print(text)
-    pack(args.base, text, data)
+    print(analysis)
+    done = pack(args.base, {"DOC_TRUOC.md": analyze.GUIDE, "results.md": text, "analysis.md": analysis}, data)
+    print(f"Tai ve (moi file duoi 20 MB): #2 -f-{','.join(map(str, [args.base / 'output/sbr-po.log', *done]))} +a")

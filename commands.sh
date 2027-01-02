@@ -1,6 +1,9 @@
-#2 -f-/mnt/local/aiskylimit_new_nothingnew_2/sbr-po/output/sbr-po.log,/mnt/local/aiskylimit_new_nothingnew_2/sbr-po/output/download.zip +a
-#sbr-po-log
-#v3
+#d
+#datasets
+--url https://huggingface.co/datasets/SevenAIGmbH/MATH-lighteval/resolve/0530c78699ea5e8eb5530600900e1f328b48acad/data/test-00000-of-00001.parquet /mnt/local/@PROJECT@/sbr-po/data/math_val
+
+#sbr-po-data
+#v5
 
 
 nvidia-smi
