@@ -1,6 +1,6 @@
-#1 +120
-#sbr-po
-#v5
+#2 -f-/mnt/local/aiskylimit_new_nothingnew_2/sbr-po/output/sbr-po.log,/mnt/local/aiskylimit_new_nothingnew_2/sbr-po/output/download.zip,/mnt/local/aiskylimit_new_nothingnew_2/_run_log_/_run-2027-01-01_08-28-44-arot-paper-r3.log +a
+#sbr-po-log
+#v2
 
 
 nvidia-smi
@@ -51,6 +51,6 @@ export NCCL_DEBUG=WARN
 # cd ./arot
 # bash ./project_commands_knn.sh
 
-cd ./sbr-po
-bash ./stop.sh
-bash ./project_commands.sh
+# cd ./sbr-po
+# bash ./stop.sh
+# bash ./project_commands.sh
