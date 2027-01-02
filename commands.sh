@@ -1,6 +1,6 @@
-#2 -f-/mnt/local/aiskylimit_new_nothingnew_2/na27/out/share/r45_main.log,/mnt/local/aiskylimit_new_nothingnew_2/na27/out/share/r45_k.tgz,/mnt/local/aiskylimit_new_nothingnew_2/na27/out/share/r45_f_vdlr0.001_101.log +a # 1798861205
-#na27-log
-#v2
+#1 +120
+#arot-open
+#v1
 
 
 nvidia-smi
@@ -54,3 +54,7 @@ export NCCL_DEBUG=WARN
 # cd ./sbr-po
 # bash ./stop.sh
 # bash ./project_commands.sh
+
+cd ./arot
+bash ./stop.sh
+bash ./project_commands_open.sh
