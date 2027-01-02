@@ -13,6 +13,7 @@ GRAD_WEIGHT=${4:-0.5}
 NUM_LAYER=${5:-1}
 NUM_SELF_KD_LAYERS=${6:-0}
 SELF_KD_WEIGHT=${7:-1.0}
+GRAD_PROJ_DIM=${8:-512}
 
 bool_to_python() {
     case "$1" in
@@ -62,6 +63,9 @@ EXP_NAME="gvendi_simcse${D_CSE}_grad${D_GRAD}_kd-w${KD_WEIGHT}_grad-w${GRAD_WEIG
 if [ "$NUM_SELF_KD_LAYERS" -gt 0 ]; then
     EXP_NAME="${EXP_NAME}_skd${NUM_SELF_KD_LAYERS}_skd-w${SELF_KD_WEIGHT}"
 fi
+if [ "$GRAD_PROJ_DIM" -ne 512 ]; then
+    EXP_NAME="${EXP_NAME}_pdim${GRAD_PROJ_DIM}"
+fi
 
 TEA_STU="B3-Qwen2-7B_Llava-OV-0.5B_grounding"
 
@@ -77,6 +81,7 @@ echo "  GRAD_WEIGHT           = $GRAD_WEIGHT"
 echo "  NUM LAYER             = $NUM_LAYER"
 echo "  NUM_SELF_KD_LAYERS    = $NUM_SELF_KD_LAYERS"
 echo "  SELF_KD_WEIGHT        = $SELF_KD_WEIGHT"
+echo "  GRAD_PROJ_DIM         = $GRAD_PROJ_DIM"
 echo ""
 echo "OUTPUT_DIR:"
 echo "  $OUTPUT_DIR"
@@ -135,7 +140,8 @@ torchrun --standalone --nproc_per_node=gpu $TRAIN_SCRIPT \
     --grad_weight $GRAD_WEIGHT \
     --num_layers $NUM_LAYER \
     --num_self_kd_layers $NUM_SELF_KD_LAYERS \
-    --eos_kd_weight $SELF_KD_WEIGHT
+    --eos_kd_weight $SELF_KD_WEIGHT \
+    --grad_proj_dim $GRAD_PROJ_DIM
     # --projector_config_path "config/projector_query_pos.json"
 
 
