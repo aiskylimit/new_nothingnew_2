@@ -1,5 +1,5 @@
-#2 -f-/mnt/local/aiskylimit_new_nothingnew_2/sbr-po/output/sbr-po.log,/mnt/local/aiskylimit_new_nothingnew_2/sbr-po/output/download.zip,/mnt/local/aiskylimit_new_nothingnew_2/_run_log_/_run-2027-01-01_08-28-44-arot-paper-r3.log +a
-#sbr-po-log
+#2 -f-/mnt/local/aiskylimit_new_nothingnew_2/arot/output/download.zip +a
+#arot-result
 #v2
 
 
