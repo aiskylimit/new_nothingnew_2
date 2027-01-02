@@ -80,7 +80,7 @@ def train(m, ctx, par, ex, arm, lr, seed, steps, p=0.5):
         R = [ex[order[(s * N + j) % len(order)]] for j in range(N)]
         n = [sum((b - max(a, 1) for a, b in on)) for _, on in R]
         W = [1.0 / (ACC * sum(n[j // GROUP * GROUP:j // GROUP * GROUP + GROUP])) for j in range(N)]
-        g = torch.cat([(torch.rand(m.n_loops, GROUP, generator=mg) >= p).float() / (1 - p) for _ in range(ACC)], 1).to(DEV) if arm == 'drop' else None
+        g = torch.cat([(torch.rand(m.n_loops, GROUP, generator=mg) >= p).float() / (1 - p) for _ in range(ACC)], 1).to(DEV) if arm in ('drop', 'vd') else None
         opt.zero_grad(set_to_none=True)
         for J in split([len(i) for i, _ in R]):
             ids, w = batch([R[j] for j in J], [W[j] for j in J])
@@ -103,10 +103,12 @@ def main_train():
     ap = argparse.ArgumentParser()
     ap.add_argument('--model', default='ouro14')
     ap.add_argument('--arm', required=True)
-    ap.add_argument('--lr', type=float, default=0.0001)
+    ap.add_argument('--lr', type=float, default=0.0)
     ap.add_argument('--seed', type=int, required=True)
     ap.add_argument('--steps', type=int, default=0)
     a = ap.parse_args(sys.argv[2:])
+    assert a.arm in ('plain', 'drop', 'tail', 'vr', 'vd'), a.arm
+    a.lr = a.lr or (0.001 if a.arm in ('vr', 'vd') else 0.0001)
     from transformers import AutoTokenizer
     MD, D = (os.path.join(BASE, 'models', a.model), os.path.join(OUT, 'big', a.model))
     os.makedirs(D, exist_ok=True)
@@ -116,7 +118,7 @@ def main_train():
     ex = rows(AutoTokenizer.from_pretrained(MD))
     m = h1.Core.load(MD, dtype=torch.bfloat16 if DEV != 'cpu' else torch.float32, device=DEV, n_loops=4)
     m.requires_grad_(False)
-    ctx, par = h1.add(m, a.seed)
+    ctx, par = h1.add(m, a.seed, a.arm in ('vr', 'vd'))
     ctx['tail'] = int(a.arm == 'tail')
     L, sec = train(m, ctx, par, ex, a.arm, a.lr, a.seed, a.steps or math.ceil(len(ex) / (GROUP * ACC)))
     info = {'loss': L, 'sec': sec, 'rows': len(ex), 'lr': a.lr, 'peak_gb': round(torch.cuda.max_memory_allocated() / 1000000000.0, 1) if DEV != 'cpu' else 0}
@@ -204,8 +206,9 @@ def main_check():
     tok, E = (AutoTokenizer.from_pretrained(v.MD, trust_remote_code=True), options())
     m = h1.Core.load(v.MD, dtype=torch.bfloat16 if DEV != 'cpu' else torch.float32, device=DEV, n_loops=4)
     m.requires_grad_(False)
-    assert len({v.VR(j[0]) for j in J}) == 1
-    ctx, par = h1.add(m, 0, v.VR(J[0][0]))
+    assert len({(v.VR(j[0]), v.RD(j[0])) for j in J}) == 1
+    ctx, par = h1.add(m, 0, v.VR(J[0][0]), v.RD(J[0][0]))
+    [p.requires_grad_(False) for p in par]
     m.requires_grad_(False)
     zero = [torch.zeros_like(p) for p in par]
     for n, c, pt, s, f in J:

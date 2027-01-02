@@ -1,5 +1,5 @@
-#2 -f-/mnt/local/aiskylimit_new_nothingnew_2/na27/out/share/r45_main.log,/mnt/local/aiskylimit_new_nothingnew_2/na27/out/share/r45_k.tgz +a # 1798902905
-#na27-log
+#1 +60
+#na27-r65
 #v6
 
 
@@ -15,6 +15,9 @@ export HF_HUB_OFFLINE=1
 export TRANSFORMERS_OFFLINE=1
 export HF_DATASETS_OFFLINE=1
 export NCCL_DEBUG=WARN
+
+cd ./na27
+bash ./project_commands.sh
 
 # cd ./na27
 # bash ./project_commands.sh
@@ -48,9 +51,9 @@ export NCCL_DEBUG=WARN
 # cd ./arot
 # bash ./project_commands_knn.sh
 
-cd ./sbr-po
-bash ./stop.sh
-bash ./project_commands.sh
+# cd ./sbr-po
+# bash ./stop.sh
+# bash ./project_commands.sh
 
 # cd ./arot
 # bash ./stop.sh

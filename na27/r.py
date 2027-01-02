@@ -16,8 +16,7 @@ WIDE = 'mm+tq+arcc+arce+hs+wg+pi+cs+ob+bq'
 TU = 'he+mb+ife+' + WIDE
 C = lambda a, b, m='': {'m': m, 'id': m + f'tu-{a}_{b}', 'n': f'tu-{a}_{b}', 'arm': a, 'seed': b, 'kind': 'tu', 'sets': TU}
 CHAT = [C(a, 102) for a in ('plain', 'drop')]
-MORE = [{**j, 'sets': 'sv+ma+gp+as+mt'} for j in LARGE] + [{'m': 'L:', 'id': j['id'], 'n': j['n'], 'kind': 'tu', 'sets': WIDE} for j in LARGE]
-MORE += [{'m': 'L:', 'id': 'L:base', 'n': 'base', 'kind': 'tu', 'sets': TU}, {'m': 'L:', 'id': 'L:base', 'n': 'base', 'kind': 'v', 'sets': 'gsm+m500+sv+ma+gp+as+mt'}]
+MORE = [{**j, 'sets': 'sv+ma+gp+as+mt'} for j in LARGE[1:]] + [{'m': 'L:', 'id': j['id'], 'n': j['n'], 'kind': 'tu', 'sets': WIDE} for j in LARGE[1:]]
 SHAL = [J(a, l, 101, S, k) for k in ('L2', 'L3') for a, l in (('plain', '2e-4'), ('drop', '5e-5'))]
 NEXT = [J(a, l, 101, S) for l in ('2e-4', '5e-5') for a in ('ds', 'bod', 'ind')]
 NEXT += [J(a, l, 101, S) for x in ((('rl', '2e-4'), ('vr', '4e-3'), ('vd', '4e-3')), (('rl', '5e-5'), ('vr', '1e-3'), ('vd', '1e-3'))) for a, l in x]
@@ -37,8 +36,15 @@ FULL = [J(a, '1e-3', 101) for a in ('vd', 'vr')]
 BEST = (('drop', '1.25e-5'), ('plain', '2e-5'), ('vd', '1e-3'), ('vr', '1e-3'))
 SEED = [J(a, l, s) for s in (101, 102, 103) for a, l in BEST if (a[0], s) != ('v', 101)] + [J('plain', '2e-4', 103)]
 LOW = [X(a, '1.25e-5') for a in ('drop', 'plain')] + [J(a, '2e-5', 102, S) for a in ('drop', 'plain')]
-JOBS = FIRST + [ST(Y[0], '0.125'), ST(Y[1], '0.5')] + LO + [X('drop', '1e-4')] + LOW + FULL + THEN + SEED + [C(a, 101, 'L:') for a in ('plain', 'drop')] + LARGE
-MORE = [{**j, 'sets': 'sv+ma+gp+as+mt'} for j in FULL + SEED[:2]] + [ST(PD[0], '0.125'), PD[0], ST(PD[1], '0.5')] + [AT(X(a, l), 8) for a, l in (('vd', '1e-3'), ('vr', '1e-3'), ('rd', '4e-4'), ('rl', '5e-5'))] + [ST(j, c) for c in ('0.25', '0.5', '0.125') for j in PD + Y if (j['n'][:5], c) not in (('plain', '0.125'), ('drop-', '0.5'))] + [AT(j, 3) for j in BOD] + [j for j in PD] + [AT(j, 8) for j in PD] + [AT({'m': '', 'id': 'base', 'n': 'base', 'kind': 'v', 'sets': H}, 8)] + MORE
+V2 = [J(a, '1e-3', 101, 0, '', 'L:') for a in ('vd', 'vr')]
+REST = [J(a, l, 101) for a, l in (('bod', '5e-5'), ('rl', '5e-5'), ('rd', '4e-4'))]
+REST2 = [J(a, l, 101, 0, '', 'L:') for a, l in (('bod', '5e-5'), ('rl', '5e-5'), ('rd', '4e-4'))]
+ONE = [C('vd', 101), V2[0], V2[1], C('vr', 101), C('drop', 101, 'L:')] + REST + [C('vd', 101, 'L:'), C('vr', 101, 'L:')] + REST2 + [LARGE[1], J('st', '2e-4', 101)]
+JOBS = FIRST + [ST(Y[0], '0.125'), ST(Y[1], '0.5')] + LO + [X('drop', '1e-4')] + LOW + FULL + THEN + SEED[:2] + [C('plain', 101, 'L:')] + ONE + SEED[2:]
+NEW = lambda j: [{**j, 'sets': 'sv+ma+gp+as+mt'}, {'m': j['m'], 'id': j['id'], 'n': j['n'], 'kind': 'tu', 'sets': WIDE}]
+TEST = lambda j: {**j, 'sets': 'gsm+m500'}
+LARGE = LARGE[1:]
+MORE = [i for j in FULL + SEED[:2] + V2 + REST + REST2 + [J('st', '2e-4', 101)] for i in NEW(j)] + [TEST(X(a, l)) for a, l in BEST] + [AT(X('st', '2e-4'), 8)] + [ST(PD[0], '0.125'), PD[0], ST(PD[1], '0.5')] + [AT(X(a, l), 8) for a, l in (('vd', '1e-3'), ('vr', '1e-3'), ('rd', '4e-4'), ('rl', '5e-5'))] + [ST(j, c) for c in ('0.25', '0.5', '0.125') for j in PD + Y if (j['n'][:5], c) not in (('plain', '0.125'), ('drop-', '0.5'))] + [AT(j, 3) for j in BOD] + [j for j in PD] + [AT(j, 8) for j in PD] + [AT({'m': '', 'id': 'base', 'n': 'base', 'kind': 'v', 'sets': H}, 8)] + MORE
 GIVEN = ('r8', 'r9')
 FLAG = {'c': 'cut', 'm': 'mix', 't': 'thin', 'r': 'rep', 'L': 'tl'}
 
@@ -87,7 +93,7 @@ def pick(todo, R):
     wait = bool(todo and todo[0]['m']) and (not any((n.startswith('L:') for n in R)))
     for j in todo:
         c = places([j['id']])
-        if places(R) + c <= LIMIT and (j['m'] or j['kind'] == 'tu' or j['kind'][:1] == 'L' or (not wait) or (places(R) + c + 2 <= LIMIT)):
+        if places(R) + c <= LIMIT and (j['m'] or j['kind'][:1] == 'L' or (not wait) or (places(R) + c + 2 <= LIMIT)):
             return j
 
 def key(j):
