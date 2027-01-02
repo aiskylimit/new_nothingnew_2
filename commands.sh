@@ -1,6 +1,6 @@
-#2 -f-/mnt/local/aiskylimit_new_nothingnew_2/arot/output/arot.log,/mnt/local/aiskylimit_new_nothingnew_2/arot/output/download.zip +a
-#arot-result
-#v1925
+#2 -f-/mnt/local/aiskylimit_new_nothingnew_2/sbr-po/output/sbr-po.log,/mnt/local/aiskylimit_new_nothingnew_2/sbr-po/output/download.zip +a
+#sbr-po-log
+#v3
 
 
 nvidia-smi
