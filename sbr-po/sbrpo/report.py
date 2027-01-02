@@ -118,7 +118,7 @@ def pack(base, text, data):
     runs, out = base / "runs", base / "output"
     tmp = out / f".download.{os.getpid()}.tmp"
     wanted = [(p, 4_000_000) for p in (out / "sbr-po.log",) if p.exists()]
-    for pattern in ("*/settings.txt", "*/metrics.jsonl", "*/samples.jsonl", "eval_*.json", "eval_*.log", "*/vllm.log", "*/train.log"):
+    for pattern in ("*/settings.txt", "*/metrics.jsonl", "*/samples.jsonl", "eval_*.json", "eval_*.log", "*/vllm*.log", "*/train.log"):
         wanted += [(p, 2_000_000) for p in sorted(runs.glob(pattern))]
     for name in COLUMNS:
         wanted += [(p, None) for p in sorted(runs.glob(f"eval_*.{name}.jsonl.gz"))]

@@ -628,7 +628,7 @@ class INTUITORTrainer(Trainer):
 
         if self.use_vllm:
             if self.accelerator.is_main_process:  # [sbr-po] our own server: see vllm_server.py
-                self.vllm_client = VLLMClient(args.vllm_server_port, args.vllm_server_timeout, args.output_dir)
+                self.vllm_client = VLLMClient(args.vllm_server_port, args.vllm_server_timeout, args.output_dir, self.accelerator.num_processes)
 
             # vLLM specific sampling arguments
             self.guided_decoding_regex = args.vllm_guided_decoding_regex

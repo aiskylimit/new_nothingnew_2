@@ -1,6 +1,6 @@
-#1 +60
-#na27-r64
-#v4
+#1 +120
+#sbr-po
+#v5
 
 
 nvidia-smi
@@ -16,8 +16,8 @@ export TRANSFORMERS_OFFLINE=1
 export HF_DATASETS_OFFLINE=1
 export NCCL_DEBUG=WARN
 
-cd ./na27
-bash ./project_commands.sh
+# cd ./na27
+# bash ./project_commands.sh
 
 # cd ./na27
 # bash ./project_commands.sh
@@ -51,6 +51,6 @@ bash ./project_commands.sh
 # cd ./arot
 # bash ./project_commands_knn.sh
 
-# cd ./sbr-po
-# bash ./stop.sh
-# bash ./project_commands.sh
+cd ./sbr-po
+bash ./stop.sh
+bash ./project_commands.sh

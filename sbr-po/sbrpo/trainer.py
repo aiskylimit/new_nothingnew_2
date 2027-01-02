@@ -7,11 +7,14 @@ reward and in the advantage.
 
 import json
 import os
+import time
 from dataclasses import dataclass, field
 from functools import wraps
 
 import torch
+import torch.nn.functional as F
 from accelerate.utils import gather
+from torch.utils.checkpoint import checkpoint
 from transformers import TrainerCallback
 from trl import GRPOConfig
 
@@ -39,6 +42,41 @@ class SBRPOConfig(GRPOConfig):
     sbr_zero_truncated: bool = field(
         default=False, metadata={"help": "Reward 0 for responses cut at max_completion_length, also if correct"}
     )
+    sbr_loss_group: int = field(
+        default=4,
+        metadata={"help": "The loss is averaged over the tokens of this many responses, then over these groups. 4 as in "
+                  "the paper. per_device_train_batch_size only sets how much the GPU computes at once."},
+    )
+    sbr_free_gb: float = field(default=15.0, metadata={"help": "GPU memory that must stay free in the largest batch"})
+
+
+def pack(prompt_len, completion_len, n):
+    """Splits responses into n batches of similar padded size, similar lengths together. Returns n lists of rows.
+
+    The largest batch is never larger than len / n responses of the maximum length.
+    """
+    order = sorted(range(len(prompt_len)), key=lambda i: (completion_len[i], prompt_len[i]))
+
+    def split(limit):
+        batches, p, c = [[]], 0, 0
+        for i in order:
+            p, c = max(p, prompt_len[i]), max(c, completion_len[i])
+            if batches[-1] and (len(batches[-1]) + 1) * (p + c) > limit:
+                batches.append([])
+                p, c = prompt_len[i], completion_len[i]
+            batches[-1].append(i)
+        return batches
+
+    low, high = 0, len(order) * (max(prompt_len) + max(completion_len))
+    while high - low > 1:  # the smallest limit that needs at most n batches
+        mid = (low + high) // 2
+        low, high = (low, mid) if len(split(mid)) <= n else (mid, high)
+    batches = split(high)
+    while len(batches) < n:  # every process needs exactly n
+        k = max(range(len(batches)), key=lambda j: len(batches[j]))
+        half = len(batches[k]) // 2
+        batches[k : k + 1] = [batches[k][:half], batches[k][half:]]
+    return batches
 
 
 class StopOnCollapse(TrainerCallback):
@@ -65,7 +103,7 @@ class MetricsFile(TrainerCallback):
     def on_log(self, args, state, control, logs=None, **kwargs):
         if state.is_world_process_zero:
             with open(os.path.join(args.output_dir, "metrics.jsonl"), "a") as f:
-                f.write(json.dumps({"step": state.global_step, **logs}) + "\n")
+                f.write(json.dumps({"step": state.global_step, "time": round(time.time()), **logs}) + "\n")
 
 
 class SBRPOTrainer(INTUITORTrainer):
@@ -93,7 +131,7 @@ class SBRPOTrainer(INTUITORTrainer):
 
     def _get_per_token_self_certainty(self, model, input_ids, attention_mask, logits_to_keep, batch_size=None):
         if self.args.sbr_reward == "self_certainty":
-            return super()._get_per_token_self_certainty(model, input_ids, attention_mask, logits_to_keep, batch_size)
+            return super()._get_per_token_self_certainty(model, input_ids, attention_mask, logits_to_keep, 4)
         return torch.zeros(input_ids.size(0), logits_to_keep, device=input_ids.device)  # not needed: skip the forward
 
     def _get_advantage_from_sce(self, SCe, completion_mask):
@@ -164,34 +202,138 @@ class SBRPOTrainer(INTUITORTrainer):
     def _decode(self, ids):
         return self.processing_class.batch_decode(ids, skip_special_tokens=True)
 
+    # ---- full use of the GPU: no padding, large batches. The gradient is the same as with batches of 4. ----
+
+    def _get_per_token_logps(self, model, input_ids, attention_mask, logits_to_keep, batch_size=None):
+        """Same values as the parent, 0 at padding. Only real tokens reach the vocabulary layer, a few at a time."""
+        if self.args.sbr_advantage != "sbr":
+            return super()._get_per_token_logps(model, input_ids, attention_mask, logits_to_keep, batch_size)
+        C, n = logits_to_keep, input_ids.size(0)
+        P = input_ids.size(1) - C
+        prompt_len = attention_mask[:, :P].sum(1).tolist()
+        completion_len = attention_mask[:, P:].sum(1).tolist()
+        batches = pack(prompt_len, completion_len, -(-n // batch_size)) if batch_size and batch_size < n else [list(range(n))]
+        out = None
+        head = self.accelerator.unwrap_model(model).get_output_embeddings()
+        for rows in batches:
+            p, c = max(prompt_len[i] for i in rows), max(1, max(completion_len[i] for i in rows))
+            window = slice(P - p, P + c)
+            ids, mask = input_ids[rows, window], attention_mask[rows, window]
+            head.forward = lambda hidden: hidden  # the model then returns hidden states instead of logits
+            try:
+                hidden = model(input_ids=ids, attention_mask=mask, logits_to_keep=c + 1).logits[:, :-1]
+            finally:
+                del head.forward
+            real = mask[:, p:].bool()
+            hidden, targets = hidden[real], ids[:, p:][real]
+            parts = [
+                checkpoint(self._token_logps, h, t, head.weight, use_reentrant=False)
+                for h, t in zip(hidden.split(2048), targets.split(2048))
+            ]
+            values = torch.cat(parts) if parts else hidden.new_zeros(0, dtype=torch.float32)
+            if out is None:
+                out = values.new_zeros(n, C)
+            r, t = real.nonzero(as_tuple=True)
+            out = out.index_put((torch.tensor(rows, device=r.device)[r], t), values)
+        return out
+
+    def _token_logps(self, hidden, targets, weight):
+        with torch.autocast(hidden.device.type, enabled=False):
+            logits = F.linear(hidden.float(), weight.float()) / self.temperature
+            return -F.cross_entropy(logits, targets, reduction="none")
+
+    def _pack_batch(self, batch):
+        """Splits the local rollouts into the batches of one optimizer step."""
+        mask, P = batch["completion_mask"], batch["prompt_ids"].size(1)
+        tokens = mask.sum(1)
+        group = self.args.sbr_loss_group
+        batch["group_tokens"] = tokens.view(-1, group).sum(1).clamp(min=1).repeat_interleave(group)
+        prompt_len, completion_len = batch["prompt_mask"].sum(1).tolist(), tokens.tolist()
+        self._rows, out = pack(prompt_len, completion_len, self.args.gradient_accumulation_steps), []
+        for rows in self._rows:
+            p, c = max(prompt_len[i] for i in rows), max(1, max(completion_len[i] for i in rows))
+            small = {}
+            for key, value in batch.items():
+                if value is not None:
+                    value = value[rows]
+                    if key.startswith("prompt_"):
+                        value = value[:, P - p :]  # padded on the left
+                    elif value.dim() == 2:
+                        value = value[:, :c]  # padded on the right
+                small[key] = value
+            out.append(small)
+        return out
+
+    def get_train_dataloader(self):
+        # When resuming, the Trainer takes the batch size from the checkpoint. It is smaller now if memory was short.
+        self._train_batch_size = self.args.per_device_train_batch_size
+        return super().get_train_dataloader()
+
     def _prepare_inputs(self, accumulated_local_batch):
+        if self.args.sbr_advantage != "sbr" or not self.model.training:
+            return super()._prepare_inputs(accumulated_local_batch)
         accum = self.args.gradient_accumulation_steps
-        if (
-            self.args.sbr_advantage == "sbr"
-            and self.model.training
-            and self._buffered_inputs is not None
-            and self._step % accum == 0  # a new optimizer step starts ...
-            and self._step % (accum * self.num_iterations) != 0  # ... on rollouts that were already used
-        ):
+        if self._step == 0:
+            self._check_memory()
+        if self._step % (accum * self.num_iterations) == 0 or self._buffered_inputs is None:
+            start = time.time()
+            self._buffered_inputs = self._pack_batch(self._generate_and_score_completions(accumulated_local_batch))
+            self._metrics["train"]["sbr/rollout_seconds"].append(time.time() - start)
+        elif self._step % accum == 0:  # a new optimizer step on rollouts that were already used
             self._refresh_advantages()
-        return super()._prepare_inputs(accumulated_local_batch)
+        inputs = self._buffered_inputs[self._step % accum]
+        self._step += 1
+        return inputs
+
+    def _check_memory(self):
+        """Runs the largest possible batch once, so that a lack of memory shows now and not after hours."""
+        args, device = self.args, self.accelerator.device
+        if device.type != "cuda":
+            return
+        torch.backends.cuda.matmul.allow_tf32 = True
+        try:
+            grads = self._largest_batch()
+            free = torch.cuda.mem_get_info()[0] / 1e9
+            del grads
+        except torch.OutOfMemoryError:
+            free = 0.0
+        torch.cuda.empty_cache()
+        free = gather(torch.tensor([free], device=device)).min().item()
+        n = args.per_device_train_batch_size
+        if free < args.sbr_free_gb:
+            raise RuntimeError(f"CUDA out of memory in the test: {free:.0f} GB free with {n} responses at once.")
+        if self.accelerator.is_main_process:
+            print(f"Memory test passed: {n} responses at once, {free:.0f} GB still free", flush=True)
+
+    def _largest_batch(self):
+        """Forward and backward of per_device_train_batch_size responses of the maximum length. Changes nothing."""
+        args, device = self.args, self.accelerator.device
+        n, P, C = args.per_device_train_batch_size, self.max_prompt_length or 512, self.max_completion_length
+        ones = torch.ones(n, P + C, dtype=torch.long, device=device)
+        batch = {
+            "prompt_ids": ones[:, :P] * 100, "prompt_mask": ones[:, :P], "completion_ids": ones[:, P:] * 100,
+            "completion_mask": ones[:, P:], "advantages": torch.ones(n, device=device),
+            "ref_per_token_logps": torch.zeros(n, C, device=device), "group_tokens": ones[:, 0] * C,
+        }
+        params = [p for p in self.model.parameters() if p.requires_grad]
+        return torch.autograd.grad(self._compute_loss(self.model_wrapped, batch, log=False), params)
 
     @torch.no_grad()
     def _refresh_advantages(self):
         """Algorithm 1, line 3-4: recompute delta and the advantages at the current theta."""
-        deltas = []
-        for b in self._buffered_inputs:
+        deltas = torch.zeros(sum(map(len, self._rows)), device=self.accelerator.device)
+        for rows, b in zip(self._rows, self._buffered_inputs):
             input_ids = torch.cat([b["prompt_ids"], b["completion_ids"]], dim=1)
             attention_mask = torch.cat([b["prompt_mask"], b["completion_mask"]], dim=1)
             logps = self._get_per_token_logps(self.model, input_ids, attention_mask, b["completion_ids"].size(1))
-            deltas.append(((logps.float() - b["old_per_token_logps"].float()) * b["completion_mask"]).sum(dim=1))
-        advantages = self._local_advantages(torch.cat(deltas))
-        for b, adv in zip(self._buffered_inputs, advantages.chunk(len(self._buffered_inputs))):
-            b["advantages"] = adv
+            deltas[rows] = ((logps - b["old_per_token_logps"].float()) * b["completion_mask"]).sum(dim=1).float()
+        advantages = self._local_advantages(deltas)
+        for rows, b in zip(self._rows, self._buffered_inputs):
+            b["advantages"] = advantages[rows]
 
     # ---- loss ----
 
-    def _compute_loss(self, model, inputs):
+    def _compute_loss(self, model, inputs, log=True):
         if self.args.sbr_advantage == "grpo":
             return super()._compute_loss(model, inputs)
         # Algorithm 1, line 5: no importance ratio and no clipping. With num_iterations=1 the gradient is
@@ -200,15 +342,17 @@ class SBRPOTrainer(INTUITORTrainer):
         input_ids = torch.cat([inputs["prompt_ids"], inputs["completion_ids"]], dim=1)
         attention_mask = torch.cat([inputs["prompt_mask"], mask], dim=1)
         logps = self._get_per_token_logps(model, input_ids, attention_mask, mask.size(1))
-        loss = -inputs["advantages"].unsqueeze(1) * logps
-        n_tokens = mask.sum().clamp(min=1.0)
+        # Mean over the tokens of each group of 4 responses, then over the groups of the whole step: as in the paper,
+        # whatever batch a response is in. The Trainer divides by gradient_accumulation_steps.
+        weight = self.args.sbr_loss_group / self.args.per_device_train_batch_size / inputs["group_tokens"]
+        mean = lambda x: ((x * mask).sum(dim=1) * weight).sum()
+        loss = mean(-inputs["advantages"].unsqueeze(1) * logps)
         if self.beta != 0.0:  # KL penalty to the initial model, shared by every row of Table 1
             log_ratio = inputs["ref_per_token_logps"] - logps
-            kl = torch.exp(log_ratio) - log_ratio - 1
+            kl = mean(torch.exp(log_ratio) - log_ratio - 1)
             loss = loss + self.beta * kl
-            mean_kl = self.accelerator.gather_for_metrics((kl * mask).sum() / n_tokens)
-            self._metrics["train" if self.model.training else "eval"]["kl"].append(mean_kl.nanmean().item())
-        loss = (loss * mask).sum() / n_tokens
+            if log:
+                self._metrics["train"]["kl"].append(self.accelerator.gather_for_metrics(kl.detach()).nanmean().item())
         if not loss.isfinite():  # the Trainer would hide it from the logs and go on
             raise RuntimeError("The loss is nan or inf, stopping.")
         return loss

@@ -7,7 +7,7 @@ Chỉ train phương pháp của mình; số của GRPO, INTUITOR lấy từ [b�
 | `sbrpo` | đáp án đúng | GRPO |
 | `sbrpo-sc` | self-certainty | INTUITOR |
 
-1.5B chạy trên GPU 2,3 và 3B trên GPU 4,5, song song. Mỗi model: một GPU cho vLLM, một GPU để train. Đổi GPU và các tham số ở đầu `project_commands.sh`. Khi chạy không cần mạng.
+1.5B chạy trên GPU 2,3 và 3B trên GPU 4,5, song song. Mỗi model dùng cả hai GPU cho mọi việc: cùng sinh câu trả lời, cùng train, cùng chấm điểm. Đổi GPU và các tham số ở đầu `project_commands.sh`. Khi chạy không cần mạng.
 
 ## Cách chạy: sửa phần đầu của `commands.sh`
 

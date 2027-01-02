@@ -1,4 +1,4 @@
-"""Evaluates one model on the offline benchmarks of Table 1, greedy decoding, one GPU.
+"""Evaluates one model on the offline benchmarks of Table 1, greedy decoding, one GPU per process.
 
     python -m sbrpo.evaluate --model <folder> --data <data folder> --config configs/math_1.5b.yaml --out <file.json>
 
@@ -10,6 +10,7 @@ Not here: LiveCodeBench (runs generated code) and AlpacaEval (needs the OpenAI A
 """
 
 import argparse
+import fcntl
 import gzip
 import json
 import random
@@ -274,7 +275,10 @@ def main():
         with gzip.open(args.out.with_name(f"{args.out.stem}.{name}.jsonl.gz"), "wt") as f:
             for text, s in zip(texts, scores):
                 f.write(json.dumps({"score": s, "response": text}, ensure_ascii=False) + "\n")
-        args.out.write_text(json.dumps(results, indent=1))  # after every benchmark: an interrupted run continues here
+        with open(f"{args.out}.lock", "w") as lock:  # a second process may score other benchmarks of this model
+            fcntl.flock(lock, fcntl.LOCK_EX)
+            saved = json.loads(args.out.read_text()) if args.out.exists() else {}
+            args.out.write_text(json.dumps({**saved, name: results[name]}, indent=1))  # an interrupted run continues here
         print(f"{args.out.stem} {name}: {json.dumps(results[name])}", flush=True)
 
 

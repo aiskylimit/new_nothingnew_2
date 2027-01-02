@@ -11,7 +11,10 @@ import json
 import os
 import time
 import traceback
+from concurrent.futures import ThreadPoolExecutor
 from http.server import BaseHTTPRequestHandler, HTTPServer
+
+import requests
 
 PROBE = "model.norm.weight"  # small, not fused or split by vLLM, and changed by every update
 
@@ -74,46 +77,62 @@ def make_server(llm, port):
 
 
 class VLLMClient:
-    def __init__(self, port, timeout, folder):
-        import requests
+    """Talks to `servers` servers on the ports port, port + 1, ...: one per training GPU, all working at the same time."""
 
-        self.session = requests.Session()
-        self.session.trust_env = False  # never send local requests through a proxy
-        self.url, self.path = f"http://127.0.0.1:{port}", os.path.join(os.path.abspath(folder), "to_vllm.safetensors")
+    def __init__(self, port, timeout, folder, servers=1):
+        self.urls = [f"http://127.0.0.1:{port + i}" for i in range(servers)]
+        self.path = os.path.join(os.path.abspath(folder), "to_vllm.safetensors")
         start = time.time()
-        while True:
-            try:
-                self.session.get(self.url, timeout=10)
-                return
-            except requests.exceptions.RequestException:
-                if time.time() - start > timeout:
-                    raise ConnectionError(f"No vLLM server on port {port} after {timeout} seconds.")
-                time.sleep(2)
+        for url in self.urls:
+            while True:
+                try:
+                    self._session().get(url, timeout=10)
+                    break
+                except requests.exceptions.RequestException:
+                    if time.time() - start > timeout:
+                        raise ConnectionError(f"No vLLM server at {url} after {timeout} seconds.")
+                    time.sleep(2)
 
-    def _post(self, route, body):
-        response = self.session.post(self.url + route, json=body, timeout=3600)
-        if response.status_code != 200:
-            raise RuntimeError(f"The vLLM server failed on {route}:\n{response.json()}")
-        return response.json()
+    @staticmethod
+    def _session():
+        session = requests.Session()
+        session.trust_env = False  # never send local requests through a proxy
+        return session
+
+    def _post(self, route, bodies):
+        """Sends bodies[i] to server i, all at once. Returns the answers in the same order."""
+
+        def post(url, body):
+            response = self._session().post(url + route, json=body, timeout=3600)
+            if response.status_code != 200:
+                raise RuntimeError(f"The vLLM server {url} failed on {route}:\n{response.json()}")
+            return response.json()
+
+        with ThreadPoolExecutor(len(self.urls)) as pool:
+            return list(pool.map(post, self.urls, bodies))
 
     def generate(self, prompts, guided_decoding_regex=None, **sampling):
         if guided_decoding_regex is not None:
             raise NotImplementedError("guided decoding")
-        ids = self._post("/generate", {"prompts": prompts, "sampling": sampling})
-        if len(ids) != len(prompts) * sampling["n"]:
-            raise RuntimeError(f"Expected {len(prompts)} x {sampling['n']} responses, got {len(ids)}.")
-        return ids
+        n = len(self.urls)
+        cuts = [len(prompts) * i // n for i in range(n + 1)]
+        parts = [prompts[a:b] for a, b in zip(cuts, cuts[1:])]
+        answers = self._post("/generate", [{"prompts": part, "sampling": sampling} for part in parts])
+        for part, ids in zip(parts, answers):
+            if len(ids) != len(part) * sampling["n"]:
+                raise RuntimeError(f"Expected {len(part)} x {sampling['n']} responses, got {len(ids)}.")
+        return [ids for answer in answers for ids in answer]
 
     def load_weights(self, named_parameters):
         from safetensors.torch import save_file
 
         weights = {name: p.detach().cpu().contiguous() for name, p in named_parameters}
         save_file(weights, self.path)
-        n, probe = self._post("/load_weights", {"path": self.path})
-        os.remove(self.path)
         expected = float(weights[PROBE].double().sum())
-        if n != len(weights) or abs(probe - expected) > 1e-6 * max(1.0, abs(expected)):
-            raise RuntimeError(f"vLLM has other weights than the trainer: {n} tensors, {probe} instead of {expected}.")
+        for n, probe in self._post("/load_weights", [{"path": self.path}] * len(self.urls)):
+            if n != len(weights) or abs(probe - expected) > 1e-6 * max(1.0, abs(expected)):
+                raise RuntimeError(f"vLLM has other weights than the trainer: {n} tensors, {probe} instead of {expected}.")
+        os.remove(self.path)
 
 
 if __name__ == "__main__":

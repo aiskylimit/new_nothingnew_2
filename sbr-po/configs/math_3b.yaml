@@ -10,7 +10,8 @@ gradient_checkpointing_kwargs:
   use_reentrant: false
 
 num_generations: 7
-per_device_train_batch_size: 4   # x gradient_accumulation_steps = 896 responses = 128 problems x 7
+# per_device_train_batch_size x gradient_accumulation_steps x GPUs = 896 responses = 128 problems x 7 (project_commands.sh)
+sbr_loss_group: 4                # the loss is averaged per 4 responses, the batch size of the official config
 num_train_epochs: 1              # 58 rollouts
 max_prompt_length: 512
 max_completion_length: 3072

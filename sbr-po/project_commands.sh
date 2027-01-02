@@ -5,7 +5,7 @@ set -uo pipefail
 cd "$(dirname "${BASH_SOURCE[0]}")"
 
 # ===================== CAI DAT (sua o day) =====================
-: "${GPU_15B=2,3}"            # 1.5B: GPU dau cho vLLM (sinh cau tra loi, cham diem), GPU sau de train. De trong "" = khong chay
+: "${GPU_15B=2,3}"            # 1.5B: moi GPU deu co vLLM va train: cung sinh cau tra loi, cung train, cung cham diem. De trong "" = khong chay
 : "${GPU_3B=4,5}"             # 3B: nhu tren. Hai model chay song song
 : "${METHODS:=sbrpo}"         # sbrpo: thuong = dap an dung. Khi can moi them sbrpo-sc (SBR-PO voi thuong self-certainty)
 : "${NUM_ITERATIONS:=2}"      # so lan cap nhat moi luot sinh. Bai bao: 1. De 1 thi ham h cua SBR-PO khong co tac dung
@@ -17,7 +17,8 @@ cd "$(dirname "${BASH_SOURCE[0]}")"
 : "${BETA:=0.005}"            # phat KL so voi model goc
 : "${BENCHMARKS:=gsm8k math500 crux mmlu_pro}"
 : "${SAVE_STEPS:=20}"         # so chan; ca lan train co 116 buoc
-: "${VLLM_MEM:=0.5}"          # phan bo nho GPU cho vLLM
+: "${VLLM_MEM:=0.3}"          # phan bo nho moi GPU cho vLLM, phan con lai de train
+: "${ROWS:=32}"               # so cau moi GPU tinh cung luc khi train (4, 8, 16, 32): chi doi toc do, khong doi ket qua. Thieu bo nho thi tu giam mot nua
 : "${MIN_FREE_MB:=110000}"    # GPU con trong it hon muc nay thi khong chay (tranh dung cho nguoi khac)
 # ===============================================================
 
@@ -61,69 +62,85 @@ stop() {
 }
 stop_all() { local p; for p in $CHILDREN; do stop "$p"; done; }
 
-free_port() {  # cong p dau tien tu $1 ma ca p va p+1 deu trong (may dung chung)
-  "$PY" - "$1" <<'EOF'
+free_port() {  # cong p dau tien tu $1 ma p, p+1, ..., p+$2 deu trong (may dung chung)
+  "$PY" - "$1" "$2" <<'EOF'
 import socket, sys
 def free(p):
     with socket.socket() as s:
         s.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
         try: s.bind(("", p)); return True
         except OSError: return False
-print(next(p for p in range(int(sys.argv[1]), int(sys.argv[1]) + 100, 2) if free(p) and free(p + 1)))
+first, n = int(sys.argv[1]), int(sys.argv[2])
+print(next(p for p in range(first, first + 90) if all(free(p + i) for i in range(n + 1))))
 EOF
 }
 
-evaluate() {  # ten, model, size, gpu, benchmark...
-  local name=$1 model=$2 size=$3 gpu=$4 rc; shift 4
+evaluate() {  # ten, model, size, "gpu,gpu...", benchmark... : moi GPU cham mot phan, cung luc
+  local name=$1 model=$2 size=$3 gpus=(${4//,/ }) rc=0 b i=0 p part pids=""; shift 4
   say "Cham diem $name: $*"
-  CUDA_VISIBLE_DEVICES="$gpu" start "$PY" -m sbrpo.evaluate --model "$model" --data "$BASE/data" --config "configs/math_$size.yaml" \
-    --out "$RUNS/eval_$name.json" --gpu_memory_utilization "$VLLM_MEM" --benchmarks "$@" > "$RUNS/eval_$name.log" 2>&1
-  wait "$LAST"; rc=$?; stop "$LAST"
-  grep -E "^eval_$name " "$RUNS/eval_$name.log"
-  [ "$rc" -eq 0 ] || { say "LOI cham diem $name:"; tail -n 40 "$RUNS/eval_$name.log"; }
+  for p in "${!gpus[@]}"; do
+    part=""; i=0
+    for b in $(printf '%s\n' "$@" | grep -x mmlu_pro) $(printf '%s\n' "$@" | grep -vx mmlu_pro); do   # mmlu_pro dai nhat: rieng mot GPU
+      if [ "${#gpus[@]}" -eq 1 ] || { [ "$b" = mmlu_pro ] && [ "$p" -eq 0 ]; } || { [ "$b" != mmlu_pro ] && [ "$p" -eq $((1 + i % (${#gpus[@]} - 1))) ]; }; then part="$part $b"; fi
+      [ "$b" = mmlu_pro ] || i=$((i + 1))
+    done
+    [ -n "$part" ] || continue
+    CUDA_VISIBLE_DEVICES="${gpus[$p]}" start "$PY" -m sbrpo.evaluate --model "$model" --data "$BASE/data" --config "configs/math_$size.yaml" \
+      --out "$RUNS/eval_$name.json" --gpu_memory_utilization "$VLLM_MEM" --benchmarks $part > "$RUNS/eval_$name.gpu${gpus[$p]}.log" 2>&1
+    pids="$pids $LAST:${gpus[$p]}"
+  done
+  for p in $pids; do
+    wait "${p%:*}" || { rc=1; say "LOI cham diem $name:"; tail -n 40 "$RUNS/eval_$name.gpu${p#*:}.log"; }
+    stop "${p%:*}"; grep -E "^eval_$name " "$RUNS/eval_$name.gpu${p#*:}.log"
+  done
   return "$rc"
 }
 
-train() {  # size, phuong phap, model, gpu vLLM, gpu train, cong
-  local size=$1 method=$2 model=$3 vgpu=$4 tgpu=$5 port=$6 run="$RUNS/$1_$2" reward n server rc i
+train() {  # size, phuong phap, model, "gpu,gpu...", cong, so cau tinh cung luc
+  local size=$1 method=$2 model=$3 gpus=(${4//,/ }) port=$5 run="$RUNS/$1_$2" reward n servers="" rc i k p
   [ -f "$run/done" ] && return 0
   mkdir -p "$run"
   case "$method" in sbrpo) reward=accuracy ;; sbrpo-sc) reward=self_certainty ;; *) say "ERROR: khong co phuong phap $method"; return 1 ;; esac
-  n=$(awk -F, '{print NF}' <<< "$tgpu")
-  [ $((224 % n)) -eq 0 ] || { say "ERROR: so GPU train phai la 1, 2, 4, 7 hoac 8"; return 1; }
+  n=${#gpus[@]}
+  [ $((896 % (n * $6))) -eq 0 ] || { say "ERROR: 896 cau khong chia het cho $n GPU x $6 cau"; return 1; }
 
-  port=$(free_port "$port")
-  CUDA_VISIBLE_DEVICES="$vgpu" start "$PY" -m sbrpo.vllm_server --model "$model" --port "$port" --gpu_memory_utilization "$VLLM_MEM" > "$run/vllm.log" 2>&1
-  server=$LAST
-  for i in $(seq 240); do
-    grep -q "vLLM server is ready" "$run/vllm.log" && break
-    kill -0 "$server" 2>/dev/null || break
-    sleep 5
+  port=$(free_port "$port" "$n")   # n cong cho vLLM, cong cuoi cho train
+  for k in "${!gpus[@]}"; do
+    CUDA_VISIBLE_DEVICES="${gpus[$k]}" start "$PY" -m sbrpo.vllm_server --model "$model" --port $((port + k)) --gpu_memory_utilization "$VLLM_MEM" > "$run/vllm$k.log" 2>&1
+    servers="$servers $LAST"
   done
-  if ! grep -q "vLLM server is ready" "$run/vllm.log"; then
-    say "LOI: vLLM khong len:"; tail -n 40 "$run/vllm.log"; stop "$server"; return 1
-  fi
-  say "Train $size $method (GPU $tgpu, vLLM GPU $vgpu)"
-  CUDA_VISIBLE_DEVICES="$tgpu" start "$PY" -m accelerate.commands.launch --config_file configs/zero1.yaml --num_processes "$n" \
-    --main_process_port $((port + 1)) --module sbrpo.train --config "configs/math_$size.yaml" \
+  k=0
+  for p in $servers; do
+    for i in $(seq 240); do
+      grep -q "vLLM server is ready" "$run/vllm$k.log" && break
+      kill -0 "$p" 2>/dev/null || break
+      sleep 5
+    done
+    if ! grep -q "vLLM server is ready" "$run/vllm$k.log"; then
+      say "LOI: vLLM khong len:"; tail -n 40 "$run/vllm$k.log"; for i in $servers; do stop "$i"; done; return 1
+    fi
+    k=$((k + 1))
+  done
+  say "Train $size $method (GPU $4: cung sinh cau tra loi, cung train)"
+  CUDA_VISIBLE_DEVICES="$4" start "$PY" -m accelerate.commands.launch --config_file configs/zero1.yaml --num_processes "$n" \
+    --main_process_port $((port + n)) --module sbrpo.train --config "configs/math_$size.yaml" \
     --model_name_or_path "$model" --train_file "$BASE/data/math/train-00000-of-00001.parquet" --output_dir "$run" \
-    --gradient_accumulation_steps $((224 / n)) --vllm_server_port "$port" --save_steps "$SAVE_STEPS" \
+    --per_device_train_batch_size "$6" --gradient_accumulation_steps $((896 / n / $6)) --vllm_server_port "$port" --save_steps "$SAVE_STEPS" \
     --seed "$SEED" --learning_rate "$LR" --beta "$BETA" --num_iterations "$NUM_ITERATIONS" \
     --sbr_reward "$reward" --sbr_generator "$GENERATOR" --sbr_gamma "$GAMMA" --sbr_tau "$TAU" ${EXTRA_TRAIN:-} \
     > >(tee -a "$run/train.log") 2>&1
   wait "$LAST"; rc=$?
-  stop "$LAST"; stop "$server"
+  stop "$LAST"; for i in $servers; do stop "$i"; done
   if [ "$rc" -ne 0 ] || [ ! -f "$run/config.json" ]; then
-    say "LOI train $size $method (ma $rc). Cuoi log vLLM:"; tail -n 15 "$run/vllm.log"; return 1
+    say "LOI train $size $method (ma $rc). Cuoi log vLLM:"; tail -qn 15 "$run"/vllm?.log; return 1
   fi
   rm -rf "$run"/checkpoint-*   # chi de chay tiep, 22-43 GB moi ban; model cuoi da luu
   touch "$run/done"
 }
 
-run_size() {  # size, "gpu vLLM,gpu train...", cong
-  local size=$1 vgpu=${2%%,*} tgpu=${2#*,} port=$3 model="$BASE/models/Qwen2.5-$(tr b B <<< "$1")" g free method run settings try ok=0
+run_size() {  # size, "gpu,gpu...", cong
+  local size=$1 port=$3 model="$BASE/models/Qwen2.5-$(tr b B <<< "$1")" g free method run settings try ok=0 rows=$ROWS from
   trap 'trap "" TERM INT; stop_all; exit 143' TERM INT
-  [ "$vgpu" != "$tgpu" ] && [ -n "$tgpu" ] || { say "ERROR: can it nhat 2 GPU cho $size (mot cho vLLM, mot de train)"; return 1; }
   for g in "$model/config.json" "$BASE"/data/{math/train,gsm8k/test,crux/test,mmlu_pro/test}-00000-of-00001.parquet "$BASE/data/math500/test.jsonl"; do
     [ -s "$g" ] || { say "ERROR: thieu $g. Chay job '#d' voi sbr-po/download.txt truoc."; return 1; }
   done
@@ -135,7 +152,7 @@ run_size() {  # size, "gpu vLLM,gpu train...", cong
   CUDA_VISIBLE_DEVICES="$2" "$PY" -m sbrpo.check || { say "ERROR: kiem tra GPU/thu vien khong dat"; return 1; }
 
   # Train va cham tung phuong phap
-  settings="iter=$NUM_ITERATIONS h=$GENERATOR gamma=$GAMMA tau=$TAU seed=$SEED lr=$LR beta=$BETA zero1"
+  settings="iter=$NUM_ITERATIONS h=$GENERATOR gamma=$GAMMA tau=$TAU seed=$SEED lr=$LR beta=$BETA zero1 gpus=$(wc -w <<< "${2//,/ }")"
   for method in $METHODS; do
     run="$RUNS/${size}_$method"
     if [ -f "$run/settings.txt" ] && [ "$(cat "$run/settings.txt")" != "$settings" ]; then
@@ -145,12 +162,18 @@ run_size() {  # size, "gpu vLLM,gpu train...", cong
       for free in "$RUNS/eval_${size}_$method".*; do [ -e "$free" ] && mv "$free" "$RUNS/eval_$g.${free#"$RUNS/eval_${size}_$method".}"; done
     fi
     mkdir -p "$run"; echo "$settings" > "$run/settings.txt"
-    for try in 1 2; do
-      train "$size" "$method" "$model" "$vgpu" "$tgpu" "$port" && break
+    try=1
+    while [ "$try" -le 2 ]; do
+      from=$(cat "$run/train.log" 2>/dev/null | wc -l)
+      train "$size" "$method" "$model" "$2" "$port" "$rows" && break
+      if [ "$rows" -gt 4 ] && tail -n +$((from + 1)) "$run/train.log" 2>/dev/null | grep -qi "out of memory"; then
+        rows=$((rows / 2)); say "Thieu bo nho: giam con $rows cau moi lan, chay tiep"; continue
+      fi
+      try=$((try + 1))
       grep -q "Collapse at step\|nan or inf" "$run/train.log" 2>/dev/null && { say "DUNG $size $method: model bi sap, chay lai cung vay. Xem dong loi o tren."; break; }
     done
     if [ -f "$run/done" ]; then
-      for try in 1 2; do evaluate "${size}_$method" "$run" "$size" "$vgpu" $BENCHMARKS && break; done || ok=1
+      for try in 1 2; do evaluate "${size}_$method" "$run" "$size" "$2" $BENCHMARKS && break; done || ok=1
       [ -f "$RUNS/eval_${size}_$method.json" ] || ok=1
     else ok=1; fi
     report > /dev/null
@@ -185,6 +208,14 @@ SIZES=""
 [ -n "$GPU_3B" ] && { run_size 3b "$GPU_3B" 18100 > >(trap '' TERM INT; exec sed -u 's/^/[3B] /' 9>&-) 2>&1 & SIZES="$SIZES $!"; }
 PIDS="$SIZES"
 ( while sleep "${REPORT_SEC:-1800}"; do report; done ) > /dev/null 2>&1 9>&- & PIDS="$PIDS $!"   # cap nhat download.zip trong luc chay
+# 15 phut mot lan: cong suat (W) trung binh va bo nho lon nhat cua cac GPU dang dung
+( log="" k=0
+  while sleep "${POWER_SEC:-10}" > /dev/null; do
+    log="$log$(nvidia-smi -i "$(tr -s , <<< "$GPU_15B,$GPU_3B" | sed 's/^,//; s/,$//')" --query-gpu=index,power.draw,power.limit,memory.used,memory.total --format=csv,noheader,nounits)"$'\n'
+    k=$((k + 1)); [ "$k" -ge "${POWER_N:-90}" ] || continue
+    say "Cong suat$(awk -F', *' 'NF==5 {if (!n[$1]++) o[++c]=$1; w[$1]+=$2; l[$1]=$3; if ($4>m[$1]) m[$1]=$4; t[$1]=$5} END {for (i=1;i<=c;i++) {g=o[i]; printf " | GPU %s: %.0f/%.0f W, bo nho %.0f/%.0f GB", g, w[g]/n[g], l[g], m[g]/1024, t[g]/1024}}' <<< "$log")"
+    log=""; k=0
+  done ) 9>&- & PIDS="$PIDS $!"
 rc=0
 for p in $SIZES; do wait "$p" || rc=1; done
 exit "$rc"
