@@ -1,8 +1,5 @@
-#d
-#datasets
---url https://huggingface.co/datasets/SevenAIGmbH/MATH-lighteval/resolve/0530c78699ea5e8eb5530600900e1f328b48acad/data/test-00000-of-00001.parquet /mnt/local/@PROJECT@/sbr-po/data/math_val
-
-#sbr-po-data
+#1 +10
+#VLM_Embed_Gvendi
 #v5
 
 
@@ -38,8 +35,8 @@ export NCCL_DEBUG=WARN
 # cd ./unified-ie
 # bash ./project_commands.sh
 
-# cd ./VLM_Embed_Gvendi
-# bash ./project_commands.sh
+cd ./VLM_Embed_Gvendi
+bash ./project_commands.sh
 # python json_filter.py ./MMEB-eval_outputs ./MMEB-evaloutputs-json --overwrite
 
 # cd ./MRL-text
