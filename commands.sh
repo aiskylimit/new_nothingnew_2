@@ -1,4 +1,4 @@
-#1 +10
+#i VLM_Embed_Gvendi.txt
 #log
 #v3
 
